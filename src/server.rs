@@ -55,6 +55,7 @@ impl AppState {
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .nest("/api/v1", crate::api::router(state.clone()))
+        .route("/", get(index))
         .route("/livez", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
@@ -167,6 +168,18 @@ async fn metrics(State(app): State<Arc<AppState>>) -> Response {
             "text/plain; version=0.0.4; charset=utf-8",
         )],
         render_metrics(&app),
+    )
+        .into_response()
+}
+
+/// The web UI: one page, built into the binary, no CDN.
+async fn index() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../web/index.html"),
     )
         .into_response()
 }

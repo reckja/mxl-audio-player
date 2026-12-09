@@ -17,7 +17,8 @@ mxl-sys = { git = "https://github.com/dmf-mxl/mxl", rev = "218ddaa0a08c12ffe75fc
 mxl-nmos = { git = "https://github.com/LeeO86/mxl-nmos", tag = "v0.1.1" }
 rtrb = "0.4"
 serde = { version = "1.0", features = ["derive"] }
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net"] }
+http-body-util = "0.1"
+tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net", "fs", "io-util"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query", "ws"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 serde_json = "1.0"
@@ -28,7 +29,6 @@ hound = "3.5"
 [dev-dependencies]
 tempfile = "3.27"
 tower = { version = "0.5", features = ["util"] }
-http-body-util = "0.1"
 
 [profile.release]
 debug = 1
