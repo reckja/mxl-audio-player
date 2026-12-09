@@ -931,6 +931,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "hound",
+ "http-body-util",
  "libc",
  "mxl",
  "mxl-nmos",
@@ -940,6 +941,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",

@@ -212,3 +212,72 @@ fn without_a_registry_readiness_needs_only_the_outputs_and_a_registry_that_is_do
     term(&child);
     assert_eq!(wait_code(&mut child), 143);
 }
+
+fn request(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).unwrap();
+    let status = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (
+        status,
+        text.split("\r\n\r\n").nth(1).unwrap_or("").to_string(),
+    )
+}
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn the_api_plays_a_cue_into_the_flows_and_panic_stops_it() {
+    let setup = Setup::new();
+    let library = tempfile::tempdir().unwrap();
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut w = hound::WavWriter::create(library.path().join("tone.wav"), spec).unwrap();
+    for _ in 0..48_000 * 20 * 2 {
+        w.write_sample(0.25f32).unwrap();
+    }
+    w.finalize().unwrap();
+
+    let mut child = setup.spawn(&[("LIBRARY_DIR", library.path().to_str().unwrap())]);
+    setup.wait_ready();
+    let web = setup.web;
+    let (st, b) = request(web, "POST", "/api/v1/players", r#"{"id":"p1","name":"P"}"#);
+    assert_eq!(st, 200, "{b}");
+    let cues =
+        r#"{"cues":[{"name":"tone","layers":[{"file":"tone.wav","output":"player-1/main"}]}]}"#;
+    let (st, b) = request(web, "PUT", "/api/v1/players/p1/cues", cues);
+    assert_eq!(st, 200, "{b}");
+    let (st, b) = request(web, "POST", "/api/v1/players/p1/go", "{}");
+    assert_eq!(st, 200, "{b}");
+
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut playing = false;
+    while Instant::now() < until && !playing {
+        let (_, state) = request(web, "GET", "/api/v1/state", "");
+        playing = state.contains("\"state\":\"playing\"") && !state.contains("\"position\":0,");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(playing, "the cue did not start");
+
+    let (st, _) = request(web, "POST", "/api/v1/panic", "{}");
+    assert_eq!(st, 200);
+    std::thread::sleep(Duration::from_millis(400));
+    let (_, metrics) = request(web, "GET", "/metrics", "");
+    assert!(
+        metrics.contains("mxl_audio_player_active_voices 0"),
+        "{metrics}"
+    );
+
+    term(&child);
+    assert_eq!(wait_code(&mut child), 143);
+}

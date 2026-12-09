@@ -149,7 +149,7 @@ Das Web UI ist eine freie Arbeitsfläche. Es gibt genau ein Layout pro Projekt, 
 - Stoppt alles Audio auf allen Playern und der Cartwall mit einem kurzen Fade-out von etwa 50 bis 100 ms, um Knackser zu vermeiden
 - Die Position in den Playlisten bleibt erhalten
 - Der Timecode wird pro Player eingestellt: stoppen oder weiterlaufen, Standard ist stoppen
-- Panic ist auch über die API auslösbar, zum Beispiel von einer Taste am Fairlight-Panel (Endpunkt: `TODO_`)
+- Panic ist auch über die API auslösbar, zum Beispiel von einer Taste am Fairlight-Panel (Endpunkt: `POST /api/v1/panic`)
 - Panic gehört nicht in Widgets, ausser mit Doppeltipp (siehe V13)
 
 **Player hinzufügen (Edit-Mode):**
@@ -220,7 +220,7 @@ Alles, was das Web UI kann, läuft über eine offene API. Das Web UI ist ein Cli
 
 **Befehle pro Kachel:** Trigger, Stop, Fade-out.
 
-**Globale Befehle:** Panic, Show laden und exportieren, Mode-Wechsel (Endpunkte: `TODO_`).
+**Globale Befehle:** Panic, Show laden und exportieren, Mode-Wechsel (Endpunkte: `POST /api/v1/panic`, `GET`/`PUT /api/v1/mode` mit `{"mode":"edit"|"show"}`; Show laden und exportieren: `TODO_`, Schritt 5).
 
 **Zustand per WebSocket:** Transportstatus, Position, aktiver Cue, Restzeit, Timecode (Wert, Framerate, Modus, Zustand), Meter, Show- oder Edit-Mode, Fehlermeldungen.
 
@@ -490,7 +490,7 @@ Die Namen und die Bedeutung der Vorhör-Einstellungen folgen dem MXL Audio Mixer
 
 ## Wie die Plattform den Audioplayer einsetzt
 
-- **Katalog:** Die Plattform führt den Player als Funktionstyp mit Ports, Ressourcen, Werten und den NMOS-Sendern, die daraus folgen. Damit kann der Produktions-Designer Verbindungen planen, bevor die Funktion läuft. Weil Player und Ausgänge im UI angelegt und mit Apply wirksam werden, gilt: Die Quelle der Wahrheit ist die gespeicherte Show. Die Plattform muss die Sender daraus ableiten können, z. B. über eine Liste der Player mit ihren Ausgängen (Schlüssel, Name, Kanalzahl) im Export oder über einen Endpunkt wie `GET /api/v1/outputs` (Name: `TODO_`), und nicht erst aus Cues. Eine Anfangsbelegung für den Katalog (z. B. als JSON in der Konfiguration, wie `MIXER_OUTPUTS` beim Mixer) ist ein Vorschlag, Name `TODO_`. Ein Apply ist sofort in NMOS sichtbar.
+- **Katalog:** Die Plattform führt den Player als Funktionstyp mit Ports, Ressourcen, Werten und den NMOS-Sendern, die daraus folgen. Damit kann der Produktions-Designer Verbindungen planen, bevor die Funktion läuft. Weil Player und Ausgänge im UI angelegt und mit Apply wirksam werden, gilt: Die Quelle der Wahrheit ist die gespeicherte Show. Die Plattform muss die Sender daraus ableiten können, z. B. über eine Liste der Player mit ihren Ausgängen (Schlüssel, Name, Kanalzahl) im Export oder über den Endpunkt `GET /api/v1/outputs` (Antwort `{"outputs":[{key,label,channels}]}`; mit `PUT` gleicher Form ist es das Apply), und nicht erst aus Cues. Eine Anfangsbelegung für den Katalog (z. B. als JSON in der Konfiguration, wie `MIXER_OUTPUTS` beim Mixer) ist ein Vorschlag, Name `TODO_`. Ein Apply ist sofort in NMOS sichtbar.
 - **Netz:** Pod-Netz (kein Host-Netz), Web-UI über eine HTTPS-Ingress unter eigenem Hostnamen, Metriken über einen PodMonitor. Das Vorhören per WebRTC läuft nicht durch die Ingress: Opus-Medien gehen über UDP, der ICE-Port von MediaMTX muss für die Browser erreichbar sein, oder die Plattform stellt einen gemeinsamen MediaMTX mit passender Freigabe bereit (`PREVIEW_PUBLISH_URL`, `PREVIEW_WHEP_URL`). Das ist mit dem Plattformbetrieb zu klären.
 - **Lebenszyklus:** Beim Start wartet die Plattform auf `/readyz` und macht dann die IS-05-Verbindungen aus der Produktionsdatei; beim Herunterfahren schaltet sie Receiver ab, sendet SIGTERM und prüft, dass Node und Domain weg sind; `production-export` holt den Export in die Versionsverwaltung.
 - **Fader Start und Panel:** Der Audio-Mixer der Plattform ruft die Transport-API des Players auf. Die Endpunkte dafür (Play, Pause, Stop pro Player, Trigger pro Kachel) und die Zustandsrückmeldung werden mit dem Mixer abgestimmt, bevor sie umgesetzt werden (offene Frage unten). Das Fairlight-Panel wird im Mixer angebunden, nicht im Player.
@@ -649,7 +649,7 @@ Nach jedem Schritt kurz:
 - [ ] Fader Start: Welche Befehle und Zustände braucht der Audio-Mixer in der API (Start, Stopp, Pause, Rückmeldung)? Der Mixer muss pro Kanal „Fader geöffnet“ und „Fader geschlossen“ als Ereignis senden oder abfragbar machen, bestenfalls mit dem Pegelwert; das steht in den Anforderungen des Mixers. Mit dem Maintainer des Mixers (`LeeO86/mxl-audio-mixer`) abzustimmen, bevor es umgesetzt wird. Vorschlag: Transport-Aufruf pro Player (Play, Pause, Stop) und Trigger pro Kachel, Zustand über den WebSocket.
 - [ ] Rust-Bibliotheken (Decoder, NMOS, Opus, Web-Framework): Auswahl im Gerüst und in Schritt 1, jede mit passender Lizenz und Eintrag in `THIRD_PARTY_NOTICES.md`. Der MXL Audio Mixer (Rust, MIT) ist die Vorlage; was davon übernommen werden kann, wird im Mixer-Code geprüft.
 - [ ] Arbeitsspeicher im Show-Mode und Maximalzahl an Kanälen und Dateien: Das Limit setzt die Plattform pro Instanz; der Preload-Check rechnet gegen das Speicherlimit des Containers (V12). Richtwert: 1 Stunde Stereo ≈ 1,4 GB. Wird mit einer ersten laufenden Version geklärt.
-- [ ] Endpunkte: Panic, Mode-Wechsel, Show laden und exportieren, Paket-Export mit Audio, `GET /api/v1/outputs` für den Katalog (alle `TODO_`).
+- [ ] Endpunkte: Show laden und exportieren und Paket-Export mit Audio (`TODO_`, Schritt 5). Panic, Mode und `/api/v1/outputs` sind umgesetzt (Schritt 3, `GET /api/v1/openapi.json`).
 - [ ] Sender-ID bei geänderter Kanalzahl eines Ausgangs: der Vorschlag in V3 (Entfernen und Neuanlegen) ist noch nicht bestätigt.
 - [x] Vorhören im Betrieb (mxl-stack): Die Funktionen nutzen einen gemeinsamen MediaMTX (RTSP 8554, WHEP 8889, HLS 8888, ICE-UDP 8189, API nur auf 127.0.0.1:9997) und setzen `PREVIEW_PUBLISH_URL`, `PREVIEW_WHEP_URL`, `MEDIAMTX_API_URL` und `PREVIEW_PATH_PREFIX` (beim Mixer `stack/audio-mixer`, hier `stack/audio-player`). Der eingebaute MediaMTX mit eigenen Ports ist nur für den Einzelbetrieb. Offen bleiben nur Kubernetes und TURN (Plattformbetrieb).
 - [ ] MIDI: Gleiches JSON-Format für die Zuordnungen wie beim Mixer? Mit dem Maintainer des Mixers abstimmen.

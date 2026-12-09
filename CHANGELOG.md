@@ -7,5 +7,7 @@ All notable changes are listed here. The release text is taken from the section 
 ### Added
 - Engine core: audio thread on the TAI block clock, outputs, cues with layers started at one common sample index, MXL flow writer, WAV decoding.
 - Settings from environment and JSON file (exit 78, 75), NMOS node (IS-04, IS-05 for MXL) via the `mxl-nmos` crate, Apply of outputs at run time, `/livez`, `/readyz`, `/metrics`, clean shutdown (exit 143).
+- REST and WebSocket API under `/api/v1` (transport, standby/Go, layer level and mute, mode, Apply of outputs, Panic with a 100 ms fade, OpenAPI at `/api/v1/openapi.json`), optional `API_TOKEN` for calls that change something, WebSocket `/api/v1/ws` with state changes and ten ticks a second (positions, meters in dBFS).
+- Engine: fade-out on stop and panic, live layer level and mute, voice positions.
 - Timecode display in the web UI (specification).
 - Repository scaffold: licence, specification, agent rules, CI and release workflows, container build.

@@ -78,6 +78,22 @@ pub enum Command {
         id: u64,
         pos: u64,
     },
+    /// Fade voice `id` out over `samples` and remove it.
+    FadeOut {
+        id: u64,
+        samples: u32,
+    },
+    /// Fade every voice out over `samples` (panic).
+    FadeAll {
+        samples: u32,
+    },
+    /// Change level and mute of one layer of voice `id`, while it plays.
+    SetLayer {
+        id: u64,
+        layer: usize,
+        gain: f32,
+        mute: bool,
+    },
 }
 
 /// What the audio thread hands back for dropping on the control side.
@@ -109,6 +125,18 @@ pub struct Shared {
     /// Peak of the last blocks per output slot and channel, f32 bits. Reset by
     /// `take_peak`.
     peaks: Vec<AtomicU32>,
+    voice_ids: Vec<AtomicU64>,
+    voice_pos: Vec<AtomicU64>,
+    voice_state: Vec<AtomicU32>,
+}
+
+/// Where a voice is, as the audio thread last saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoiceInfo {
+    /// Position in frames from the start of the cue.
+    pub pos: u64,
+    pub paused: bool,
+    pub fading: bool,
 }
 
 impl Shared {
@@ -124,7 +152,25 @@ impl Shared {
             peaks: (0..MAX_OUTPUTS * MAX_CHANNELS)
                 .map(|_| AtomicU32::new(0))
                 .collect(),
+            voice_ids: (0..MAX_VOICES).map(|_| AtomicU64::new(0)).collect(),
+            voice_pos: (0..MAX_VOICES).map(|_| AtomicU64::new(0)).collect(),
+            voice_state: (0..MAX_VOICES).map(|_| AtomicU32::new(0)).collect(),
         }
+    }
+
+    /// Position and state of voice `id`, or `None` when it does not play (any more).
+    pub fn voice(&self, id: u64) -> Option<VoiceInfo> {
+        for slot in 0..MAX_VOICES {
+            let state = self.voice_state[slot].load(Ordering::Acquire);
+            if state != 0 && self.voice_ids[slot].load(Ordering::Relaxed) == id {
+                return Some(VoiceInfo {
+                    pos: self.voice_pos[slot].load(Ordering::Relaxed),
+                    paused: state & 2 != 0,
+                    fading: state & 4 != 0,
+                });
+            }
+        }
+        None
     }
 
     /// The peak (linear, 0..) of one output channel since the last call.
@@ -146,6 +192,14 @@ struct Voice {
     /// Index of position 0 of the cue (while playing).
     base: i64,
     transport: Transport,
+    fade: Option<Fade>,
+}
+
+#[derive(Clone, Copy)]
+struct Fade {
+    /// Index where the ramp starts (gain 1) and its length in samples.
+    start: i64,
+    len: i64,
 }
 
 /// The engine state the audio thread owns. Public so tests can drive it block by
@@ -194,6 +248,24 @@ impl Core {
         }
     }
 
+    /// Start the fade-out of voice slot `i`. A paused voice has nothing to fade: it
+    /// is removed. A voice that already fades keeps its ramp.
+    fn fade_voice(&mut self, i: usize, samples: u32, start: u64) {
+        let Some(v) = self.voices[i].as_mut() else {
+            return;
+        };
+        match v.transport {
+            Transport::Paused(_) => self.remove_voice(i),
+            Transport::Playing if v.fade.is_none() => {
+                v.fade = Some(Fade {
+                    start: start as i64,
+                    len: i64::from(samples.max(1)),
+                });
+            }
+            Transport::Playing => {}
+        }
+    }
+
     /// Apply one command for the block that starts at index `start`.
     pub fn apply(&mut self, command: Command, start: u64) {
         match command {
@@ -220,6 +292,7 @@ impl Core {
                     len,
                     base: start as i64 - start_pos as i64,
                     transport: Transport::Playing,
+                    fade: None,
                 });
             }
             Command::Stop { id } => {
@@ -249,6 +322,35 @@ impl Core {
                             v.base = start as i64 - pos as i64;
                             v.transport = Transport::Playing;
                         }
+                    }
+                }
+            }
+            Command::FadeOut { id, samples } => {
+                if let Some(i) = self.find(id) {
+                    self.fade_voice(i, samples, start);
+                }
+            }
+            Command::FadeAll { samples } => {
+                for i in 0..self.voices.len() {
+                    self.fade_voice(i, samples, start);
+                }
+            }
+            Command::SetLayer {
+                id,
+                layer,
+                gain,
+                mute,
+            } => {
+                if let Some(i) = self.find(id) {
+                    match self.voices[i]
+                        .as_mut()
+                        .and_then(|v| v.cue.layers.get_mut(layer))
+                    {
+                        Some(l) => {
+                            l.gain = gain;
+                            l.mute = mute;
+                        }
+                        None => self.reject(),
                     }
                 }
             }
@@ -292,7 +394,12 @@ impl Core {
                     let dst = &mut out.buf[c * commit..(c + 1) * commit];
                     for k in k0..k1 {
                         let frame = layer.in_frame + (pos0 + k) as usize;
-                        dst[k as usize] += layer.clip.data[frame * clip_ch + c] * gain;
+                        let mut g = gain;
+                        if let Some(f) = voice.fade {
+                            let done = start as i64 + k - f.start;
+                            g *= (1.0 - done as f32 / f.len as f32).max(0.0);
+                        }
+                        dst[k as usize] += layer.clip.data[frame * clip_ch + c] * g;
                     }
                 }
             }
@@ -314,10 +421,28 @@ impl Core {
         let next = (start + commit as u64) as i64;
         for i in 0..self.voices.len() {
             let done = self.voices[i].as_ref().is_some_and(|v| {
-                matches!(v.transport, Transport::Playing) && v.base + v.len as i64 <= next
+                matches!(v.transport, Transport::Playing)
+                    && (v.base + v.len as i64 <= next
+                        || v.fade.is_some_and(|f| f.start + f.len <= next))
             });
             if done {
                 self.remove_voice(i);
+            }
+        }
+        for (i, voice) in self.voices.iter().enumerate() {
+            let s = &self.shared;
+            match voice {
+                None => s.voice_state[i].store(0, Ordering::Release),
+                Some(v) => {
+                    let (pos, flags) = match v.transport {
+                        Transport::Playing => ((next - v.base).clamp(0, v.len as i64) as u64, 1),
+                        Transport::Paused(p) => (p, 3),
+                    };
+                    s.voice_ids[i].store(v.id, Ordering::Relaxed);
+                    s.voice_pos[i].store(pos, Ordering::Relaxed);
+                    let fading = if v.fade.is_some() { 4 } else { 0 };
+                    s.voice_state[i].store(flags | fading, Ordering::Release);
+                }
             }
         }
         let active = self.voices.iter().flatten().count() as u32;
@@ -657,6 +782,129 @@ mod tests {
             );
         }
         assert_eq!(core.shared.rejected_commands.load(Ordering::Relaxed), 1);
+    }
+
+    fn steady(frames: usize) -> Arc<Clip> {
+        Arc::new(Clip::new(1, vec![1.0; frames]).unwrap())
+    }
+
+    fn play_steady(core: &mut Core, id: u64, frames: usize, at: u64) {
+        core.apply(
+            Command::Play {
+                id,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(steady(frames), 0)],
+                }),
+                start_pos: 0,
+            },
+            at,
+        );
+    }
+
+    #[test]
+    fn fade_out_ramps_to_zero_and_removes_the_voice() {
+        let (mut core, mut garbage) = core();
+        let out = output(&mut core, 0, 1);
+        play_steady(&mut core, 1, 1000, 0);
+        core.render(0);
+        core.apply(Command::FadeOut { id: 1, samples: 16 }, 8);
+        core.render(8);
+        core.render(16);
+        core.render(24);
+        let blocks = out.lock().unwrap();
+        let tail: Vec<f32> = blocks[1..].iter().flat_map(|(_, p)| p.clone()).collect();
+        assert_eq!(tail[0], 1.0);
+        assert!(tail.windows(2).take(15).all(|w| w[1] < w[0]), "{tail:?}");
+        assert!(tail[16..].iter().all(|s| *s == 0.0));
+        assert_eq!(core.shared.voices.load(Ordering::Relaxed), 0);
+        assert!(matches!(garbage.pop(), Ok(Garbage::Cue(_))));
+    }
+
+    #[test]
+    fn fade_all_leaves_paused_voices_removed_and_keeps_positions_of_none() {
+        let (mut core, _g) = core();
+        output(&mut core, 0, 1);
+        play_steady(&mut core, 1, 1000, 0);
+        play_steady(&mut core, 2, 1000, 0);
+        core.render(0);
+        core.apply(Command::Pause { id: 2 }, 8);
+        core.apply(Command::FadeAll { samples: 8 }, 8);
+        core.render(8);
+        assert!(
+            core.shared.voice(2).is_none(),
+            "paused voice is gone at once"
+        );
+        assert!(
+            core.shared.voice(1).is_none(),
+            "fade of 8 samples ended in one block"
+        );
+    }
+
+    #[test]
+    fn set_layer_changes_a_playing_cue() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        play_steady(&mut core, 1, 1000, 0);
+        core.render(0);
+        core.apply(
+            Command::SetLayer {
+                id: 1,
+                layer: 0,
+                gain: 0.5,
+                mute: false,
+            },
+            8,
+        );
+        core.render(8);
+        core.apply(
+            Command::SetLayer {
+                id: 1,
+                layer: 0,
+                gain: 0.5,
+                mute: true,
+            },
+            16,
+        );
+        core.render(16);
+        core.apply(
+            Command::SetLayer {
+                id: 1,
+                layer: 9,
+                gain: 1.0,
+                mute: false,
+            },
+            24,
+        );
+        assert_eq!(core.shared.rejected_commands.load(Ordering::Relaxed), 1);
+        let blocks = out.lock().unwrap();
+        assert_eq!(blocks[0].1[0], 1.0);
+        assert_eq!(blocks[1].1[0], 0.5);
+        assert_eq!(blocks[2].1[0], 0.0);
+    }
+
+    #[test]
+    fn voice_info_reports_position_and_state() {
+        let (mut core, _g) = core();
+        output(&mut core, 0, 1);
+        play_steady(&mut core, 5, 100, 0);
+        assert!(core.shared.voice(5).is_none(), "not before the first block");
+        core.render(0);
+        assert_eq!(
+            core.shared.voice(5),
+            Some(VoiceInfo {
+                pos: 8,
+                paused: false,
+                fading: false
+            })
+        );
+        core.apply(Command::Pause { id: 5 }, 8);
+        core.render(8);
+        let info = core.shared.voice(5).unwrap();
+        assert!(info.paused);
+        assert_eq!(info.pos, 8);
+        core.apply(Command::Seek { id: 5, pos: 40 }, 16);
+        core.render(16);
+        assert_eq!(core.shared.voice(5).unwrap().pos, 40);
     }
 
     #[test]

@@ -334,6 +334,36 @@ fn reclaim(engine: &mut Engine, mut writers: usize) {
     }
 }
 
+/// The real output backend of the session: MXL flows plus NMOS senders.
+pub struct NmosBackend {
+    outputs: Outputs,
+    node: Node,
+}
+
+impl NmosBackend {
+    pub fn new(outputs: Outputs, node: Node) -> Self {
+        Self { outputs, node }
+    }
+}
+
+impl crate::session::OutputBackend for NmosBackend {
+    fn defs(&self) -> Vec<OutputDef> {
+        self.outputs.defs()
+    }
+
+    fn slot(&self, key: &str) -> Option<usize> {
+        self.outputs.slot(key)
+    }
+
+    fn apply(&mut self, engine: &mut Engine, wanted: &[OutputDef]) -> Result<ApplyReport, String> {
+        self.outputs.apply(engine, &self.node, wanted)
+    }
+
+    fn release_all(&mut self, engine: &mut Engine) {
+        self.outputs.release_all(engine);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

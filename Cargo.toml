@@ -27,6 +27,8 @@ hound = "3.5"
 
 [dev-dependencies]
 tempfile = "3.27"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
 
 [profile.release]
 debug = 1
