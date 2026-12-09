@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Command, Engine};
+use crate::engine::{Command, Engine, PlayOpts};
 use crate::model::{Clip, Cue, LayerSpec};
 use crate::outputs::{valid_key, ApplyReport, OutputDef};
 
@@ -168,9 +168,82 @@ pub enum Transport {
     Paused,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlayerKind {
+    #[default]
+    Cuelist,
+    Cartwall,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PadMode {
+    /// Plays once to the end.
+    #[default]
+    Oneshot,
+    /// Plays again and again until stopped.
+    Loop,
+    /// Plays only while the pad is held.
+    Gate,
+    /// Press starts, press again stops.
+    Toggle,
+}
+
+/// What a press does while the pad already plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Retrigger {
+    #[default]
+    Restart,
+    Stop,
+    Ignore,
+}
+
+/// One pad of a cartwall bank.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PadDef {
+    /// Position in the bank grid, row by row (0 .. rows*cols).
+    pub index: usize,
+    pub label: String,
+    /// CSS colour such as `#2a9d8f`, empty for the default.
+    #[serde(default)]
+    pub color: String,
+    pub cue: CueDef,
+    #[serde(default)]
+    pub mode: PadMode,
+    #[serde(default)]
+    pub retrigger: Retrigger,
+    /// Pads of one group choke each other (a new one stops the others).
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub fade_in_ms: u32,
+    #[serde(default = "default_fade_out_ms")]
+    pub fade_out_ms: u32,
+}
+
+fn default_fade_out_ms() -> u32 {
+    10
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bank {
+    pub name: String,
+    pub rows: usize,
+    pub cols: usize,
+    pub pads: Vec<PadDef>,
+}
+
+pub const MAX_BANKS: usize = 16;
+pub const MAX_FADE_MS: u32 = 10_000;
+/// Restarting a pad cuts the old run with this short fade.
+const RESTART_FADE_SAMPLES: u32 = 240;
+
 struct Active {
     voice: u64,
     cue: usize,
+    pad: Option<(usize, usize)>,
     intent: Transport,
     since: Instant,
     /// Length in frames, for the display.
@@ -178,6 +251,8 @@ struct Active {
 }
 
 struct Player {
+    kind: PlayerKind,
+    banks: Vec<Bank>,
     name: String,
     cues: Vec<CueDef>,
     standby: usize,
@@ -188,6 +263,8 @@ struct Player {
 pub struct ActiveState {
     pub voice: u64,
     pub cue: usize,
+    /// `[bank, index]` for a pad.
+    pub pad: Option<(usize, usize)>,
     pub state: Transport,
     pub position: u64,
     pub length: u64,
@@ -197,6 +274,9 @@ pub struct ActiveState {
 pub struct PlayerState {
     pub id: String,
     pub name: String,
+    pub kind: PlayerKind,
+    pub banks: Vec<Bank>,
+    #[serde(default)]
     pub cues: Vec<CueDef>,
     pub standby: usize,
     pub state: Transport,
@@ -224,6 +304,11 @@ pub struct ShowFile {
 pub struct ShowPlayer {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: PlayerKind,
+    #[serde(default)]
+    pub banks: Vec<Bank>,
+    #[serde(default)]
     pub cues: Vec<CueDef>,
     #[serde(default)]
     pub standby: usize,
@@ -231,13 +316,34 @@ pub struct ShowPlayer {
 
 pub const SHOW_VERSION: u32 = 1;
 
+impl ShowPlayer {
+    /// Cue list cues and pad cues.
+    pub fn all_cues(&self) -> impl Iterator<Item = &CueDef> {
+        self.cues.iter().chain(
+            self.banks
+                .iter()
+                .flat_map(|b| b.pads.iter().map(|p| &p.cue)),
+        )
+    }
+}
+
+impl Player {
+    pub fn all_cues(&self) -> impl Iterator<Item = &CueDef> {
+        self.cues.iter().chain(
+            self.banks
+                .iter()
+                .flat_map(|b| b.pads.iter().map(|p| &p.cue)),
+        )
+    }
+}
+
 impl ShowFile {
     /// Library files the show needs.
     pub fn files(&self) -> Vec<String> {
         let mut f: Vec<String> = self
             .players
             .iter()
-            .flat_map(|p| p.cues.iter())
+            .flat_map(|p| p.all_cues())
             .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
             .collect();
         f.sort();
@@ -336,7 +442,7 @@ impl Session {
     pub fn files_in_use(&self) -> Vec<String> {
         self.players
             .values()
-            .flat_map(|p| p.cues.iter())
+            .flat_map(|p| p.all_cues())
             .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
             .collect()
     }
@@ -346,7 +452,7 @@ impl Session {
     pub fn apply_outputs(&mut self, wanted: &[OutputDef]) -> Result<ApplyReport, Error> {
         self.need_edit()?;
         for p in self.players.values() {
-            for cue in &p.cues {
+            for cue in p.all_cues() {
                 for l in &cue.layers {
                     if !wanted.iter().any(|d| d.key == l.output) {
                         return Err(Error::Conflict(format!(
@@ -370,6 +476,15 @@ impl Session {
     // ---- players and cues -------------------------------------------------
 
     pub fn create_player(&mut self, id: &str, name: &str) -> Result<(), Error> {
+        self.create_player_of(id, name, PlayerKind::Cuelist)
+    }
+
+    pub fn create_player_of(
+        &mut self,
+        id: &str,
+        name: &str,
+        kind: PlayerKind,
+    ) -> Result<(), Error> {
         self.need_edit()?;
         if !valid_id(id) {
             return Err(Error::Invalid(
@@ -385,6 +500,8 @@ impl Session {
         self.players.insert(
             id.to_string(),
             Player {
+                kind,
+                banks: Vec::new(),
                 name: name.to_string(),
                 cues: Vec::new(),
                 standby: 0,
@@ -457,6 +574,9 @@ impl Session {
         if cues.len() > MAX_CUES {
             return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
         }
+        if self.player(id)?.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
         if !self.player(id)?.active.is_empty() {
             return Err(Error::Conflict(
                 "stop the player before changing its cues".into(),
@@ -484,6 +604,8 @@ impl Session {
                 .map(|(id, p)| ShowPlayer {
                     id: id.clone(),
                     name: p.name.clone(),
+                    kind: p.kind,
+                    banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
                 })
@@ -523,7 +645,9 @@ impl Session {
         self.need_edit()?;
         Self::check_show_shape(&show)?;
         for p in &show.players {
-            self.validate_cues(&p.cues, &show.outputs)?;
+            let cues: Vec<CueDef> = p.all_cues().cloned().collect();
+            self.validate_cues(&cues, &show.outputs)?;
+            Self::check_banks(&p.banks)?;
         }
         if self.is_playing() {
             return Err(Error::Conflict(
@@ -560,6 +684,8 @@ impl Session {
                 (
                     p.id.clone(),
                     Player {
+                        kind: p.kind,
+                        banks: p.banks.clone(),
                         name: p.name.clone(),
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
@@ -599,13 +725,36 @@ impl Session {
     /// standby cue to the next one (Go).
     pub fn start(&mut self, id: &str, index: Option<usize>, advance: bool) -> Result<u64, Error> {
         let p = self.player(id)?;
+        if p.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
         let index = index.unwrap_or(p.standby);
         let def = p
             .cues
             .get(index)
             .ok_or_else(|| Error::NotFound(format!("cue {index}")))?
             .clone();
-        let (cue, length) = self.build_cue(&def)?;
+        let (voice, length) = self.launch(&def, PlayOpts::default())?;
+        let p = self.player_mut(id)?;
+        p.active.push(Active {
+            voice,
+            cue: index,
+            pad: None,
+            intent: Transport::Playing,
+            since: Instant::now(),
+            length,
+        });
+        p.standby = if advance {
+            (index + 1).min(p.cues.len().saturating_sub(1))
+        } else {
+            index
+        };
+        Ok(voice)
+    }
+
+    /// Build and start a voice. Returns its id and the length in frames.
+    fn launch(&mut self, def: &CueDef, opts: PlayOpts) -> Result<(u64, u64), Error> {
+        let (cue, length) = self.build_cue(def)?;
         let running = self
             .engine
             .shared()
@@ -624,21 +773,165 @@ impl Session {
             id: voice,
             cue: Box::new(cue),
             start_pos: 0,
+            opts,
         })?;
-        let p = self.player_mut(id)?;
-        p.active.push(Active {
+        Ok((voice, length))
+    }
+
+    // ---- cartwall ---------------------------------------------------------
+
+    fn check_banks(banks: &[Bank]) -> Result<(), Error> {
+        if banks.len() > MAX_BANKS {
+            return Err(Error::Invalid(format!("more than {MAX_BANKS} banks")));
+        }
+        for b in banks {
+            if !(1..=16).contains(&b.rows) || !(1..=16).contains(&b.cols) {
+                return Err(Error::Invalid("a bank has 1 to 16 rows and columns".into()));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for p in &b.pads {
+                if p.index >= b.rows * b.cols || !seen.insert(p.index) {
+                    return Err(Error::Invalid(format!(
+                        "pad index {} is outside the grid or used twice",
+                        p.index
+                    )));
+                }
+                if p.fade_in_ms > MAX_FADE_MS || p.fade_out_ms > MAX_FADE_MS {
+                    return Err(Error::Invalid(format!(
+                        "fades are at most {MAX_FADE_MS} ms"
+                    )));
+                }
+                if p.group
+                    .as_ref()
+                    .is_some_and(|g| g.is_empty() || g.len() > 32)
+                {
+                    return Err(Error::Invalid("group names have 1 to 32 characters".into()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Replace the banks of a cartwall player (edit mode, nothing playing).
+    pub fn set_banks(&mut self, id: &str, banks: Vec<Bank>) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Cartwall {
+            return Err(Error::Conflict("this is not a cartwall player".into()));
+        }
+        if !self.player(id)?.active.is_empty() {
+            return Err(Error::Conflict(
+                "stop the player before changing its pads".into(),
+            ));
+        }
+        Self::check_banks(&banks)?;
+        let cues: Vec<CueDef> = banks
+            .iter()
+            .flat_map(|b| b.pads.iter().map(|p| p.cue.clone()))
+            .collect();
+        self.validate_cues(&cues, &self.backend.defs())?;
+        self.player_mut(id)?.banks = banks;
+        let keep = self.files_in_use();
+        self.clips.retain(&keep);
+        Ok(())
+    }
+
+    fn pad(&self, id: &str, bank: usize, index: usize) -> Result<PadDef, Error> {
+        let p = self.player(id)?;
+        if p.kind != PlayerKind::Cartwall {
+            return Err(Error::Conflict("this is not a cartwall player".into()));
+        }
+        p.banks
+            .get(bank)
+            .and_then(|b| b.pads.iter().find(|pad| pad.index == index))
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("pad {bank}/{index}")))
+    }
+
+    /// Fade out the running voices of a player that match `which`, and forget them.
+    fn fade_where(
+        &mut self,
+        id: &str,
+        samples: u32,
+        which: impl Fn(&Active) -> bool,
+    ) -> Result<(), Error> {
+        let voices: Vec<u64> = self
+            .player(id)?
+            .active
+            .iter()
+            .filter(|a| which(a))
+            .map(|a| a.voice)
+            .collect();
+        for v in &voices {
+            self.send(Command::FadeOut { id: *v, samples })?;
+        }
+        self.player_mut(id)?
+            .active
+            .retain(|a| !voices.contains(&a.voice));
+        Ok(())
+    }
+
+    /// A pad is pressed. Returns the voice when something started.
+    pub fn press(&mut self, id: &str, bank: usize, index: usize) -> Result<Option<u64>, Error> {
+        let pad = self.pad(id, bank, index)?;
+        let key = Some((bank, index));
+        let out_samples = pad.fade_out_ms.saturating_mul(48);
+        let running = self.player(id)?.active.iter().any(|a| a.pad == key);
+        if running {
+            let end = |s: &mut Self| s.fade_where(id, out_samples, |a| a.pad == key);
+            match (pad.mode, pad.retrigger) {
+                (PadMode::Toggle, _) | (_, Retrigger::Stop) => {
+                    end(self)?;
+                    return Ok(None);
+                }
+                (_, Retrigger::Ignore) => return Ok(None),
+                (_, Retrigger::Restart) => {
+                    self.fade_where(id, RESTART_FADE_SAMPLES, |a| a.pad == key)?;
+                }
+            }
+        }
+        // Choke: a new pad of the group stops the others of the group.
+        if let Some(group) = &pad.group {
+            let others: Vec<(usize, usize)> = self
+                .player(id)?
+                .banks
+                .iter()
+                .enumerate()
+                .flat_map(|(bi, b)| {
+                    b.pads
+                        .iter()
+                        .filter(|p| p.group.as_ref() == Some(group))
+                        .map(move |p| (bi, p.index))
+                })
+                .filter(|k| Some(*k) != key)
+                .collect();
+            self.fade_where(id, out_samples.max(RESTART_FADE_SAMPLES), |a| {
+                a.pad.is_some_and(|k| others.contains(&k))
+            })?;
+        }
+        let opts = PlayOpts {
+            looping: pad.mode == PadMode::Loop,
+            fade_in: pad.fade_in_ms.saturating_mul(48),
+        };
+        let (voice, length) = self.launch(&pad.cue, opts)?;
+        self.player_mut(id)?.active.push(Active {
             voice,
-            cue: index,
+            cue: 0,
+            pad: key,
             intent: Transport::Playing,
             since: Instant::now(),
             length,
         });
-        p.standby = if advance {
-            (index + 1).min(p.cues.len().saturating_sub(1))
-        } else {
-            index
-        };
-        Ok(voice)
+        Ok(Some(voice))
+    }
+
+    /// A pad is released: only a gate pad reacts, it stops with its fade-out.
+    pub fn release(&mut self, id: &str, bank: usize, index: usize) -> Result<(), Error> {
+        let pad = self.pad(id, bank, index)?;
+        if pad.mode == PadMode::Gate {
+            let key = Some((bank, index));
+            self.fade_where(id, pad.fade_out_ms.saturating_mul(48), |a| a.pad == key)?;
+        }
+        Ok(())
     }
 
     pub fn select(&mut self, id: &str, index: usize) -> Result<(), Error> {
@@ -804,6 +1097,7 @@ impl Session {
                         ActiveState {
                             voice: a.voice,
                             cue: a.cue,
+                            pad: a.pad,
                             // Right after a command the intended state counts; the
                             // engine needs a block to follow.
                             state: match info {
@@ -827,6 +1121,8 @@ impl Session {
                 PlayerState {
                     id: id.clone(),
                     name: p.name.clone(),
+                    kind: p.kind,
+                    banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
                     state,
@@ -1270,6 +1566,8 @@ mod show_tests {
         show.players.push(ShowPlayer {
             id: "p2".into(),
             name: "Two".into(),
+            kind: PlayerKind::Cuelist,
+            banks: vec![],
             cues: vec![],
             standby: 0,
         });
@@ -1332,5 +1630,182 @@ mod show_tests {
             Err(Error::Invalid(_))
         ));
         assert!(s.start("p1", Some(1), false).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod cartwall_tests {
+    use super::tests::*;
+    use super::*;
+
+    fn pad(index: usize, file: &str, output: &str) -> PadDef {
+        PadDef {
+            index,
+            label: format!("pad {index}"),
+            color: String::new(),
+            cue: cue("c", file, output),
+            mode: PadMode::Oneshot,
+            retrigger: Retrigger::Restart,
+            group: None,
+            fade_in_ms: 0,
+            fade_out_ms: 10,
+        }
+    }
+
+    fn wall(pads: Vec<PadDef>) -> (Session, tempfile::TempDir) {
+        let (mut s, d, _r) = session();
+        for n in ["long.wav", "short.wav"] {
+            s.clips().load(n).unwrap();
+        }
+        s.create_player_of("w", "Wall", PlayerKind::Cartwall)
+            .unwrap();
+        s.set_banks(
+            "w",
+            vec![Bank {
+                name: "A".into(),
+                rows: 2,
+                cols: 4,
+                pads,
+            }],
+        )
+        .unwrap();
+        (s, d)
+    }
+
+    fn running(s: &Session) -> Vec<Option<(usize, usize)>> {
+        s.snapshot().players[0]
+            .active
+            .iter()
+            .map(|a| a.pad)
+            .collect()
+    }
+
+    #[test]
+    fn a_press_starts_the_pad_and_the_wrong_kind_is_refused() {
+        let (mut s, _d) = wall(vec![pad(0, "long.wav", "main")]);
+        assert!(s.press("w", 0, 0).unwrap().is_some());
+        assert_eq!(running(&s), [Some((0, 0))]);
+        assert!(matches!(s.press("w", 0, 5), Err(Error::NotFound(_))));
+        assert!(matches!(s.start("w", None, false), Err(Error::Conflict(_))));
+        assert!(matches!(s.set_cues("w", vec![]), Err(Error::Conflict(_))));
+        s.create_player("cl", "List").unwrap();
+        assert!(matches!(s.press("cl", 0, 0), Err(Error::Conflict(_))));
+        assert!(matches!(s.set_banks("cl", vec![]), Err(Error::Conflict(_))));
+    }
+
+    #[test]
+    fn retrigger_restart_stop_and_ignore() {
+        let mut restart = pad(0, "long.wav", "main");
+        restart.retrigger = Retrigger::Restart;
+        let mut stop = pad(1, "long.wav", "main");
+        stop.retrigger = Retrigger::Stop;
+        let mut ignore = pad(2, "long.wav", "main");
+        ignore.retrigger = Retrigger::Ignore;
+        let (mut s, _d) = wall(vec![restart, stop, ignore]);
+        let first = s.press("w", 0, 0).unwrap().unwrap();
+        let second = s.press("w", 0, 0).unwrap().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(running(&s), [Some((0, 0))], "the old run is cut, one runs");
+        s.press("w", 0, 1).unwrap();
+        assert_eq!(s.press("w", 0, 1).unwrap(), None);
+        assert!(!running(&s).contains(&Some((0, 1))));
+        s.press("w", 0, 2).unwrap();
+        assert_eq!(s.press("w", 0, 2).unwrap(), None);
+        assert!(running(&s).contains(&Some((0, 2))), "ignore keeps playing");
+    }
+
+    #[test]
+    fn gate_plays_only_while_held_and_toggle_switches() {
+        let mut gate = pad(0, "long.wav", "main");
+        gate.mode = PadMode::Gate;
+        let mut toggle = pad(1, "long.wav", "main");
+        toggle.mode = PadMode::Toggle;
+        let (mut s, _d) = wall(vec![gate, toggle]);
+        s.press("w", 0, 0).unwrap();
+        assert_eq!(running(&s).len(), 1);
+        s.release("w", 0, 0).unwrap();
+        assert!(running(&s).is_empty());
+        s.press("w", 0, 1).unwrap();
+        s.release("w", 0, 1).unwrap();
+        assert_eq!(running(&s).len(), 1, "release does nothing to a toggle pad");
+        s.press("w", 0, 1).unwrap();
+        assert!(running(&s).is_empty());
+    }
+
+    #[test]
+    fn a_group_chokes_its_other_pads() {
+        let mut a = pad(0, "long.wav", "main");
+        a.group = Some("jingles".into());
+        let mut b = pad(1, "long.wav", "main");
+        b.group = Some("jingles".into());
+        let c = pad(2, "long.wav", "main");
+        let (mut s, _d) = wall(vec![a, b, c]);
+        s.press("w", 0, 0).unwrap();
+        s.press("w", 0, 2).unwrap();
+        s.press("w", 0, 1).unwrap();
+        let r = running(&s);
+        assert!(r.contains(&Some((0, 1))) && r.contains(&Some((0, 2))));
+        assert!(!r.contains(&Some((0, 0))));
+    }
+
+    #[test]
+    fn a_loop_pad_keeps_playing_past_its_length() {
+        let mut l = pad(0, "short.wav", "main");
+        l.mode = PadMode::Loop;
+        l.retrigger = Retrigger::Stop;
+        let (mut s, _d) = wall(vec![l]);
+        s.press("w", 0, 0).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        s.poll();
+        assert_eq!(
+            running(&s).len(),
+            1,
+            "10 ms long, still running after 600 ms"
+        );
+        s.press("w", 0, 0).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        s.poll();
+        assert!(running(&s).is_empty());
+    }
+
+    #[test]
+    fn banks_are_validated_and_survive_a_show_round_trip() {
+        let (mut s, _d) = wall(vec![pad(0, "long.wav", "main")]);
+        let bank = |pads| Bank {
+            name: "x".into(),
+            rows: 1,
+            cols: 2,
+            pads,
+        };
+        assert!(s
+            .set_banks("w", vec![bank(vec![pad(2, "long.wav", "main")])])
+            .is_err());
+        assert!(s
+            .set_banks(
+                "w",
+                vec![bank(vec![
+                    pad(0, "long.wav", "main"),
+                    pad(0, "long.wav", "main")
+                ])]
+            )
+            .is_err());
+        let mut slow = pad(0, "long.wav", "main");
+        slow.fade_out_ms = 99_999;
+        assert!(s.set_banks("w", vec![bank(vec![slow])]).is_err());
+        assert!(s
+            .set_banks("w", vec![bank(vec![pad(0, "short.wav", "nope")])])
+            .is_err());
+        let show = s.export_show();
+        let json = serde_json::to_string(&show).unwrap();
+        let back: ShowFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, show);
+        assert_eq!(back.files(), ["long.wav"]);
+        s.load_show(back).unwrap();
+        assert_eq!(s.snapshot().players[0].banks[0].pads.len(), 1);
+        // an output a pad uses cannot go
+        assert!(matches!(
+            s.apply_outputs(&[out("aux", 1)]),
+            Err(Error::Conflict(_))
+        ));
     }
 }

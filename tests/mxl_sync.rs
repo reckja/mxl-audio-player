@@ -87,6 +87,7 @@ fn layers_start_at_the_same_index_in_every_flow() {
             id: 1,
             cue: Box::new(cue),
             start_pos: 0,
+            opts: Default::default(),
         })
         .unwrap();
     std::thread::sleep(Duration::from_millis(100));

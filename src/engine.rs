@@ -63,6 +63,7 @@ pub enum Command {
         id: u64,
         cue: Box<Cue>,
         start_pos: u64,
+        opts: PlayOpts,
     },
     Stop {
         id: u64,
@@ -94,6 +95,15 @@ pub enum Command {
         gain: f32,
         mute: bool,
     },
+}
+
+/// How a voice plays beyond the cue itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayOpts {
+    /// Start again at the beginning when the longest layer has ended.
+    pub looping: bool,
+    /// Fade-in in samples (0: none).
+    pub fade_in: u32,
 }
 
 /// What the audio thread hands back for dropping on the control side.
@@ -193,6 +203,8 @@ struct Voice {
     base: i64,
     transport: Transport,
     fade: Option<Fade>,
+    looping: bool,
+    fade_in: Option<Fade>,
 }
 
 #[derive(Clone, Copy)]
@@ -277,7 +289,12 @@ impl Core {
                     self.discard(Garbage::Output(old));
                 }
             }
-            Command::Play { id, cue, start_pos } => {
+            Command::Play {
+                id,
+                cue,
+                start_pos,
+                opts,
+            } => {
                 if let Some(i) = self.find(id) {
                     self.remove_voice(i);
                 }
@@ -293,6 +310,11 @@ impl Core {
                     base: start as i64 - start_pos as i64,
                     transport: Transport::Playing,
                     fade: None,
+                    looping: opts.looping,
+                    fade_in: (opts.fade_in > 0).then_some(Fade {
+                        start: start as i64,
+                        len: i64::from(opts.fade_in),
+                    }),
                 });
             }
             Command::Stop { id } => {
@@ -377,31 +399,48 @@ impl Core {
             if !matches!(voice.transport, Transport::Playing) {
                 continue;
             }
-            let pos0 = start as i64 - voice.base;
-            for layer in &voice.cue.layers {
-                let gain = if layer.mute { 0.0 } else { layer.gain };
-                let Some(Some(out)) = self.outputs.get_mut(layer.output) else {
-                    continue;
+            // The block is cut where a looping cue wraps; each part is mixed from a
+            // position inside the cue.
+            let cue_len = voice.len as i64;
+            let mut done = 0i64;
+            while done < commit as i64 {
+                let abs = start as i64 + done - voice.base;
+                let (pos, end) = if voice.looping && cue_len > 0 {
+                    let p = abs.rem_euclid(cue_len);
+                    (p, (done + cue_len - p).min(commit as i64))
+                } else {
+                    (abs, commit as i64)
                 };
-                let len = layer.len() as i64;
-                let k0 = (-pos0).max(0);
-                let k1 = (commit as i64).min(len - pos0);
-                if gain == 0.0 || k1 <= k0 {
-                    continue;
-                }
-                let clip_ch = layer.clip.channels;
-                for c in 0..clip_ch.min(out.channels) {
-                    let dst = &mut out.buf[c * commit..(c + 1) * commit];
-                    for k in k0..k1 {
-                        let frame = layer.in_frame + (pos0 + k) as usize;
-                        let mut g = gain;
-                        if let Some(f) = voice.fade {
-                            let done = start as i64 + k - f.start;
-                            g *= (1.0 - done as f32 / f.len as f32).max(0.0);
+                for layer in &voice.cue.layers {
+                    let gain = if layer.mute { 0.0 } else { layer.gain };
+                    let Some(Some(out)) = self.outputs.get_mut(layer.output) else {
+                        continue;
+                    };
+                    let len = layer.len() as i64;
+                    // positions in the cue of this part: pos + (k - done)
+                    let k0 = done + (-pos).max(0);
+                    let k1 = end.min(done + len - pos);
+                    if gain == 0.0 || k1 <= k0 {
+                        continue;
+                    }
+                    let clip_ch = layer.clip.channels;
+                    for c in 0..clip_ch.min(out.channels) {
+                        let dst = &mut out.buf[c * commit..(c + 1) * commit];
+                        for k in k0..k1 {
+                            let frame = layer.in_frame + (pos + k - done) as usize;
+                            let mut g = gain;
+                            let at = start as i64 + k;
+                            if let Some(f) = voice.fade {
+                                g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
+                            }
+                            if let Some(f) = voice.fade_in {
+                                g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
+                            }
+                            dst[k as usize] += layer.clip.data[frame * clip_ch + c] * g;
                         }
-                        dst[k as usize] += layer.clip.data[frame * clip_ch + c] * g;
                     }
                 }
+                done = end;
             }
         }
         for (slot, out) in self.outputs.iter_mut().enumerate() {
@@ -422,7 +461,7 @@ impl Core {
         for i in 0..self.voices.len() {
             let done = self.voices[i].as_ref().is_some_and(|v| {
                 matches!(v.transport, Transport::Playing)
-                    && (v.base + v.len as i64 <= next
+                    && ((!v.looping && v.base + v.len as i64 <= next)
                         || v.fade.is_some_and(|f| f.start + f.len <= next))
             });
             if done {
@@ -435,6 +474,9 @@ impl Core {
                 None => s.voice_state[i].store(0, Ordering::Release),
                 Some(v) => {
                     let (pos, flags) = match v.transport {
+                        Transport::Playing if v.looping && v.len > 0 => {
+                            ((next - v.base).rem_euclid(v.len as i64) as u64, 1)
+                        }
                         Transport::Playing => ((next - v.base).clamp(0, v.len as i64) as u64, 1),
                         Transport::Paused(p) => (p, 3),
                     };
@@ -667,6 +709,7 @@ mod tests {
                 id: 1,
                 cue: Box::new(cue),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             start,
         );
@@ -698,6 +741,7 @@ mod tests {
                     layers: vec![layer, muted],
                 }),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             0,
         );
@@ -727,6 +771,7 @@ mod tests {
                 id: 7,
                 cue: Box::new(cue),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             0,
         );
@@ -754,6 +799,7 @@ mod tests {
                     layers: vec![LayerSpec::new(click(1, 4, 0), 0)],
                 }),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             0,
         );
@@ -777,6 +823,7 @@ mod tests {
                         layers: vec![LayerSpec::new(click(1, 1000, 0), 0)],
                     }),
                     start_pos: 0,
+                    opts: PlayOpts::default(),
                 },
                 0,
             );
@@ -796,6 +843,7 @@ mod tests {
                     layers: vec![LayerSpec::new(steady(frames), 0)],
                 }),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             at,
         );
@@ -908,6 +956,73 @@ mod tests {
     }
 
     #[test]
+    fn a_looping_cue_starts_again_with_the_same_spacing_across_blocks() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    // 6 frames long, click on frame 1
+                    layers: vec![LayerSpec::new(click(1, 6, 1), 0)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts {
+                    looping: true,
+                    fade_in: 0,
+                },
+            },
+            0,
+        );
+        for b in 0..4 {
+            core.render(b * 8);
+        }
+        assert_eq!(hits(&out, 1, 0), vec![1, 7, 13, 19, 25, 31]);
+        assert_eq!(core.shared.voices.load(Ordering::Relaxed), 1);
+        let pos = core.shared.voice(1).unwrap().pos;
+        assert_eq!(pos, 32 % 6);
+        core.apply(Command::FadeOut { id: 1, samples: 8 }, 32);
+        core.render(32);
+        core.render(40);
+        assert!(
+            core.shared.voice(1).is_none(),
+            "a loop ends with its fade-out"
+        );
+    }
+
+    #[test]
+    fn fade_in_ramps_up_from_silence() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(steady(100), 0)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts {
+                    looping: false,
+                    fade_in: 16,
+                },
+            },
+            0,
+        );
+        core.render(0);
+        core.render(8);
+        core.render(16);
+        let all: Vec<f32> = out
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, p)| p.clone())
+            .collect();
+        assert!(all[0] > 0.0 && all[0] < 0.1);
+        assert!(all[..16].windows(2).all(|w| w[1] > w[0]));
+        assert!(all[16..24].iter().all(|v| *v == 1.0));
+    }
+
+    #[test]
     fn peak_is_reported_per_channel() {
         let (mut core, _g) = core();
         output(&mut core, 0, 2);
@@ -922,6 +1037,7 @@ mod tests {
                     }],
                 }),
                 start_pos: 0,
+                opts: PlayOpts::default(),
             },
             0,
         );
