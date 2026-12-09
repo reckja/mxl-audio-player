@@ -9,7 +9,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | In progress (done, see below) |
 | 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
-| 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Open |
+| 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | In progress (show storage done, see below) |
 | 6 | Cartwall | Open |
 | 7 | Editing functions | Open |
 | 8 | Browser preview and PFL (WebRTC) | Open |
@@ -39,6 +39,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 5 status
+
+Done: show file (`show.json`, version 1) saved atomically after every change, restored at start with missing files tolerated (playing such a cue says which file is missing), `GET`/`PUT /api/v1/show`, UI buttons. `outputs.json` is only the seed while no show exists (D3 ends here).
+
+Open: ZIP package with audio and checksums, analysis (peak/LUFS), RAM preload check and reserve (`PRELOAD_RESERVE`), chunked upload, resampling and FLAC/MP3 decoding, layout in the show (with the free layout in step 4).
 
 ## Step 4 status
 

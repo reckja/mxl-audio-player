@@ -262,6 +262,9 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
   <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
   <div class="spacer"></div>
   <button id="btnLib" aria-pressed="true">Mediathek</button>
+  <button id="btnShowExport" title="Show als JSON-Datei speichern">Show exportieren</button>
+  <button id="btnShowImport" class="lock" title="Show aus JSON-Datei laden (Edit-Mode, nichts darf laufen)">Show laden</button>
+  <input type="file" id="showFile" accept="application/json,.json" hidden>
   <button id="btnOutputs" class="lock">Ausgänge / Apply</button>
   <div id="conn" class="wait"><i></i><span>verbinde …</span></div>
 </header>
@@ -572,6 +575,28 @@ $('#btnLib').addEventListener('click', () => {
   $('#btnLib').setAttribute('aria-pressed', String(!lib.hidden));
 });
 $('#btnOutputs').addEventListener('click', () => outputsDialog());
+
+// ---- Show: export and load (the show is also saved on the server after every change)
+$('#btnShowExport').addEventListener('click', async () => {
+  const show = await call('GET', '/show');
+  if (!show) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(show, null, 2)], { type: 'application/json' }));
+  a.download = 'show-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$('#btnShowImport').addEventListener('click', () => $('#showFile').click());
+$('#showFile').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0];
+  ev.target.value = '';
+  if (!f) return;
+  let show;
+  try { show = JSON.parse(await f.text()); } catch (e) { toast('Keine gültige JSON-Datei', 'err'); return; }
+  if (!confirm('Die aktuelle Show wird durch «' + f.name + '» ersetzt. Fortfahren?')) return;
+  const r = await call('PUT', '/show', show);
+  if (r) { toast('Show geladen', 'ok'); refreshLibrary && refreshLibrary(); }
+});
 $('#btnAddPlayer').addEventListener('click', () => addPlayerDialog());
 
 /* =====================================================================

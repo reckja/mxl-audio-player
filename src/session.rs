@@ -210,6 +210,42 @@ pub struct Snapshot {
     pub players: Vec<PlayerState>,
 }
 
+/// The show as it is stored and exported: outputs, players with their cue lists,
+/// and the mode. Layout, MIDI and the like join it in later steps.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShowFile {
+    pub version: u32,
+    pub mode: Mode,
+    pub outputs: Vec<OutputDef>,
+    pub players: Vec<ShowPlayer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShowPlayer {
+    pub id: String,
+    pub name: String,
+    pub cues: Vec<CueDef>,
+    #[serde(default)]
+    pub standby: usize,
+}
+
+pub const SHOW_VERSION: u32 = 1;
+
+impl ShowFile {
+    /// Library files the show needs.
+    pub fn files(&self) -> Vec<String> {
+        let mut f: Vec<String> = self
+            .players
+            .iter()
+            .flat_map(|p| p.cues.iter())
+            .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
+            .collect();
+        f.sort();
+        f.dedup();
+        f
+    }
+}
+
 pub fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len())
         && id
@@ -240,6 +276,17 @@ impl Session {
 
     pub fn shared(&self) -> Arc<crate::engine::Shared> {
         self.engine.shared().clone()
+    }
+
+    /// Anything running, fade tails included.
+    fn is_playing(&self) -> bool {
+        self.players.values().any(|p| !p.active.is_empty())
+            || self
+                .engine
+                .shared()
+                .voices
+                .load(std::sync::atomic::Ordering::Relaxed)
+                > 0
     }
 
     pub fn mode(&self) -> Mode {
@@ -312,14 +359,7 @@ impl Session {
         }
         // Nothing may play, not even a fade tail: a new output can reuse the slot of
         // a removed one. This also means a Panic never waits behind an Apply.
-        let playing = self.players.values().any(|p| !p.active.is_empty())
-            || self
-                .engine
-                .shared()
-                .voices
-                .load(std::sync::atomic::Ordering::Relaxed)
-                > 0;
-        if playing {
+        if self.is_playing() {
             return Err(Error::Conflict("stop all players before Apply".into()));
         }
         self.backend
@@ -370,19 +410,9 @@ impl Session {
         Ok(())
     }
 
-    /// Replace the cue list. All files must be in the clip cache (the API loads
-    /// them first) and all outputs must exist.
-    pub fn set_cues(&mut self, id: &str, cues: Vec<CueDef>) -> Result<(), Error> {
-        self.need_edit()?;
-        if cues.len() > MAX_CUES {
-            return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
-        }
-        if !self.player(id)?.active.is_empty() {
-            return Err(Error::Conflict(
-                "stop the player before changing its cues".into(),
-            ));
-        }
-        for cue in &cues {
+    /// Check a cue list against the loaded clips and the given outputs.
+    fn validate_cues(&self, cues: &[CueDef], outputs: &[OutputDef]) -> Result<(), Error> {
+        for cue in cues {
             if cue.layers.is_empty() {
                 return Err(Error::Invalid(format!("cue {:?} has no layer", cue.name)));
             }
@@ -395,10 +425,8 @@ impl Session {
                     .clips
                     .get(&l.file)
                     .ok_or_else(|| Error::Invalid(format!("{} is not loaded", l.file)))?;
-                let out = self
-                    .backend
-                    .defs()
-                    .into_iter()
+                let out = outputs
+                    .iter()
                     .find(|d| d.key == l.output)
                     .ok_or_else(|| Error::Invalid(format!("output {} does not exist", l.output)))?;
                 if !valid_key(&l.output) {
@@ -419,12 +447,127 @@ impl Session {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Replace the cue list. All files must be in the clip cache (the API loads
+    /// them first) and all outputs must exist.
+    pub fn set_cues(&mut self, id: &str, cues: Vec<CueDef>) -> Result<(), Error> {
+        self.need_edit()?;
+        if cues.len() > MAX_CUES {
+            return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
+        }
+        if !self.player(id)?.active.is_empty() {
+            return Err(Error::Conflict(
+                "stop the player before changing its cues".into(),
+            ));
+        }
+        self.validate_cues(&cues, &self.backend.defs())?;
         let p = self.player_mut(id)?;
         p.cues = cues;
         p.standby = p.standby.min(p.cues.len().saturating_sub(1));
         let keep = self.files_in_use();
         self.clips.retain(&keep);
         Ok(())
+    }
+
+    // ---- show ----------------------------------------------------------------
+
+    pub fn export_show(&self) -> ShowFile {
+        ShowFile {
+            version: SHOW_VERSION,
+            mode: self.mode,
+            outputs: self.backend.defs(),
+            players: self
+                .players
+                .iter()
+                .map(|(id, p)| ShowPlayer {
+                    id: id.clone(),
+                    name: p.name.clone(),
+                    cues: p.cues.clone(),
+                    standby: p.standby,
+                })
+                .collect(),
+        }
+    }
+
+    fn check_show_shape(show: &ShowFile) -> Result<(), Error> {
+        if show.version != SHOW_VERSION {
+            return Err(Error::Invalid(format!(
+                "show version {} is not supported (need {SHOW_VERSION})",
+                show.version
+            )));
+        }
+        if show.players.len() > MAX_PLAYERS {
+            return Err(Error::Invalid(format!("more than {MAX_PLAYERS} players")));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for p in &show.players {
+            if !valid_id(&p.id) || !ids.insert(p.id.as_str()) {
+                return Err(Error::Invalid(format!(
+                    "player id {:?} is invalid or twice",
+                    p.id
+                )));
+            }
+            if p.cues.len() > MAX_CUES {
+                return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Load a show (edit mode, nothing playing). Everything is checked before
+    /// anything changes; the files must be in the clip cache. If Apply of the
+    /// outputs fails the old players stay.
+    pub fn load_show(&mut self, show: ShowFile) -> Result<ApplyReport, Error> {
+        self.need_edit()?;
+        Self::check_show_shape(&show)?;
+        for p in &show.players {
+            self.validate_cues(&p.cues, &show.outputs)?;
+        }
+        if self.is_playing() {
+            return Err(Error::Conflict(
+                "stop all players before loading a show".into(),
+            ));
+        }
+        let old = std::mem::take(&mut self.players);
+        match self.apply_outputs(&show.outputs) {
+            Ok(report) => {
+                self.install_players(&show);
+                self.mode = show.mode;
+                Ok(report)
+            }
+            Err(e) => {
+                self.players = old;
+                Err(e)
+            }
+        }
+    }
+
+    /// Restore at start-up: no checks that a file may be missing (a library that is
+    /// not mounted yet must not lose the show). Playing such a cue fails with a clear
+    /// message.
+    pub fn restore_players(&mut self, show: &ShowFile) {
+        self.install_players(show);
+        self.mode = show.mode;
+    }
+
+    fn install_players(&mut self, show: &ShowFile) {
+        self.players = show
+            .players
+            .iter()
+            .map(|p| {
+                (
+                    p.id.clone(),
+                    Player {
+                        name: p.name.clone(),
+                        cues: p.cues.clone(),
+                        standby: p.standby.min(p.cues.len().saturating_sub(1)),
+                        active: Vec::new(),
+                    },
+                )
+            })
+            .collect();
     }
 
     // ---- transport --------------------------------------------------------
@@ -1084,5 +1227,110 @@ pub(crate) mod tests {
         s.step("p1", -5).unwrap();
         assert_eq!(s.snapshot().players[0].standby, 0);
         assert!(s.select("p1", 2).is_err());
+    }
+}
+
+#[cfg(test)]
+mod show_tests {
+    use super::tests::*;
+    use super::*;
+
+    fn built() -> (Session, tempfile::TempDir) {
+        let (mut s, d, _r) = session();
+        for n in ["long.wav", "short.wav"] {
+            s.clips().load(n).unwrap();
+        }
+        s.create_player("p1", "Player 1").unwrap();
+        s.set_cues(
+            "p1",
+            vec![cue("a", "long.wav", "main"), cue("b", "short.wav", "aux")],
+        )
+        .unwrap();
+        s.step("p1", 1).unwrap();
+        (s, d)
+    }
+
+    #[test]
+    fn a_show_round_trips_through_json() {
+        let (s, _d) = built();
+        let show = s.export_show();
+        let json = serde_json::to_string(&show).unwrap();
+        let back: ShowFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, show);
+        assert_eq!(back.players[0].standby, 1);
+        assert_eq!(back.files(), ["long.wav", "short.wav"]);
+    }
+
+    #[test]
+    fn load_replaces_outputs_and_players() {
+        let (mut s, _d) = built();
+        let mut show = s.export_show();
+        show.outputs = vec![out("main", 2), out("aux", 1), out("extra", 6)];
+        show.players[0].name = "Renamed".into();
+        show.players.push(ShowPlayer {
+            id: "p2".into(),
+            name: "Two".into(),
+            cues: vec![],
+            standby: 0,
+        });
+        let report = s.load_show(show).unwrap();
+        assert_eq!(report.added, ["extra"]);
+        let snap = s.snapshot();
+        assert_eq!(snap.players.len(), 2);
+        assert_eq!(snap.players[0].name, "Renamed");
+        assert_eq!(snap.outputs.len(), 3);
+    }
+
+    #[test]
+    fn a_bad_show_changes_nothing() {
+        let (mut s, _d) = built();
+        let before = s.export_show();
+        // layer on an output the show does not have
+        let mut bad = before.clone();
+        bad.outputs = vec![out("main", 2)];
+        assert!(matches!(s.load_show(bad), Err(Error::Invalid(_))));
+        // wrong version
+        let mut bad = before.clone();
+        bad.version = 99;
+        assert!(matches!(s.load_show(bad), Err(Error::Invalid(_))));
+        // duplicate player
+        let mut bad = before.clone();
+        bad.players.push(bad.players[0].clone());
+        assert!(matches!(s.load_show(bad), Err(Error::Invalid(_))));
+        // file that is not loaded
+        let mut bad = before.clone();
+        bad.players[0].cues[0].layers[0].file = "missing.wav".into();
+        assert!(matches!(s.load_show(bad), Err(Error::Invalid(_))));
+        assert_eq!(s.export_show(), before);
+        // not while something plays
+        s.start("p1", None, false).unwrap();
+        assert!(matches!(
+            s.load_show(before.clone()),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(
+            s.snapshot().players.len(),
+            1,
+            "players kept after the refusal"
+        );
+    }
+
+    #[test]
+    fn restore_keeps_cues_of_missing_files_and_play_says_why() {
+        let (mut s, _d) = built();
+        let mut show = s.export_show();
+        show.players[0].cues[0].layers[0].file = "gone.wav".into();
+        show.mode = Mode::Show;
+        s.restore_players(&show);
+        assert_eq!(s.mode(), Mode::Show);
+        assert_eq!(
+            s.export_show().players[0].cues[0].layers[0].file,
+            "gone.wav"
+        );
+        assert!(matches!(
+            s.start("p1", Some(0), false),
+            Err(Error::Invalid(_))
+        ));
+        assert!(s.start("p1", Some(1), false).is_ok());
     }
 }

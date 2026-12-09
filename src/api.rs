@@ -22,6 +22,7 @@ use crate::session::{CueDef, Error, Mode};
 type Shared = State<Arc<AppState>>;
 type Reply = Result<Json<Value>, ApiError>;
 
+#[derive(Debug)]
 pub struct ApiError(pub Error);
 
 impl From<Error> for ApiError {
@@ -47,6 +48,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/state", get(get_state))
         .route("/openapi.json", get(openapi))
         .route("/ws", get(ws))
+        .route("/show", get(get_show).put(put_show))
         .route("/library", get(get_library))
         .route(
             "/library/{*name}",
@@ -112,6 +114,7 @@ fn with_session<T>(
         f(&mut s)
     };
     if r.is_ok() {
+        app.save_show();
         app.publish_state();
     }
     Ok(r?)
@@ -170,11 +173,6 @@ async fn put_outputs(State(app): Shared, Json(b): Json<OutputsBody>) -> Reply {
             .map_err(|e| Error::Engine(e.to_string()))??;
     app.outputs
         .store(b.outputs.len(), std::sync::atomic::Ordering::Relaxed);
-    if let Some(dir) = &app.state_dir {
-        if let Err(e) = crate::state::save_outputs(dir, &b.outputs) {
-            tracing::error!("saving the outputs failed: {e}");
-        }
-    }
     Ok(Json(json!({
         "added": report.added,
         "removed": report.removed,
@@ -317,6 +315,38 @@ async fn set_layer(
 ) -> Reply {
     with_session(&app, |s| s.set_layer(&id, cue, layer, b.gain, b.mute))?;
     ok()
+}
+
+// ---- Show -----------------------------------------------------------------------
+
+/// The show as JSON: the export, and the format `PUT /api/v1/show` loads.
+async fn get_show(State(app): Shared) -> Json<Value> {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    Json(serde_json::to_value(s.export_show()).unwrap_or_default())
+}
+
+/// Load a show (edit mode, nothing playing). The files must be in the library.
+async fn put_show(State(app): Shared, Json(show): Json<crate::session::ShowFile>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let files = show.files();
+    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    let wanted = show.outputs.clone();
+    let worker = app.clone();
+    let report = tokio::task::spawn_blocking(move || with_session(&worker, |s| s.load_show(show)))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    app.outputs
+        .store(wanted.len(), std::sync::atomic::Ordering::Relaxed);
+    Ok(Json(json!({
+        "added": report.added,
+        "removed": report.removed,
+        "relabelled": report.relabelled,
+    })))
 }
 
 // ---- Library (files; the full media library follows in step 5) --------------------
@@ -569,6 +599,7 @@ async fn openapi() -> Json<Value> {
         "components": { "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } } },
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
+            "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
@@ -809,5 +840,37 @@ mod library_tests {
         assert_eq!(names, ["long.wav", "short.wav", "sub/x.wav"]);
         assert_eq!(files[2]["channels"], 6);
         assert_eq!(files[1]["duration"], 0.01);
+    }
+}
+
+#[cfg(test)]
+mod show_api_tests {
+    use super::*;
+    use crate::session::tests::session;
+    use std::sync::Mutex;
+
+    #[test]
+    fn changes_are_saved_and_found_again() {
+        let (s, _d, _r) = session();
+        let state = tempfile::tempdir().unwrap();
+        let app = Arc::new(AppState {
+            shared: s.shared(),
+            node: None,
+            registration_required: false,
+            outputs_ready: std::sync::atomic::AtomicBool::new(true),
+            outputs: std::sync::atomic::AtomicUsize::new(2),
+            timing_trusted: true,
+            commit_samples: 240,
+            version: "test",
+            session: Arc::new(Mutex::new(s)),
+            events: tokio::sync::broadcast::channel(4).0,
+            api_token: None,
+            state_dir: Some(state.path().to_path_buf()),
+        });
+        assert!(crate::state::load_show(state.path()).unwrap().is_none());
+        with_session(&app, |s| s.create_player("p1", "One")).unwrap();
+        let show = crate::state::load_show(state.path()).unwrap().unwrap();
+        assert_eq!(show.players[0].id, "p1");
+        assert_eq!(show.outputs.len(), 2);
     }
 }
