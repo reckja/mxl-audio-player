@@ -11,7 +11,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | In progress (show storage done, see below) |
 | 6 | Cartwall | In progress (first version, see below) |
-| 7 | Editing functions | Open |
+| 7 | Editing functions | In progress (first version, see below) |
 | 8 | Browser preview and PFL (WebRTC) | Open |
 | 9 | Timecode and LTC | Open |
 | 10 | MIDI and keyboard learn | Open |
