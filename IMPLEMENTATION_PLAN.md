@@ -6,7 +6,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | --- | --- | --- |
 | 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | In progress |
 | 1 | Engine core with MXL output, output assignment, cues with layers | In progress (engine, MXL writer, sync test done; see below) |
-| 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | Open |
+| 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | In progress (done, see below) |
 | 3 | API and WebSocket (transport, meter, panic) | Open |
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Open |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Open |
@@ -25,20 +25,26 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 
 | Rule | Summary | Status | Evidence |
 | --- | --- | --- | --- |
-| V1 | Configuration via env and JSON file, exit code 78, one settings table, STATE_DIR / LIBRARY_DIR, no secrets in log or export | Gap | – |
-| V2 | MXL domains and flows, history duration, float32 48 kHz, flows created and removed on Apply, TAI check | Gap | – |
-| V3 | Stable NMOS IDs from NMOS_SEED and stable output keys, labels, NMOS_LABEL, NMOS_TAGS | Gap | – |
-| V4 | Registry without DNS-SD | Gap | – |
-| V5 | IP literals only in announced addresses | Gap | – |
-| V6 | All ports configurable, exit code 75 on bind failure | Gap | – |
-| V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Gap | – |
-| V8 | Clean shutdown on SIGTERM, exit code 143 | Gap | – |
-| V9 | IS-05 (BCP-007-03), routing display via Query API | Gap | – |
+| V1 | Configuration via env and JSON file, exit code 78, one settings table, STATE_DIR / LIBRARY_DIR, no secrets in log or export | Partly | `src/config.rs:108` (env, file, defaults, exit 78, secret hidden); `src/state.rs:21`. Gap: export without secrets (step 5), settings table in README |
+| V2 | MXL domains and flows, history duration, float32 48 kHz, flows created and removed on Apply, TAI check | Partly | `src/mxlio/domain.rs:123`, `src/outputs.rs:136`, `src/main.rs:82`; `tests/apply.rs`. Gap: TAI warning only in log and `/readyz`, not yet in the UI |
+| V3 | Stable NMOS IDs from NMOS_SEED and stable output keys, labels, NMOS_LABEL, NMOS_TAGS | Fulfilled | `src/mxlio/mod.rs:51`, `src/outputs.rs:51,136`; `tests/apply.rs` (same key keeps its id, other count needs a new key) |
+| V4 | Registry without DNS-SD | Partly | `mxl-nmos` crate via `Config::nmos_settings` (`src/config.rs`). Not yet tested against a real registry |
+| V5 | IP literals only in announced addresses | Partly | `mxl-nmos` rejects loopback and names for `NMOS_HOST_ADDRESS` (`src/config.rs` test). Not yet tested on a multi-homed host |
+| V6 | All ports configurable, exit code 75 on bind failure | Fulfilled | `src/main.rs:17-19,55-65`; `tests/process.rs` (busy port exits 75, no domain left) |
+| V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Partly | `src/server.rs:38,65`; `tests/process.rs`. Gap: state per player, show/edit mode, preload memory (steps 3 to 5) |
+| V8 | Clean shutdown on SIGTERM, exit code 143 | Partly | `src/main.rs:211,230`; `tests/process.rs` (SIGTERM exits 143, domain removed). Gap: background jobs (step 5), preview child (step 8) |
+| V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | Senders carry `mxl_domain_id` and `mxl_flow_id` (`src/outputs.rs`). Gap: `master_enable` false is accepted but not applied; routing display (step 4) |
 | V10 | Config export and import (JSON), package export (ZIP) | Gap | – |
 | V11 | State and library separated, SQLite online backup, chunked uploads | Gap | – |
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 2 status
+
+Done: settings from environment and JSON file with exit 78 and 75 (`src/config.rs`), NMOS node through the `mxl-nmos` crate (IS-04, IS-05 for MXL, registration, persistence of connections), Apply of outputs at run time (flows and senders created, removed and relabelled, ids follow the stable key, a changed channel count needs a new key), `/livez`, `/readyz`, `/metrics`, clean shutdown with exit 143. Measured: `tests/apply.rs` (2 tests) and `tests/process.rs` (4 tests) pass against real libmxl; unit tests for the settings.
+
+Not tested: registration against a real registry (none in the sandbox; the crate has its own registry tests), AMWA nmos-testing (the mixer's `ci/amwa.sh` is the template, to add), real-time scheduling, `master_enable` false on a sender.
 
 ## Deviations from the specification
 
@@ -59,4 +65,6 @@ Open in step 1:
 
 Deviations:
 - D1: libmxl is built with the system `fmt` and `spdlog` here (vcpkg downloads are blocked in the sandbox). CI and the image use `scripts/build-mxl.sh` as in the mixer.
+- D3: Until the show is stored (step 5), the outputs come from `STATE_DIR/outputs.json` (a list of `{key, label, channels}`). Apply exists in the library (`Outputs::apply`) but has no HTTP endpoint before step 3.
+- D4: `HOST_ID` (default: host name) is a setting; the defaults of `NMOS_SEED` and `NMOS_LABEL` use it, as in the mixer.
 - D2: Start index `S` is the start of the next block the thread writes (about now), not now plus one commit. All layers share it, which is what the specification requires.

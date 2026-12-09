@@ -1,0 +1,146 @@
+//! The web port: `/livez`, `/readyz` and `/metrics` (V7). The API, WebSocket and
+//! web UI join it in steps 3 and 4.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+
+use crate::engine::Shared;
+
+/// What the probes and the metrics read.
+pub struct AppState {
+    pub shared: Arc<Shared>,
+    pub node: Option<mxl_nmos::Node>,
+    /// The registry is configured, so readiness needs the registration.
+    pub registration_required: bool,
+    /// Set once the outputs of the start-up are published.
+    pub outputs_ready: AtomicBool,
+    pub outputs: AtomicUsize,
+    /// `CLOCK_TAI - CLOCK_REALTIME` was 37 s at start (dmf-mxl/mxl#609).
+    pub timing_trusted: bool,
+    pub commit_samples: usize,
+    pub version: &'static str,
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/livez", get(|| async { "ok\n" }))
+        .route("/readyz", get(readyz))
+        .route("/metrics", get(metrics))
+        .with_state(state)
+}
+
+async fn readyz(State(app): State<Arc<AppState>>) -> Response {
+    let outputs_ready = app.outputs_ready.load(Ordering::Relaxed);
+    let registered = app.node.as_ref().is_some_and(|n| n.is_registered());
+    let registration_ok = !app.registration_required || registered;
+    let ready = outputs_ready && registration_ok;
+    let body = serde_json::json!({
+        "ready": ready,
+        "outputs_ready": outputs_ready,
+        "outputs": app.outputs.load(Ordering::Relaxed),
+        "registration_required": app.registration_required,
+        "registered": registered,
+        "timing_trusted": app.timing_trusted,
+    });
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (status, Json(body)).into_response()
+}
+
+fn metric(out: &mut String, name: &str, help: &str, kind: &str, value: impl std::fmt::Display) {
+    out.push_str(&format!(
+        "# HELP mxl_audio_player_{name} {help}\n# TYPE mxl_audio_player_{name} {kind}\nmxl_audio_player_{name} {value}\n"
+    ));
+}
+
+pub fn render_metrics(app: &AppState) -> String {
+    let s = &app.shared;
+    let mut out = String::new();
+    out.push_str(&format!(
+        "# HELP mxl_audio_player_build_info Version of the player.\n# TYPE mxl_audio_player_build_info gauge\nmxl_audio_player_build_info{{version=\"{}\"}} 1\n",
+        app.version
+    ));
+    metric(
+        &mut out,
+        "outputs",
+        "Published outputs (MXL flows and NMOS senders).",
+        "gauge",
+        app.outputs.load(Ordering::Relaxed),
+    );
+    metric(
+        &mut out,
+        "commit_samples",
+        "Commit size of the audio thread in samples.",
+        "gauge",
+        app.commit_samples,
+    );
+    metric(
+        &mut out,
+        "audio_blocks_total",
+        "Blocks written by the audio thread.",
+        "counter",
+        s.blocks.load(Ordering::Relaxed),
+    );
+    metric(
+        &mut out,
+        "audio_late_blocks_total",
+        "Blocks where the audio thread woke up late and re-synchronised (xruns).",
+        "counter",
+        s.late_blocks.load(Ordering::Relaxed),
+    );
+    metric(
+        &mut out,
+        "active_voices",
+        "Cues playing now.",
+        "gauge",
+        s.voices.load(Ordering::Relaxed),
+    );
+    metric(
+        &mut out,
+        "realtime",
+        "1 when the audio thread runs with SCHED_FIFO.",
+        "gauge",
+        u8::from(s.realtime.load(Ordering::Relaxed)),
+    );
+    metric(
+        &mut out,
+        "timing_trusted",
+        "1 when CLOCK_TAI minus CLOCK_REALTIME is 37 s.",
+        "gauge",
+        u8::from(app.timing_trusted),
+    );
+    out.push_str("# HELP mxl_audio_player_errors_total Errors by cause.\n# TYPE mxl_audio_player_errors_total counter\n");
+    for (cause, n) in [
+        ("write", s.write_errors.load(Ordering::Relaxed)),
+        (
+            "rejected_command",
+            s.rejected_commands.load(Ordering::Relaxed),
+        ),
+        ("leaked", s.leaked.load(Ordering::Relaxed)),
+    ] {
+        out.push_str(&format!(
+            "mxl_audio_player_errors_total{{cause=\"{cause}\"}} {n}\n"
+        ));
+    }
+    out
+}
+
+async fn metrics(State(app): State<Arc<AppState>>) -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        render_metrics(&app),
+    )
+        .into_response()
+}

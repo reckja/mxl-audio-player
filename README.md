@@ -8,7 +8,15 @@ The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German,
 
 ## Status
 
-Step 0 (scaffold). The binary only prints its version.
+Steps 0 to 2: engine core, NMOS node, outputs with Apply, health and metrics. No API, web UI or library yet.
+
+Outputs come from `STATE_DIR/outputs.json` until the show exists, for example:
+
+```json
+[{"key": "player-1/main", "label": "Main", "channels": 6}]
+```
+
+Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75 (port or libmxl), 78 (configuration), 143 (SIGTERM).
 
 ## Build
 

@@ -7,6 +7,9 @@ Every third-party library that ends up in the image is listed here with its lice
 | libmxl (dmf-mxl/mxl, rev 218ddaa) | 1.1 | Apache-2.0 | MXL shared library, built into the image, loaded at run time |
 | rtrb | 0.4 | MIT or Apache-2.0 | lock-free rings to the audio thread |
 | hound | 3.5 | Apache-2.0 | WAV decoding |
+| mxl-nmos (LeeO86/mxl-nmos) | 0.1.1 | MIT or Apache-2.0 | NMOS IS-04 and IS-05 node |
+| tokio, axum, serde | see Cargo.lock | MIT | async runtime, HTTP server, serialisation |
+| tracing-subscriber | see Cargo.lock | MIT | log output |
 | uuid, serde_json, libc, tracing | see Cargo.lock | MIT or Apache-2.0 | ids, JSON, system calls, logging |
 
 Code adapted from `LeeO86/mxl-audio-mixer` (MIT, Copyright (c) 2026 Adrian Hilber): `src/mxlio/` (library loading, domain handling, flow writer) and `scripts/build-mxl.sh`.

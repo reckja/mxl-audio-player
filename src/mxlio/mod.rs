@@ -47,12 +47,9 @@ pub fn open_reader(instance: &MxlInstance, flow: Uuid) -> Result<(SamplesReader,
 }
 
 /// The MXL flow id of an output: UUIDv5 of the seed and the output's stable key
-/// (SPECIFICATION.md V3). Step 2 moves this onto the NMOS node's id scheme.
+/// (SPECIFICATION.md V3). The same scheme as the audio mixer.
 pub fn output_flow_id(seed: &str, key: &str) -> Uuid {
-    Uuid::new_v5(
-        &Uuid::NAMESPACE_URL,
-        format!("{seed}/output/{key}/mxl-flow").as_bytes(),
-    )
+    mxl_nmos::ids::derive_id(seed, &format!("output/{key}/mxl-flow"))
 }
 
 /// The flow definition of an audio output: float32, 48 kHz, fixed channel count.

@@ -35,8 +35,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build uuid-dev
           sudo scripts/build-mxl.sh /opt/mxl
-      - name: Engine against real MXL flows
-        run: LD_LIBRARY_PATH=/opt/mxl/lib cargo test --test mxl_sync -- --ignored
+      - name: Engine, Apply and process against real MXL flows
+        run: LD_LIBRARY_PATH=/opt/mxl/lib cargo test -- --ignored --test-threads=1
   image:
     runs-on: ubuntu-latest
     steps:
@@ -50,4 +50,4 @@ jobs:
           tags: mxl-audio-player:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - run: docker run --rm mxl-audio-player:ci
+      - run: docker run --rm mxl-audio-player:ci --version

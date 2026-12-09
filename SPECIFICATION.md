@@ -452,6 +452,7 @@ Alle Einstellungen in einer Tabelle (V1). Reihenfolge der Quellen: Umgebung, dan
 
 | Einstellung | Default | Bedeutung | Wirkung |
 | --- | --- | --- | --- |
+| `HOST_ID` | Rechnername | Instanzname; Vorgabe für `NMOS_LABEL` und den Anfang von `NMOS_SEED` | Neustart |
 | `STATE_DIR` | `/config` | Zustandsverzeichnis: SQLite-Datenbank, Show, Wiederherstellungszustand (V11) | Neustart |
 | `LIBRARY_DIR` | `/data/library` | Mediathek: Originaldateien und Wellenform (V11) | Neustart |
 | `WEB_PORT` | `8200` | Web UI, REST, WebSocket, `/livez`, `/readyz`, `/metrics`, Widgets | Neustart |
