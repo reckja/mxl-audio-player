@@ -10,7 +10,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | In progress (show storage done, see below) |
-| 6 | Cartwall | Open |
+| 6 | Cartwall | In progress (first version, see below) |
 | 7 | Editing functions | Open |
 | 8 | Browser preview and PFL (WebRTC) | Open |
 | 9 | Timecode and LTC | Open |
@@ -39,6 +39,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 6 status
+
+Done: pads and banks in the show (`kind: cartwall`), modes oneshot/loop/gate/toggle, retrigger restart/stop/ignore, choke groups, fades, press/release API, UI with tiles, settings dialog, library drop, fullscreen. Loop and fade-in are engine features (`PlayOpts`).
+
+Not yet: PFL button on tiles, keyboard and MIDI triggers (step 10), several layers and in/out points per pad in the UI (the API accepts them), moving pads by drag, RAM preload check for the show mode (step 5 rest). "Ausklingend" is shown by the browser for the fade-out time.
 
 ## Step 5 status
 

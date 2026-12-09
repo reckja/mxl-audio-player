@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- Cartwall player: banks with a free grid, pads with one-shot, loop, gate and toggle modes, retrigger behaviour (restart, stop, ignore), choke groups, fade-in and fade-out; `PUT /api/v1/players/{id}/banks`, `POST .../pads/{bank}/{index}/press|release`; web UI with fullscreen view. Engine: looping voices and fade-in.
 - Show storage: players, cue lists, outputs and mode are saved to `STATE_DIR/show.json` after every change and restored at start (also when the library is not mounted yet); `GET`/`PUT /api/v1/show` export and load, buttons in the web UI. A bad show changes nothing; loading is refused while anything plays.
 - Web UI (first version) at `/`: outputs and Apply, cue-list players, Go and transport, meters, library with upload; library API under `/api/v1/library`.
 - Engine core: audio thread on the TAI block clock, outputs, cues with layers started at one common sample index, MXL flow writer, WAV decoding.

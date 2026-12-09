@@ -13,7 +13,8 @@
     2. HTML skeleton (header, library drawer, players, meter strip)
     3. JS: helpers, API client (token), toasts and modals, state + WebSocket,
        players (cards, cue list, layers), cue editing (drag and drop),
-       library and upload, outputs dialog, meters, boot
+       cartwall (banks, tiles, pad dialog, fullscreen), library and upload,
+       outputs dialog, meters, boot
 
   Rules the code follows
     - The server is the single source of truth. Every change is an API call; the
@@ -38,7 +39,7 @@
 body.show{--mode:var(--show)}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font:15px/1.35 var(--sans);display:grid;grid-template-rows:auto 1fr auto;overflow:hidden;
+body{background:var(--bg);color:var(--text);font:15px/1.35 var(--sans);display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:minmax(0,1fr);overflow:hidden;
   -webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button,select,input{font:inherit;color:inherit}
 button{white-space:nowrap;background:var(--raised2);border:1px solid var(--line2);border-radius:var(--radius);min-height:var(--hit);min-width:var(--hit);padding:0 14px;cursor:pointer;
@@ -190,6 +191,68 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .cfoot button{color:var(--text)}
 .cfoot{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:12px}
 
+
+/* ---------- cartwall ---------- */
+.card.cw{grid-column:span 2}
+.cwbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cwtabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1;min-width:0}
+.cwtab{padding:0 16px;border-radius:10px;background:var(--raised);gap:8px}
+.cwtab[aria-selected=true]{background:#27496b;border-color:#3b6a97;color:#fff}
+.cwtab.live::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--run);box-shadow:0 0 8px var(--run)}
+.cwtab.add{border-style:dashed;color:var(--dim)}
+.cwedit{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--dim);font-size:12px}
+.cwedit label{display:flex;gap:6px;align-items:center}
+.cwedit input[type=number]{width:68px}
+.cwgrid{display:grid;gap:10px;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));grid-template-rows:repeat(var(--rows,2),minmax(104px,1fr));min-height:0}
+.cwgrid>.empty:not(.tile){grid-column:1/-1}
+.tile{position:relative;overflow:hidden;border-radius:12px;border:3px solid var(--line2);background:var(--tc,#232b36);color:var(--tx,var(--text));
+  min-height:104px;min-width:0;padding:10px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;cursor:pointer;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:transform .06s,box-shadow .12s}
+body.show .tile{touch-action:none}
+.tile .tplay{touch-action:none}
+.tile>*{position:relative}
+.tile .tfill{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:rgba(255,255,255,.2);border-right:3px solid rgba(255,255,255,.7);transition:transform .1s linear;pointer-events:none;display:none}
+.tile.run .tfill,.tile.fade .tfill{display:block}
+.tile.run{border-color:var(--run);box-shadow:0 0 0 2px rgba(63,191,138,.35),0 0 20px rgba(63,191,138,.35)}
+.tile.run .tfill{background:rgba(63,191,138,.45);border-right-color:#8ff0c4}
+.tile.fade{border-color:var(--warn);border-style:dashed;box-shadow:0 0 14px rgba(233,166,58,.3)}
+.tile.fade .tfill{background:rgba(233,166,58,.4);border-right-color:var(--warn)}
+.tile.pressed{transform:scale(.97)}
+.tile .tlabel{font-weight:650;font-size:var(--tfs,16px);line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;word-break:break-word;padding-right:var(--tpr,0)}
+.tile .tinfo{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:calc(var(--tfs,16px)*.85)}
+.tile .tdur{font:600 1em var(--mono);font-variant-numeric:tabular-nums;opacity:.9}
+.tile .tstate{font-size:.72em;letter-spacing:.1em;text-transform:uppercase;font-weight:700;opacity:.75;text-align:right}
+.tile.run .tstate{color:#d9ffee;opacity:1}
+.tile.fade .tstate{color:#ffe2ae;opacity:1}
+.tile .treason{font-size:calc(var(--tfs,16px)*.7);line-height:1.2;color:#ffcf8a}
+.tile .tbar{position:absolute;left:0;right:0;bottom:0;height:7px;background:rgba(0,0,0,.35)}
+.tile .tbar i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:left;background:#fff;transition:transform .1s linear}
+.tile.run .tbar i{background:var(--run)}
+.tile.fade .tbar i{background:var(--warn)}
+.tile .tmode{position:absolute;top:8px;right:8px;display:flex;gap:4px;opacity:.85}
+.tile .tmode svg{width:20px;height:20px}
+.tile .tgrp{font-size:11px;letter-spacing:.04em;opacity:.8;border:1px solid currentColor;border-radius:99px;padding:0 7px;align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .tbtns{position:absolute;right:6px;bottom:12px;display:flex;gap:6px}
+.tile .tbtns button{min-height:38px;min-width:38px;width:38px;padding:0;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.35);color:#fff}
+.tile .tbtns button:hover{background:rgba(0,0,0,.65)}
+body.edit .tile.has .tinfo{padding-right:86px}
+.tile.missing{background:repeating-linear-gradient(135deg,#2c2f35 0 10px,#23262b 10px 20px);color:#a2a8b3;border:3px dashed #5a616d}
+.tile.missing .tstate{color:#ffcf8a;opacity:1}
+.tile.empty{background:transparent;border:2px dashed var(--line2);color:var(--faint);align-items:center;justify-content:center}
+.tile.empty .tplus{font-size:34px;line-height:1;font-weight:300}
+.tile.empty .tadd{min-height:40px;font-size:13px}
+body.show .tile.empty{opacity:.28;pointer-events:none;border-style:dotted}
+body.show .tile.empty>*{display:none}
+.tile.drop{outline:3px dashed var(--edit);outline-offset:-6px;background-color:rgba(110,168,220,.18)}
+.cw-exit,.cw-stop{display:none}
+.card.cw.full [data-cw=full]{display:none}
+.card.cw.full .cw-exit,.card.cw.full .cw-stop{display:inline-flex}
+.card.cw.full{position:fixed;inset:0;z-index:30;border-radius:0;border:0;padding:12px 14px 14px;gap:10px;grid-column:auto}
+.card.cw.full .cwgrid{flex:1;grid-template-rows:repeat(var(--rows,2),minmax(0,1fr))}
+.card.cw.full .tile{--tfs:clamp(16px,calc(100vw / var(--cols,4) / 9),52px);--tpr:34px}
+.card.cw.full .cfoot{display:none}
+body.cwfull #lib{z-index:5}
+
 /* ---------- meters ---------- */
 #meters{background:var(--panel);border-top:1px solid var(--line);padding:8px 14px 6px;display:flex;gap:20px;overflow-x:auto;min-height:116px;align-items:flex-end}
 #meters .none{color:var(--faint);font-size:13px;align-self:center}
@@ -225,6 +288,17 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .orow .chn{display:flex;align-items:center;gap:6px;color:var(--dim)}
 .orow .chn input{width:70px}
 .orow .fix{font-size:12px;color:var(--faint)}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.swatches input[type=color]{width:52px;height:40px;padding:2px;background:#10141a;border:1px solid var(--line2);border-radius:6px}
+.swatches button.sw{min-width:40px;width:40px;min-height:40px;padding:0;border-radius:8px}
+.swatches button.sw[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
+.gainrow{display:flex;gap:10px;align-items:center}
+.gainrow input[type=range]{flex:1;height:36px;accent-color:var(--run)}
+.gainrow .db{font:13px var(--mono);width:74px;text-align:right;color:var(--text)}
+.pick{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.pick button{justify-content:space-between;width:100%}
+.pick button small{color:var(--dim)}
 .tpls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tpls button{min-height:40px;padding:0 12px}
 .tpls input{width:80px}
@@ -236,8 +310,9 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
   #work{position:relative}
   .brand span{display:none}
   .brand b{font-size:14px;letter-spacing:.1em}
-  #top{gap:10px;padding:8px 10px}
+  #top{gap:8px 10px;padding:8px 10px;flex-wrap:wrap}
   #players{grid-template-columns:minmax(0,1fr)}
+  .card.cw{grid-column:auto}
 }
 @media (max-width:760px){
   #top{flex-wrap:wrap;gap:8px}
@@ -247,6 +322,7 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
   .cmain{grid-template-columns:auto 1fr}
   .cue{grid-template-columns:auto 26px minmax(0,1fr) auto}
   .cue .cdur,.cue .cstat{display:none}
+  .cwgrid{gap:6px}
 }
 </style>
 </head>
@@ -606,6 +682,7 @@ const cards = new Map();                 // player id -> {el, refs, sig, rows, d
 const host = $('#players');
 
 function createCard(p) {
+  if (p.kind === 'cartwall') return createCw(p);
   const el = document.createElement('article');
   el.className = 'card';
   el.dataset.pid = p.id;
@@ -632,7 +709,7 @@ function createCard(p) {
     <div class="cfoot"><button class="lock" data-act="addcue">+ Cue</button><span class="edit-only">Datei aus der Mediathek hierher ziehen</span></div>`;
   const refs = {};
   $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
-  return { el, refs, sig: null, rows: [], dirty: false };
+  return { el, refs, kind: 'cuelist', sig: null, rows: [], dirty: false };
 }
 
 function renderPlayers() {
@@ -640,6 +717,7 @@ function renderPlayers() {
   for (const [id, c] of cards) if (!ids.has(id)) { c.el.remove(); cards.delete(id); }
   S.players.forEach((p, idx) => {
     let c = cards.get(p.id);
+    if (c && c.kind !== (p.kind || 'cuelist')) { c.el.remove(); c = null; }   // same id, other kind
     if (!c) { c = createCard(p); cards.set(p.id, c); }
     if (host.children[idx] !== c.el) host.insertBefore(c.el, host.children[idx] || null);
     syncCard(c, p, false);
@@ -648,7 +726,7 @@ function renderPlayers() {
   none.hidden = S.players.length > 0;
   if (!S.players.length) {
     none.innerHTML = S.outputs.length
-      ? 'Noch kein Player. Mit <b>+ Player</b> einen Cue-List-Player anlegen.'
+      ? 'Noch kein Player. Mit <b>+ Player</b> einen Cue-List-Player oder eine Cartwall anlegen.'
       : 'Noch keine Ausgänge. Zuerst über <b>Ausgänge / Apply</b> mindestens einen Ausgang anlegen, dann mit <b>+ Player</b> einen Player.';
   }
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = S.mode === 'show'; });
@@ -662,6 +740,7 @@ function cueSig(p) {
 }
 
 function syncCard(c, p, force) {
+  if (c.kind === 'cartwall') return syncCw(c, p, force);
   txt(c.refs.name, p.name);
   const sig = cueSig(p);
   if (sig !== c.sig) {
@@ -751,6 +830,7 @@ function outputOptions(sel, channels) {
 
 /** Update everything live: badges, buttons, rows, remaining time. `full` also syncs layer sliders. */
 function paintPlayer(c, p, full) {
+  if (c.kind === 'cartwall') return paintCw(c, p);
   const r = c.refs, st = p.state;
   txt(r.badge, { playing: 'läuft', paused: 'pausiert', stopped: 'gestoppt' }[st] || st);
   r.badge.className = 'badge ' + st;
@@ -844,7 +924,7 @@ host.addEventListener('click', async e => {
       return;
     }
     case 'delplayer':
-      if (await ask('Player löschen?', `«${p.name}» mit ${p.cues.length} Cue(s) wird gelöscht.`, 'Löschen', 'danger')) done(call('DELETE', base));
+      if (await ask('Player löschen?', p.kind === 'cartwall' ? `«${p.name}» mit ${p.banks.length} Bank/Bänken wird gelöscht.` : `«${p.name}» mit ${p.cues.length} Cue(s) wird gelöscht.`, 'Löschen', 'danger')) done(call('DELETE', base));
       return;
     case 'up': e.stopPropagation(); return moveCue(p, i, i - 1);
     case 'down': e.stopPropagation(); return moveCue(p, i, i + 1);
@@ -993,12 +1073,13 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
   if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return null; }
   if (!S.outputs.length) { toast('Es gibt noch keine Ausgänge. Zuerst unter «Ausgänge / Apply» anlegen.', 'err'); return null; }
   const files = lib.files.filter(f => f.playable);
+  const lists = S.players.filter(p => p.kind !== 'cartwall');
   let html = '';
-  if (!pid) html += `<label>Player<select id="pdPlayer">${S.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`;
+  if (!pid) html += `<label>Player<select id="pdPlayer">${lists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`;
   if (!file) html += `<label>Datei<select id="pdFile">${files.map(f => `<option value="${esc(f.name)}">${esc(f.name)} (${f.channels} ch)</option>`).join('')}</select></label>`;
   else html += `<p>${esc(file)}</p>`;
   html += `<label>Ausgang<select id="pdOut"></select></label>`;
-  if (!pid && !S.players.length) { toast('Zuerst einen Player anlegen', 'err'); return null; }
+  if (!pid && !lists.length) { toast('Zuerst einen Cue-List-Player anlegen', 'err'); return null; }
   if (!file && !files.length) { toast('Keine abspielbaren Dateien in der Mediathek', 'err'); return null; }
   const m = modal({ title, html, buttons: [{ label: 'Abbrechen', value: null },
     { label: okLabel, cls: 'primary', onclick: m => {
@@ -1046,6 +1127,7 @@ function dropTarget(e) {
   return { card, i: +wrap.dataset.i, zone, row };
 }
 host.addEventListener('dragover', e => {
+  if (e.target.closest('.card.cw')) return;      // cartwall tiles have their own handlers
   const types = e.dataTransfer.types, file = types.includes('application/x-mxl-file');
   if (!(file || dragCue) || !isEdit()) return;
   const t = dropTarget(e);
@@ -1056,6 +1138,7 @@ host.addEventListener('dragover', e => {
 });
 host.addEventListener('dragleave', e => { if (!host.contains(e.relatedTarget)) clearMarks(); });
 host.addEventListener('drop', async e => {
+  if (e.target.closest('.card.cw')) return;
   const t = dropTarget(e);
   const name = e.dataTransfer.getData('application/x-mxl-file');
   clearMarks();
@@ -1093,19 +1176,509 @@ host.addEventListener('drop', async e => {
   }
 });
 
+/* =====================================================================
+ * 5b. Cartwall: banks, tiles, pad dialog, fullscreen
+ *   - Tile DOM is rebuilt only when the bank (or library / outputs it depends on) changes;
+ *     ticks only touch classes, text and transforms of existing tiles (paintCw).
+ *   - Show mode: pressing a tile starts the pad (pointerdown, not on release), settings are locked.
+ *     Edit mode: a tap opens the settings, the small play button on the tile test-plays.
+ * ===================================================================== */
+const DEF_TILE = '#232b36';
+const PAD_COLORS = ['#2a9d8f', '#3b6a97', '#7a4fa3', '#b5483f', '#c98a1b', '#4f8a3c', '#a8456f', '#58606e'];
+const cwUi = { bank: {}, full: null };          // selected bank per player (local to this browser), fullscreen player id
+const MODE_NAME = { oneshot: 'One-Shot', loop: 'Loop', gate: 'Gate (solange gedrückt)', toggle: 'Toggle' };
+const RETRIG_NAME = { restart: 'Neustart', stop: 'Stopp', ignore: 'Ignorieren' };
+const MODE_ICON = {
+  loop:   ['Loop: spielt, bis gestoppt', '<path d="M7 7h9l-2-2.5M17 17H8l2 2.5M16 7a4 4 0 0 1 0 6M8 17a4 4 0 0 1 0-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
+  gate:   ['Gate: spielt nur solange gedrückt', '<path d="M12 4v9M8 9.5l4 4 4-4M6 19h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'],
+  toggle: ['Toggle: Druck startet, nochmal Druck stoppt', '<rect x="3" y="8" width="18" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="12" r="2.6"/>'],
+};
+ICONS.gear = '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM10.5 2.5h3l.5 2.6 1.6.7 2.2-1.5 2.1 2.1-1.5 2.2.7 1.6 2.6.5v3l-2.6.5-.7 1.6 1.5 2.2-2.1 2.1-2.2-1.5-1.6.7-.5 2.6h-3l-.5-2.6-1.6-.7-2.2 1.5-2.1-2.1 1.5-2.2-.7-1.6-2.6-.5v-3l2.6-.5.7-1.6-1.5-2.2 2.1-2.1 2.2 1.5 1.6-.7z" fill-rule="evenodd"/>';
+ICONS.full = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2"/>';
+const modeIcon = m => MODE_ICON[m] ? `<svg class="i" viewBox="0 0 24 24" aria-label="${esc(MODE_ICON[m][0])}"><title>${esc(MODE_ICON[m][0])}</title>${MODE_ICON[m][1]}</svg>` : '';
+
+const bankOf = (p, bi) => p.banks[bi];
+const padAt = (bank, idx) => bank && bank.pads.find(x => x.index === idx);
+function curBank(p) {
+  const n = p.banks.length;
+  let i = cwUi.bank[p.id] || 0;
+  if (i >= n) i = n - 1;
+  return Math.max(0, i);
+}
+const padFrames = pad => cueFrames(pad.cue);
+
+/** Is the pad playable? -> {ok, reason}. Missing library file, unplayable file or missing output. */
+function padStatus(pad) {
+  if (!lib.loaded) return { ok: true, reason: '' };
+  for (const l of pad.cue.layers) {
+    const f = lib.map[l.file];
+    if (!f) return { ok: false, reason: 'Datei fehlt: ' + l.file };
+    if (!f.playable) return { ok: false, reason: `Nicht abspielbar (${(f.sample_rate / 1000).toFixed(1)} kHz): ${l.file}` };
+    if (!outputOf(l.output)) return { ok: false, reason: 'Ausgang fehlt: ' + l.output };
+  }
+  return { ok: true, reason: '' };
+}
+/** Text colour that is readable on the tile colour. */
+function textOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? '#10141a' : '#fff';
+}
+
+function createCw(p) {
+  const el = document.createElement('article');
+  el.className = 'card cw';
+  el.dataset.pid = p.id;
+  el.innerHTML = `
+    <div class="chead">
+      <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
+      <button class="cw-stop" data-act="stop" title="Alles auf dieser Cartwall stoppen">${ic('stop')} Stopp</button>
+      <button data-cw="full" title="Vollbild">${ic('full')}<span class="lbl">Vollbild</span></button>
+      <button class="cw-exit" data-cw="exit" title="Vollbild beenden (Esc)">${ic('x')} Schliessen</button>
+      <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
+      <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
+    </div>
+    <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div></div>
+    <div class="cwedit edit-only" data-r="bankedit"></div>
+    <div class="cwgrid" data-r="grid"></div>
+    <div class="cfoot edit-only"><span>Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen. ${ic('play')} auf der Kachel: Probe abspielen.</span></div>`;
+  const refs = {};
+  $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
+  return { el, refs, kind: 'cartwall', tsig: null, gsig: null, tiles: [], tabEls: [], dirty: false };
+}
+
+function applyLocks(root) { if (S.mode === 'show') $$('.lock', root).forEach(el => { if ('disabled' in el) el.disabled = true; }); }
+
+function libSig(p) {
+  const used = new Set();
+  p.banks.forEach(b => b.pads.forEach(pd => pd.cue.layers.forEach(l => used.add(l.file))));
+  return [lib.loaded, [...used].map(f => { const x = lib.map[f]; return x ? [f, x.playable, x.frames, x.sample_rate] : f; })];
+}
+
+function syncCw(c, p, force) {
+  txt(c.refs.name, p.name);
+  const bi = curBank(p), bank = bankOf(p, bi);
+  const tsig = JSON.stringify([p.banks.map(b => b.name), bi, bank && [bank.rows, bank.cols]]);
+  if (tsig !== c.tsig) {
+    const a = document.activeElement;
+    if (!force && a && c.el.contains(a) && /^(INPUT|SELECT)$/.test(a.tagName)) c.dirty = true;   // don't steal focus
+    else { rebuildCwTabs(c, p, bi); c.tsig = tsig; c.dirty = false; }
+  }
+  const gsig = JSON.stringify([bi, bank, S.outputs.map(o => o.key), libSig(p)]);
+  if (gsig !== c.gsig) { rebuildCwGrid(c, p, bi); c.gsig = gsig; }
+  paintCw(c, p);
+}
+
+function rebuildCwTabs(c, p, bi) {
+  const bank = bankOf(p, bi);
+  c.refs.tabs.innerHTML = p.banks.map((b, i) =>
+    `<button class="cwtab" role="tab" data-cw="bank" data-b="${i}" aria-selected="${i === bi}">${esc(b.name)}</button>`).join('') +
+    `<button class="cwtab add edit-only lock" data-cw="addbank" title="Neue Bank (Seite) anlegen">+ Bank</button>`;
+  c.tabEls = $$('.cwtab[data-b]', c.refs.tabs);
+  c.refs.bankedit.innerHTML = bank ? `
+    <span>Bank «${esc(bank.name)}»</span>
+    <button class="lock" data-cw="renbank">Umbenennen</button>
+    <label>Zeilen<input type="number" class="lock" min="1" max="16" data-cw="rows" value="${bank.rows}"></label>
+    <label>Spalten<input type="number" class="lock" min="1" max="16" data-cw="cols" value="${bank.cols}"></label>
+    <button class="lock danger" data-cw="delbank">${ic('x')} Bank löschen</button>` : '';
+  applyLocks(c.el);
+}
+
+function tileHtml(p, bi, idx, pad) {
+  if (!pad) return `<div class="tile empty" data-i="${idx}" title="Leere Kachel"><span class="tplus edit-only">+</span><button class="lock edit-only tadd" data-cw="add">+ Datei</button></div>`;
+  const st = padStatus(pad), frames = padFrames(pad);
+  const col = pad.color && /^#[0-9a-f]{6}$/i.test(pad.color) ? pad.color : '';
+  const style = col ? ` style="--tc:${col};--tx:${textOn(col)}"` : '';
+  return `<div class="tile has${st.ok ? '' : ' missing'}" data-i="${idx}"${style}>
+    <div class="tfill"></div>
+    <div class="tlabel" title="${esc(pad.label)}">${esc(pad.label)}</div>
+    <span class="tmode">${modeIcon(pad.mode)}</span>
+    ${pad.group ? `<span class="tgrp edit-only" title="Gruppe (Choke)">${esc(pad.group)}</span>` : ''}
+    <div class="tinfo"><span class="tdur">${st.ok && frames != null ? fmtTime(frames / SR, false) : '–:––'}</span><span class="tstate">${st.ok ? 'bereit' : 'fehlt'}</span></div>
+    ${st.ok ? '' : `<div class="treason">${esc(st.reason)}</div>`}
+    <div class="tbtns edit-only"><button class="tplay" title="Probe abspielen (Gate: gedrückt halten)" aria-label="Probe abspielen">${ic('play')}</button><button class="lock tcfg" data-cw="cfg" title="Kachel-Einstellungen" aria-label="Einstellungen">${ic('gear')}</button></div>
+    <div class="tbar"><i></i></div>
+  </div>`;
+}
+
+function rebuildCwGrid(c, p, bi) {
+  const g = c.refs.grid, bank = bankOf(p, bi);
+  c.tiles = [];
+  if (!bank) {
+    g.style.removeProperty('--cols'); g.style.removeProperty('--rows');
+    g.innerHTML = '<div class="empty">Keine Bank. Mit <b class="edit-only">+ Bank</b> eine Seite anlegen.</div>';
+    return;
+  }
+  g.style.setProperty('--cols', bank.cols); g.style.setProperty('--rows', bank.rows);
+  g.style.setProperty('--tfs', bank.cols > 6 ? '13px' : bank.cols > 4 ? '15px' : '17px');
+  const byIdx = new Map(bank.pads.map(x => [x.index, x]));
+  let html = '';
+  for (let i = 0; i < bank.rows * bank.cols; i++) html += tileHtml(p, bi, i, byIdx.get(i));
+  g.innerHTML = html;
+  c.tiles = $$('.tile', g).map(el => {
+    const idx = +el.dataset.i, pad = byIdx.get(idx) || null;
+    return { el, idx, pad, st: '', fill: $('.tfill', el), bar: $('.tbar i', el), dur: $('.tdur', el), stt: $('.tstate', el),
+      missing: el.classList.contains('missing'), frames: pad ? padFrames(pad) : null, run: false, lastPos: 0, lastLen: 0, fadeUntil: 0, w: '' };
+  });
+  applyLocks(g);
+}
+
+/** Live update: badges, tab dots, tile state, progress and remaining time. */
+function paintCw(c, p) {
+  const bi = curBank(p), now = performance.now(), act = p.active || [];
+  txt(c.refs.badge, act.length ? 'läuft' : 'gestoppt');
+  c.refs.badge.className = 'badge ' + (act.length ? 'playing' : 'stopped');
+  c.el.classList.toggle('playing', act.length > 0);
+  c.tabEls.forEach((t, i) => t.classList.toggle('live', act.some(a => a.pad && a.pad[0] === i)));
+  for (const t of c.tiles) {
+    if (!t.pad) continue;
+    let a = null;
+    for (const x of act) if (x.pad && x.pad[0] === bi && x.pad[1] === t.idx && (!a || x.voice > a.voice)) a = x;
+    let st = t.missing ? 'missing' : 'ready';
+    if (a) { st = 'run'; t.run = true; t.lastPos = a.position; t.lastLen = a.length; t.fadeUntil = 0; }
+    else if (t.run) {
+      // The server forgets a stopped voice at once; the tile shows "ausklingend" for the fade-out time.
+      t.run = false;
+      const ended = t.pad.mode !== 'loop' && t.lastLen && (t.lastLen - t.lastPos) < 0.25 * SR;
+      if (!ended) t.fadeUntil = now + Math.max(t.pad.fade_out_ms || 0, 160);
+    }
+    if (!a && t.fadeUntil > now) st = 'fade';
+    if (st !== t.st) {
+      t.st = st;
+      t.el.classList.toggle('run', st === 'run');
+      t.el.classList.toggle('fade', st === 'fade');
+      txt(t.stt, { run: 'läuft', fade: 'ausklingend', missing: 'fehlt', ready: 'bereit' }[st]);
+      if (st === 'ready' || st === 'missing') {
+        t.w = '0'; t.fill.style.transform = 'scaleX(0)'; t.bar.style.transform = 'scaleX(0)';
+        txt(t.dur, !t.missing && t.frames != null ? fmtTime(t.frames / SR, false) : '–:––');
+      }
+    }
+    if (st === 'run') {
+      const frac = a.length ? Math.min(1, a.position / a.length) : 0, w = 'scaleX(' + frac.toFixed(3) + ')';
+      if (w !== t.w) { t.w = w; t.fill.style.transform = w; t.bar.style.transform = w; }
+      const rem = Math.max(0, (a.length - a.position) / SR);
+      txt(t.dur, '−' + fmtTime(rem, rem < 10));
+    }
+  }
+}
+// "ausklingend" ends without a server message: look at the clock a few times per second.
+setInterval(() => {
+  for (const [id, c] of cards) if (c.kind === 'cartwall' && c.tiles.some(t => t.st === 'fade')) { const p = player(id); if (p) paintCw(c, p); }
+}, 100);
+
+/* ---- editing: always build the full banks array and PUT it ---- */
+const normPad = pd => ({ index: pd.index, label: pd.label, color: pd.color || '', cue: { name: pd.cue.name, layers: pd.cue.layers.map(normLayer) },
+  mode: pd.mode || 'oneshot', retrigger: pd.retrigger || 'restart', group: pd.group || null, fade_in_ms: pd.fade_in_ms | 0, fade_out_ms: pd.fade_out_ms == null ? 10 : pd.fade_out_ms | 0 });
+const normBank = b => ({ name: b.name, rows: b.rows, cols: b.cols, pads: b.pads.map(normPad) });
+
+/**
+ * fn(banks) mutates a copy; returning false aborts. Resolves true when saved, false when aborted
+ * (or the player was running and the user declined to stop it). Throws Error(server message).
+ */
+let bankQueue = Promise.resolve();      // edits run one after the other, each on the freshly refreshed state
+function editBanks(pid, fn) {
+  const run = bankQueue.then(() => editBanksNow(pid, fn));
+  bankQueue = run.catch(() => {});
+  return run;
+}
+async function editBanksNow(pid, fn) {
+  const p = player(pid);
+  if (!p) return false;
+  if (!isEdit()) throw new Error('Im Show-Mode gesperrt');
+  const banks = JSON.parse(JSON.stringify(p.banks));
+  if (fn(banks) === false) return false;
+  if (p.active && p.active.length) {
+    if (!await ask('Cartwall läuft', 'Zum Ändern der Kacheln wird die Wiedergabe dieser Cartwall gestoppt.', 'Stoppen und ändern')) return false;
+    await api('POST', `/players/${pid}/stop`);
+  }
+  await api('PUT', `/players/${pid}/banks`, { banks: banks.map(normBank) });
+  await refreshState();
+  return true;
+}
+async function tryBanks(pid, fn) {
+  try { return await editBanks(pid, fn); }
+  catch (e) { toast(e.message, 'err'); const c = cards.get(pid); if (c) { c.tsig = null; invalidate(pid); } return false; }
+}
+
+function newPad(idx, file) {
+  const f = lib.map[file];
+  if (!f) throw new Error('Datei nicht in der Mediathek: ' + file);
+  if (!f.playable) throw new Error(`${file} ist nicht abspielbar (${f.sample_rate} Hz, nur 48 kHz)`);
+  const out = pickOutput(f.channels);
+  if (!out) throw new Error(`Kein Ausgang mit mindestens ${f.channels} Kanälen. Unter «Ausgänge / Apply» zuerst einen passenden Ausgang anlegen.`);
+  const label = baseName(file);
+  return { index: idx, label, color: '', cue: { name: label, layers: [{ file, output: out, gain: 1, mute: false, in_frame: null, out_frame: null }] },
+    mode: 'oneshot', retrigger: 'restart', group: null, fade_in_ms: 0, fade_out_ms: 10 };
+}
+/** Put a file on a tile (new pad with defaults, replaces an existing pad). */
+async function assignPad(pid, bi, idx, file) {
+  let pad;
+  try { pad = newPad(idx, file); } catch (e) { toast(e.message, 'err'); return false; }
+  const ok = await tryBanks(pid, banks => {
+    const b = banks[bi]; if (!b) return false;
+    b.pads = b.pads.filter(x => x.index !== idx); b.pads.push(pad);
+  });
+  if (ok) toast(`«${pad.label}» liegt auf Kachel ${idx + 1}`, 'ok');
+  return ok;
+}
+
+/** List of library files; resolves with the chosen file name or null. */
+async function pickFile(title) {
+  const files = lib.files.filter(f => f.playable);
+  if (!files.length) { toast('Keine abspielbaren Dateien in der Mediathek. Zuerst hochladen.', 'err'); return null; }
+  const m = modal({ title, html: `<input type="text" id="pkQ" placeholder="Suchen …" autocomplete="off" aria-label="Suchen"><div class="pick" id="pkList"></div>`,
+    buttons: [{ label: 'Abbrechen', value: null }] });
+  const list = $('#pkList', m.root);
+  const fill = () => {
+    const q = $('#pkQ', m.root).value.toLowerCase();
+    list.innerHTML = files.filter(f => f.name.toLowerCase().includes(q)).map(f =>
+      `<button data-name="${esc(f.name)}"><span>${esc(f.name)}</span><small>${f.channels} ch · ${fmtTime(f.duration, false)}</small></button>`).join('') || '<div class="empty">Keine Treffer</div>';
+  };
+  fill();
+  $('#pkQ', m.root).addEventListener('input', fill);
+  list.addEventListener('click', e => { const b = e.target.closest('[data-name]'); if (b) m.close(b.dataset.name); });
+  $('#pkQ', m.root).focus();
+  return m.done;
+}
+
+/* ---- pad settings dialog (edit mode) ---- */
+async function padDialog(pid, bi, idx) {
+  if (!isEdit()) { toast('Einstellungen sind im Show-Mode gesperrt', 'err'); return; }
+  const p = player(pid), pad = p && padAt(bankOf(p, bi), idx);
+  if (!pad) return;
+  const layer = pad.cue.layers[0];
+  const groups = [...new Set(p.banks.flatMap(b => b.pads.map(x => x.group).filter(Boolean)))];
+  const files = lib.files.filter(f => f.playable).map(f => f.name);
+  if (!files.includes(layer.file)) files.unshift(layer.file);
+  const db0 = Math.max(-60, Math.min(12, gainToDb(layer.gain)));
+  let color = /^#[0-9a-f]{6}$/i.test(pad.color || '') ? pad.color : '';
+  const sel = (id, map, cur) => `<select id="${id}">${Object.entries(map).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  const m = modal({ title: `Kachel ${idx + 1} · Einstellungen`,
+    html: `<label>Beschriftung<input type="text" id="pdLabel" maxlength="60" value="${esc(pad.label)}" autocomplete="off"></label>
+      <label>Farbe<div class="swatches" id="pdSw">
+        <button class="sw" data-c="" title="Standard" style="background:${DEF_TILE}"></button>
+        ${PAD_COLORS.map(c => `<button class="sw" data-c="${c}" title="${c}" style="background:${c}"></button>`).join('')}
+        <input type="color" id="pdColor" value="${color || DEF_TILE}" aria-label="Farbe wählen"></div></label>
+      <label>Datei<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (fehlt)'}</option>`; }).join('')}</select></label>
+      <label>Ausgang<select id="pdOut"></select></label>
+      <label>Pegel<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
+      <div class="frow"><label>Start-Modus${sel('pdMode', MODE_NAME, pad.mode)}</label><label>Bei erneutem Druck${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
+      <label>Gruppe (Kacheln einer Gruppe schliessen sich aus)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="keine" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+      <div class="frow"><label>Fade-in (ms)<input type="number" id="pdFi" min="0" max="10000" step="10" value="${pad.fade_in_ms | 0}"></label>
+        <label>Fade-out (ms)<input type="number" id="pdFo" min="0" max="10000" step="10" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"></label></div>
+      ${pad.cue.layers.length > 1 ? `<p>Diese Kachel hat ${pad.cue.layers.length} Layer. Hier wird der erste bearbeitet, die übrigen bleiben unverändert.</p>` : ''}`,
+    buttons: [{ label: 'Kachel leeren', cls: 'danger', onclick: async m => {
+        if (!await ask('Kachel leeren?', `«${pad.label}» wird von dieser Kachel entfernt.`, 'Leeren', 'danger')) return;
+        try { if (await editBanks(pid, banks => { banks[bi].pads = banks[bi].pads.filter(x => x.index !== idx); })) m.close(true); }
+        catch (e) { m.error(e.message); }
+      } },
+      { label: 'Abbrechen', value: null },
+      { label: 'Speichern', cls: 'primary', onclick: async (m, btn) => {
+        const R = id => $('#' + id, m.root);
+        const file = R('pdFile').value, out = R('pdOut').value, label = R('pdLabel').value.trim() || baseName(file);
+        if (!out) { m.error('Kein Ausgang mit genug Kanälen für diese Datei.'); return; }
+        const num = (id, max) => Math.max(0, Math.min(max, parseInt(R(id).value, 10) || 0));
+        const upd = {
+          label, color, mode: R('pdMode').value, retrigger: R('pdRet').value, group: R('pdGroup').value.trim() || null,
+          fade_in_ms: num('pdFi', 10000), fade_out_ms: num('pdFo', 10000), file, out, gain: dbToGain(+R('pdGain').value),
+        };
+        m.error(''); btn.disabled = true;
+        try {
+          const saved = await editBanks(pid, banks => {
+            const t = banks[bi].pads.find(x => x.index === idx); if (!t) return false;
+            const l = t.cue.layers[0];
+            if (l.file !== upd.file) { l.file = upd.file; l.in_frame = null; l.out_frame = null; }
+            l.output = upd.out; l.gain = upd.gain;
+            if (t.cue.name === t.label || t.cue.name === baseName(pad.cue.layers[0].file)) t.cue.name = upd.label;
+            Object.assign(t, { label: upd.label, color: upd.color, mode: upd.mode, retrigger: upd.retrigger, group: upd.group, fade_in_ms: upd.fade_in_ms, fade_out_ms: upd.fade_out_ms });
+          });
+          if (saved) m.close(true); else btn.disabled = false;
+        } catch (e) { m.error(e.message); btn.disabled = false; }
+      } }] });
+  const R = id => $('#' + id, m.root);
+  const fillOut = keep => {
+    const f = lib.map[R('pdFile').value], ch = f ? f.channels : 0;
+    R('pdOut').innerHTML = outputOptions('', ch).replace(/ selected/, '');
+    const cur = keep && outputOf(keep) && outputOf(keep).channels >= ch ? keep : (f ? pickOutput(ch) : keep);
+    R('pdOut').value = cur || '';
+    if (!R('pdOut').value && keep) { R('pdOut').insertAdjacentHTML('afterbegin', `<option value="${esc(keep)}">${esc(keep)} (fehlt)</option>`); R('pdOut').value = keep; }
+    m.error(R('pdOut').value ? '' : `Kein Ausgang mit mindestens ${ch} Kanälen vorhanden.`);
+  };
+  fillOut(layer.output);
+  R('pdFile').addEventListener('change', () => fillOut(R('pdOut').value));
+  const showDb = () => txt(R('pdDb'), fmtDb(+R('pdGain').value));
+  R('pdGain').addEventListener('input', showDb); showDb();
+  const mark = () => $$('#pdSw .sw', m.root).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === color)));
+  mark();
+  $('#pdSw', m.root).addEventListener('click', e => { const b = e.target.closest('.sw'); if (!b) return; color = b.dataset.c; if (color) R('pdColor').value = color; mark(); });
+  R('pdColor').addEventListener('input', e => { color = e.target.value; mark(); });
+}
+
+/* ---- pad press / release: pointer events, serialised per pad so a quick release cannot overtake the press ---- */
+const held = new Map();                 // pointerId -> {pid, bank, idx, gate, el}
+const padChain = new Map();             // "pid/bank/idx" -> promise
+function padCall(pid, bank, idx, what) {
+  const k = `${pid}/${bank}/${idx}`;
+  const prev = padChain.get(k) || Promise.resolve();
+  const next = prev.then(() => call('POST', `/players/${encodeURIComponent(pid)}/pads/${bank}/${idx}/${what}`));
+  padChain.set(k, next);
+  next.then(() => { if (padChain.get(k) === next) padChain.delete(k); });
+  return next;
+}
+function releaseHeld(id) {
+  const h = held.get(id);
+  if (!h) return;
+  held.delete(id);
+  h.el.classList.remove('pressed');
+  if (h.gate) padCall(h.pid, h.bank, h.idx, 'release');
+}
+const releaseAll = () => Array.from(held.keys()).forEach(releaseHeld);
+
+host.addEventListener('pointerdown', e => {
+  const tile = e.target.closest('.card.cw .tile');
+  if (!tile || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const test = !!e.target.closest('.tplay');
+  if (e.target.closest('button') && !test) return;
+  if (!test && isEdit()) return;                    // edit mode: the tap opens the settings (click handler)
+  const card = tile.closest('.card'), p = player(card.dataset.pid);
+  if (!p) return;
+  const bi = curBank(p), idx = +tile.dataset.i, pad = padAt(bankOf(p, bi), idx);
+  if (!pad) return;
+  e.preventDefault();
+  if (held.has(e.pointerId)) return;
+  if (tile.classList.contains('missing')) { toast(padStatus(pad).reason || 'Kachel nicht spielbar', 'err'); return; }
+  held.set(e.pointerId, { pid: p.id, bank: bi, idx, gate: pad.mode === 'gate', el: tile });
+  tile.classList.add('pressed');
+  padCall(p.id, bi, idx, 'press');
+});
+window.addEventListener('pointerup', e => releaseHeld(e.pointerId), true);
+window.addEventListener('pointercancel', e => releaseHeld(e.pointerId), true);
+host.addEventListener('pointerout', e => {
+  const h = held.get(e.pointerId);
+  if (h && e.target === h.el && !h.el.contains(e.relatedTarget)) releaseHeld(e.pointerId);
+});
+window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+host.addEventListener('contextmenu', e => { if (e.target.closest('.card.cw .tile')) e.preventDefault(); });
+
+/* ---- clicks: tabs, bank buttons, tile settings (edit), fullscreen ---- */
+host.addEventListener('click', async e => {
+  const card = e.target.closest('.card.cw');
+  if (!card) return;
+  const p = player(card.dataset.pid), c = p && cards.get(p.id);
+  if (!p || !c) return;
+  const b = e.target.closest('[data-cw]'), what = b && b.dataset.cw;
+  const bi = curBank(p);
+  if (what === 'bank') { cwUi.bank[p.id] = +b.dataset.b; syncCw(c, p, true); return; }
+  if (what === 'full') return enterFull(p.id);
+  if (what === 'exit') return leaveFull();
+  if (what === 'addbank') {
+    if (p.banks.length >= 16) { toast('Höchstens 16 Bänke', 'err'); return; }
+    const name = await askText({ title: 'Neue Bank', label: 'Name', value: `Bank ${p.banks.length + 1}`, okLabel: 'Anlegen' });
+    if (!name) return;
+    const at = p.banks.length;
+    if (await tryBanks(p.id, banks => { banks.push({ name, rows: 2, cols: 4, pads: [] }); })) { cwUi.bank[p.id] = at; syncCw(c, player(p.id), true); }
+    return;
+  }
+  if (what === 'renbank') {
+    const name = await askText({ title: 'Bank umbenennen', label: 'Name', value: p.banks[bi].name, okLabel: 'Umbenennen' });
+    if (name) tryBanks(p.id, banks => { banks[bi].name = name; });
+    return;
+  }
+  if (what === 'delbank') {
+    const n = p.banks[bi].pads.length;
+    if (!await ask('Bank löschen?', `«${p.banks[bi].name}» mit ${n} Kachel(n) wird gelöscht.`, 'Löschen', 'danger')) return;
+    if (await tryBanks(p.id, banks => { banks.splice(bi, 1); })) cwUi.bank[p.id] = Math.max(0, bi - 1);
+    return;
+  }
+  // tiles (edit mode only; in show mode the press happened on pointerdown)
+  const tile = e.target.closest('.tile');
+  if (!tile || !isEdit() || e.target.closest('.tplay')) return;
+  const idx = +tile.dataset.i;
+  if (padAt(bankOf(p, bi), idx)) return padDialog(p.id, bi, idx);
+  const file = await pickFile(`Datei für Kachel ${idx + 1}`);
+  if (file) assignPad(p.id, bi, idx, file);
+});
+
+// rows / columns of the bank: keep pads at their row and column, ask before pads fall off the grid
+host.addEventListener('change', async e => {
+  const w = e.target.dataset && e.target.dataset.cw;
+  if (w !== 'rows' && w !== 'cols') return;
+  const card = e.target.closest('.card.cw'), p = player(card.dataset.pid), c = cards.get(p.id), bi = curBank(p), bank = p.banks[bi];
+  const v = Math.max(1, Math.min(16, parseInt(e.target.value, 10) || 1));
+  const rows = w === 'rows' ? v : bank.rows, cols = w === 'cols' ? v : bank.cols;
+  if (rows === bank.rows && cols === bank.cols) { e.target.value = v; return; }
+  const remap = bank.pads.map(pd => ({ pd, r: Math.floor(pd.index / bank.cols), c: pd.index % bank.cols }));
+  const lost = remap.filter(x => x.r >= rows || x.c >= cols).length;
+  if (lost && !await ask('Raster verkleinern?', `${lost} Kachel(n) liegen ausserhalb des neuen Rasters und werden entfernt.`, 'Verkleinern', 'danger')) { c.tsig = null; invalidate(p.id); return; }
+  tryBanks(p.id, banks => {
+    const b = banks[bi];
+    b.pads = remap.filter(x => x.r < rows && x.c < cols).map(x => ({ ...JSON.parse(JSON.stringify(x.pd)), index: x.r * cols + x.c }));
+    b.rows = rows; b.cols = cols;
+  });
+});
+
+/* ---- drag a library file onto a tile ---- */
+const clearTileDrop = () => $$('.tile.drop').forEach(n => n.classList.remove('drop'));
+host.addEventListener('dragover', e => {
+  const tile = e.target.closest('.card.cw .tile');
+  if (!tile || !isEdit() || !e.dataTransfer.types.includes('application/x-mxl-file')) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  if (!tile.classList.contains('drop')) { clearTileDrop(); tile.classList.add('drop'); }
+});
+host.addEventListener('dragleave', e => { if (!host.contains(e.relatedTarget)) clearTileDrop(); });
+host.addEventListener('drop', async e => {
+  const tile = e.target.closest('.card.cw .tile');
+  if (!tile) return;
+  const name = e.dataTransfer.getData('application/x-mxl-file');
+  clearTileDrop();
+  if (!name || !isEdit()) return;
+  e.preventDefault();
+  const p = player(tile.closest('.card').dataset.pid), bi = curBank(p), idx = +tile.dataset.i, old = padAt(bankOf(p, bi), idx);
+  if (old && !await ask('Kachel ersetzen?', `«${old.label}» wird durch «${baseName(name)}» ersetzt. Die bisherigen Einstellungen der Kachel gehen verloren.`, 'Ersetzen', 'danger')) return;
+  assignPad(p.id, bi, idx, name);
+});
+
+/* ---- fullscreen: Fullscreen API on the page plus a CSS class on the card (also the fallback) ---- */
+async function enterFull(pid) {
+  const c = cards.get(pid);
+  if (!c) return;
+  cwUi.full = pid;
+  c.el.classList.add('full');
+  document.body.classList.add('cwfull');
+  try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen(); }
+  catch (e) { /* not available (e.g. iPhone): the CSS fullscreen is enough */ }
+}
+function leaveFull() {
+  const c = cards.get(cwUi.full);
+  if (c) c.el.classList.remove('full');
+  cwUi.full = null;
+  document.body.classList.remove('cwfull');
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && cwUi.full) leaveFull(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && cwUi.full && !$$('.overlay').length) leaveFull(); });
+
 /* ---- add player ---- */
 async function addPlayerDialog() {
   if (!isEdit()) return;
   const m = modal({ title: 'Player hinzufügen',
     html: `<p>Typ des Players</p>
-      <div class="tpls"><button id="tpCue" class="primary">Cue-List-Player</button><button disabled title="Kommt in einem späteren Schritt">Cartwall (bald)</button></div>`,
+      <div class="tpls"><button id="tpCue" class="primary">Cue-List-Player</button><button id="tpCart" class="primary" title="Raster aus grossen Touch-Kacheln für Instant-Playback">Cartwall</button></div>`,
     buttons: [{ label: 'Abbrechen', value: null }] });
   $('#tpCue', m.root).onclick = () => m.close('cue');
-  if (await m.done !== 'cue') return;
-  const name = await askText({ title: 'Neuer Cue-List-Player', label: 'Name', value: `Player ${S.players.length + 1}`, okLabel: 'Anlegen' });
+  $('#tpCart', m.root).onclick = () => m.close('cartwall');
+  const kind = await m.done;
+  if (kind !== 'cue' && kind !== 'cartwall') return;
+  const cart = kind === 'cartwall';
+  const name = await askText({ title: cart ? 'Neue Cartwall' : 'Neuer Cue-List-Player', label: 'Name', value: cart ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`, okLabel: 'Anlegen' });
   if (!name) return;
   const id = uniqueSlug(name, new Set(S.players.map(p => p.id)), 'player');
-  if (await call('POST', '/players', { id, name })) { refreshState(); toast(`Player «${name}» angelegt`, 'ok'); }
+  if (!await call('POST', '/players', cart ? { id, name, kind: 'cartwall' } : { id, name })) return;
+  // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
+  if (cart) await call('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
+  refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» angelegt`, 'ok');
 }
 
 /* =====================================================================
@@ -1234,7 +1807,10 @@ const TEMPLATES = [['Mono', 1], ['Stereo', 2], ['5.1', 6], ['7.1', 8], ['7.1.4',
 /** Which layers use an output key? -> ["Player / Cue", ...] */
 function usesOf(key) {
   const out = [];
-  for (const p of S.players) p.cues.forEach((c, i) => { if (c.layers.some(l => l.output === key)) out.push(`${p.name} / Cue ${i + 1} «${c.name}»`); });
+  for (const p of S.players) {
+    p.cues.forEach((c, i) => { if (c.layers.some(l => l.output === key)) out.push(`${p.name} / Cue ${i + 1} «${c.name}»`); });
+    (p.banks || []).forEach(b => b.pads.forEach(pd => { if (pd.cue.layers.some(l => l.output === key)) out.push(`${p.name} / ${b.name} / Kachel «${pd.label}»`); }));
+  }
   return out;
 }
 

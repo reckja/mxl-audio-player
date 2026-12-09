@@ -276,6 +276,7 @@ pub struct PlayerState {
     pub name: String,
     pub kind: PlayerKind,
     pub banks: Vec<Bank>,
+    #[serde(default)]
     pub cues: Vec<CueDef>,
     pub standby: usize,
     pub state: Transport,
@@ -307,6 +308,7 @@ pub struct ShowPlayer {
     pub kind: PlayerKind,
     #[serde(default)]
     pub banks: Vec<Bank>,
+    #[serde(default)]
     pub cues: Vec<CueDef>,
     #[serde(default)]
     pub standby: usize,
