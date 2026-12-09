@@ -73,6 +73,12 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}", put(rename_player).delete(delete_player))
         .route("/players/{id}/cues", put(put_cues))
         .route("/players/{id}/banks", put(put_banks))
+        .route(
+            "/players/{id}/timecode",
+            put(put_timecode).delete(delete_timecode),
+        )
+        .route("/players/{id}/timecode/start", post(tc_start))
+        .route("/players/{id}/timecode/stop", post(tc_stop))
         .route("/players/{id}/pads/{bank}/{index}/press", post(press_pad))
         .route(
             "/players/{id}/pads/{bank}/{index}/release",
@@ -249,6 +255,43 @@ async fn put_cues(State(app): Shared, Path(id): Path<String>, Json(b): Json<Cues
         .await
         .map_err(|e| Error::Engine(e.to_string()))??;
     with_session(&app, |s| s.set_cues(&id, b.cues))?;
+    ok()
+}
+
+/// Set the timecode (generator, LTC output, frame rate, start label, mode) of a player.
+async fn put_timecode(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(cfg): Json<crate::session::TimecodeCfg>,
+) -> Reply {
+    with_session(&app, |s| s.set_timecode(&id, Some(cfg)))?;
+    ok()
+}
+
+async fn delete_timecode(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.set_timecode(&id, None))?;
+    ok()
+}
+
+#[derive(Deserialize, Default)]
+struct TcStartBody {
+    /// Label to start at, `HH:MM:SS:FF` (default: the player's start label).
+    from: Option<String>,
+}
+
+/// Start a free-run timecode (also in show mode).
+async fn tc_start(
+    State(app): Shared,
+    Path(id): Path<String>,
+    body: Option<Json<TcStartBody>>,
+) -> Reply {
+    let from = body.and_then(|Json(b)| b.from);
+    with_session(&app, |s| s.tc_start(&id, from.as_deref()))?;
+    ok()
+}
+
+async fn tc_stop(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.tc_stop(&id))?;
     ok()
 }
 
@@ -785,6 +828,7 @@ pub async fn ticker(app: Arc<AppState>) {
                         "id": p.id,
                         "state": p.state,
                         "active": p.active,
+                        "timecode": p.timecode.as_ref().map(|t| json!({ "value": t.value, "running": t.running })),
                     })
                 })
                 .collect();
@@ -848,6 +892,9 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
             "/api/v1/players/{id}/resume": { "post": op("Resume", false), "parameters": id },
             "/api/v1/players/{id}/stop": { "post": op("Stop", false), "parameters": id },
+            "/api/v1/players/{id}/timecode": { "put": op("Set the timecode {generator, output, fps (24, 25, 29.97, 29.97df, 30), start, mode (follow, free), on_panic (stop, run)}; DELETE removes it", true), "parameters": id },
+            "/api/v1/players/{id}/timecode/start": { "post": op("Start a free-run timecode {from?: HH:MM:SS:FF}", true), "parameters": id },
+            "/api/v1/players/{id}/timecode/stop": { "post": op("Stop a free-run timecode", false), "parameters": id },
             "/api/v1/players/{id}/seek": { "post": op("Seek {position}", true), "parameters": id },
             "/api/v1/players/{id}/select": { "post": op("Select standby cue {cue}", true), "parameters": id },
             "/api/v1/players/{id}/next": { "post": op("Standby to next cue", false), "parameters": id },
@@ -1033,6 +1080,96 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_timecode_api_sets_starts_and_stops() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[
+            {"key":"main","label":"main","channels":2},
+            {"key":"aux","label":"aux","channels":1},
+            {"key":"p1-ltc","label":"P LTC","channels":1,"ltc":2}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"P"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let cfg =
+            json!({"generator":2,"output":"p1-ltc","fps":"25","start":"09:59:58:00","mode":"free"});
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/timecode",
+            cfg.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (st, b) = call(&app, "GET", "/api/v1/players", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(b[0]["timecode"]["value"], "09:59:58:00");
+        assert_eq!(b[0]["timecode"]["running"], false);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/timecode/start",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/timecode/start",
+            json!({"from":"bad"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/timecode/stop",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let mut bad = cfg.clone();
+        bad["output"] = json!("main");
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/timecode", bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(
+            &app,
+            "DELETE",
+            "/api/v1/players/p1/timecode",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/timecode/start",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

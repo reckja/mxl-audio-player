@@ -32,6 +32,10 @@ pub struct OutputDef {
     /// The sender label, for example `Main Playback`.
     pub label: String,
     pub channels: usize,
+    /// Set: this mono output carries the LTC of timecode generator `n` (one per
+    /// player that has timecode) instead of cue audio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ltc: Option<usize>,
 }
 
 struct Published {
@@ -117,7 +121,22 @@ impl Outputs {
                     def.key, def.channels
                 ));
             }
+            if let Some(n) = def.ltc {
+                if n >= crate::engine::MAX_TC || def.channels != 1 {
+                    return Err(format!(
+                        "output {:?}: LTC needs one channel and a generator below {}",
+                        def.key,
+                        crate::engine::MAX_TC
+                    ));
+                }
+            }
             if let Some(p) = self.published.get(&def.key) {
+                if p.def.ltc != def.ltc {
+                    return Err(format!(
+                        "output {:?}: LTC cannot be switched on or off; use a new key",
+                        def.key
+                    ));
+                }
                 if p.def.channels != def.channels {
                     return Err(format!(
                         "output {:?} has {} channels; a different count needs a new key",
@@ -196,7 +215,10 @@ impl Outputs {
                 writer.channels, def.channels
             ));
         }
-        let output = Output::new(Box::new(writer), def.channels, self.commit)?;
+        let output = match def.ltc {
+            Some(tc) => Output::ltc(Box::new(writer), tc, self.commit)?,
+            None => Output::new(Box::new(writer), def.channels, self.commit)?,
+        };
         engine.send(Command::SetOutput {
             slot,
             output: Some(Box::new(output)),

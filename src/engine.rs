@@ -20,6 +20,8 @@ use crate::timing;
 
 pub const MAX_OUTPUTS: usize = 128;
 pub const MAX_VOICES: usize = 64;
+/// Timecode generators (one per player that has timecode).
+pub const MAX_TC: usize = 64;
 const COMMAND_RING: usize = 256;
 const GARBAGE_RING: usize = 256;
 
@@ -35,9 +37,21 @@ pub struct Output {
     sink: Box<dyn Sink>,
     channels: usize,
     buf: Vec<f32>,
+    /// Channel 0 carries the LTC of this timecode generator instead of cue audio.
+    ltc: Option<usize>,
 }
 
 impl Output {
+    /// An output whose only channel is the LTC signal of timecode generator `tc`.
+    pub fn ltc(sink: Box<dyn Sink>, tc: usize, commit: usize) -> Result<Self, String> {
+        if tc >= MAX_TC {
+            return Err(format!("timecode generator {tc} does not exist"));
+        }
+        let mut o = Self::new(sink, 1, commit)?;
+        o.ltc = Some(tc);
+        Ok(o)
+    }
+
     pub fn new(sink: Box<dyn Sink>, channels: usize, commit: usize) -> Result<Self, String> {
         if channels == 0 || channels > MAX_CHANNELS {
             return Err(format!("channel count {channels} not supported"));
@@ -46,6 +60,7 @@ impl Output {
             sink,
             channels,
             buf: vec![0.0; channels * commit],
+            ltc: None,
         })
     }
 }
@@ -88,6 +103,26 @@ pub enum Command {
     FadeAll {
         samples: u32,
     },
+    /// Run timecode generator `tc` from the sample position `pos` (samples from
+    /// 00:00:00:00) at the start of the block.
+    TcRun {
+        tc: usize,
+        pos: u64,
+        fps: crate::ltc::Fps,
+    },
+    /// The voice stops driving its generator, which keeps running (panic with
+    /// "timecode keeps running").
+    TcUnlink {
+        id: u64,
+    },
+    /// Forget generator `tc`: stopped and without a position (after its settings changed).
+    TcReset {
+        tc: usize,
+    },
+    /// Stop generator `tc` (the LTC output goes silent, the position is held).
+    TcStop {
+        tc: usize,
+    },
     /// Change level and mute of one layer of voice `id`, while it plays.
     SetLayer {
         id: u64,
@@ -104,6 +139,19 @@ pub struct PlayOpts {
     pub looping: bool,
     /// Fade-in in samples (0: none).
     pub fade_in: u32,
+    /// Let a timecode generator follow this voice.
+    pub tc: Option<TcLink>,
+}
+
+/// A voice drives a timecode generator: the generator shows `offset` plus the
+/// position of the voice, starts with it, pauses with it, jumps with a seek and
+/// stops when the voice ends. All in the same block as the voice itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TcLink {
+    pub tc: usize,
+    pub fps: crate::ltc::Fps,
+    /// Timecode position (samples from 00:00:00:00) of the start of the cue.
+    pub offset: u64,
 }
 
 /// What the audio thread hands back for dropping on the control side.
@@ -138,6 +186,17 @@ pub struct Shared {
     voice_ids: Vec<AtomicU64>,
     voice_pos: Vec<AtomicU64>,
     voice_state: Vec<AtomicU32>,
+    tc_pos: Vec<AtomicU64>,
+    tc_state: Vec<AtomicU32>,
+}
+
+/// Where a timecode generator is, as the audio thread last saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TcInfo {
+    /// Samples from 00:00:00:00 at the end of the last block.
+    pub pos: u64,
+    pub running: bool,
+    pub fps: crate::ltc::Fps,
 }
 
 /// Where a voice is, as the audio thread last saw it.
@@ -165,7 +224,20 @@ impl Shared {
             voice_ids: (0..MAX_VOICES).map(|_| AtomicU64::new(0)).collect(),
             voice_pos: (0..MAX_VOICES).map(|_| AtomicU64::new(0)).collect(),
             voice_state: (0..MAX_VOICES).map(|_| AtomicU32::new(0)).collect(),
+            tc_pos: (0..MAX_TC).map(|_| AtomicU64::new(0)).collect(),
+            tc_state: (0..MAX_TC).map(|_| AtomicU32::new(0)).collect(),
         }
+    }
+
+    /// Position and state of timecode generator `tc` (`None` before it ever ran).
+    pub fn tc(&self, tc: usize) -> Option<TcInfo> {
+        let state = self.tc_state.get(tc)?.load(Ordering::Acquire);
+        let fps = crate::ltc::Fps::from_code((state >> 8) as u8)?;
+        Some(TcInfo {
+            pos: self.tc_pos[tc].load(Ordering::Relaxed),
+            running: state & 1 != 0,
+            fps,
+        })
     }
 
     /// Position and state of voice `id`, or `None` when it does not play (any more).
@@ -205,6 +277,29 @@ struct Voice {
     fade: Option<Fade>,
     looping: bool,
     fade_in: Option<Fade>,
+    tc: Option<TcLink>,
+}
+
+/// One timecode generator: the position at an index, running or held.
+#[derive(Clone, Copy, Default)]
+struct Tc {
+    fps: Option<crate::ltc::Fps>,
+    running: bool,
+    /// Held position (stopped) or index of position 0 (running).
+    pos: u64,
+    base: i64,
+    /// The voice that drives it (0: nobody, started by a command).
+    owner: u64,
+}
+
+impl Tc {
+    fn at(&self, index: i64) -> u64 {
+        if self.running {
+            (index - self.base).max(0) as u64
+        } else {
+            self.pos
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,6 +315,9 @@ pub struct Core {
     commit: usize,
     outputs: Vec<Option<Box<Output>>>,
     voices: Vec<Option<Voice>>,
+    tcs: Vec<Tc>,
+    /// Index of the block being handled (for stopping a generator in `remove_voice`).
+    now: i64,
     garbage: rtrb::Producer<Garbage>,
     shared: Arc<Shared>,
 }
@@ -230,6 +328,8 @@ impl Core {
             commit,
             outputs: (0..MAX_OUTPUTS).map(|_| None).collect(),
             voices: (0..MAX_VOICES).map(|_| None).collect(),
+            tcs: (0..MAX_TC).map(|_| Tc::default()).collect(),
+            now: 0,
             garbage,
             shared,
         }
@@ -254,8 +354,34 @@ impl Core {
             .position(|v| v.as_ref().is_some_and(|v| v.id == id))
     }
 
+    /// Run generator `tc` from `pos` at index `at`, driven by voice `owner`.
+    fn tc_run(&mut self, link: TcLink, pos: u64, at: i64, owner: u64) {
+        if let Some(t) = self.tcs.get_mut(link.tc) {
+            *t = Tc {
+                fps: Some(link.fps),
+                running: true,
+                pos,
+                base: at - pos as i64,
+                owner,
+            };
+        }
+    }
+
+    /// Hold generator `tc` at index `at`, only when `owner` drives it.
+    fn tc_hold(&mut self, tc: usize, at: i64, owner: u64) {
+        if let Some(t) = self.tcs.get_mut(tc) {
+            if t.owner == owner && t.running {
+                t.pos = t.at(at);
+                t.running = false;
+            }
+        }
+    }
+
     fn remove_voice(&mut self, i: usize) {
         if let Some(voice) = self.voices[i].take() {
+            if let Some(link) = voice.tc {
+                self.tc_hold(link.tc, self.now, voice.id);
+            }
             self.discard(Garbage::Cue(voice.cue));
         }
     }
@@ -280,6 +406,7 @@ impl Core {
 
     /// Apply one command for the block that starts at index `start`.
     pub fn apply(&mut self, command: Command, start: u64) {
+        self.now = start as i64;
         match command {
             Command::SetOutput { slot, output } => {
                 if slot >= MAX_OUTPUTS {
@@ -315,7 +442,11 @@ impl Core {
                         start: start as i64,
                         len: i64::from(opts.fade_in),
                     }),
+                    tc: opts.tc,
                 });
+                if let Some(link) = opts.tc {
+                    self.tc_run(link, link.offset + start_pos, start as i64, id);
+                }
             }
             Command::Stop { id } => {
                 if let Some(i) = self.find(id) {
@@ -329,21 +460,31 @@ impl Core {
             }
             Command::Pause { id } => {
                 if let Some(i) = self.find(id) {
+                    let mut hold = None;
                     if let Some(v) = self.voices[i].as_mut() {
                         if let Transport::Playing = v.transport {
                             let pos = (start as i64 - v.base).max(0) as u64;
                             v.transport = Transport::Paused(pos);
+                            hold = v.tc;
                         }
+                    }
+                    if let Some(link) = hold {
+                        self.tc_hold(link.tc, start as i64, id);
                     }
                 }
             }
             Command::Resume { id } => {
                 if let Some(i) = self.find(id) {
+                    let mut run = None;
                     if let Some(v) = self.voices[i].as_mut() {
                         if let Transport::Paused(pos) = v.transport {
                             v.base = start as i64 - pos as i64;
                             v.transport = Transport::Playing;
+                            run = v.tc.map(|l| (l, pos));
                         }
+                    }
+                    if let Some((link, pos)) = run {
+                        self.tc_run(link, link.offset + pos, start as i64, id);
                     }
                 }
             }
@@ -376,13 +517,61 @@ impl Core {
                     }
                 }
             }
+            Command::TcRun { tc, pos, fps } => {
+                if tc < MAX_TC {
+                    let link = TcLink { tc, fps, offset: 0 };
+                    self.tc_run(link, pos, start as i64, 0);
+                } else {
+                    self.reject();
+                }
+            }
+            Command::TcReset { tc } => match self.tcs.get_mut(tc) {
+                Some(t) => {
+                    *t = Tc::default();
+                    self.shared.tc_state[tc].store(0, Ordering::Release);
+                }
+                None => self.reject(),
+            },
+            Command::TcStop { tc } => match self.tcs.get_mut(tc) {
+                Some(t) => {
+                    if t.running {
+                        t.pos = t.at(start as i64);
+                        t.running = false;
+                    }
+                    t.owner = 0;
+                }
+                None => self.reject(),
+            },
             Command::Seek { id, pos } => {
                 if let Some(i) = self.find(id) {
+                    let mut tc = None;
                     if let Some(v) = self.voices[i].as_mut() {
                         match v.transport {
-                            Transport::Playing => v.base = start as i64 - pos as i64,
-                            Transport::Paused(_) => v.transport = Transport::Paused(pos),
+                            Transport::Playing => {
+                                v.base = start as i64 - pos as i64;
+                                tc = v.tc.map(|l| (l, true));
+                            }
+                            Transport::Paused(_) => {
+                                v.transport = Transport::Paused(pos);
+                                tc = v.tc.map(|l| (l, false));
+                            }
                         }
+                    }
+                    if let Some((link, playing)) = tc {
+                        if playing {
+                            self.tc_run(link, link.offset + pos, start as i64, id);
+                        } else if let Some(t) = self.tcs.get_mut(link.tc) {
+                            if t.owner == id {
+                                t.pos = link.offset + pos;
+                            }
+                        }
+                    }
+                }
+            }
+            Command::TcUnlink { id } => {
+                if let Some(i) = self.find(id) {
+                    if let Some(v) = self.voices[i].as_mut() {
+                        v.tc = None;
                     }
                 }
             }
@@ -453,6 +642,24 @@ impl Core {
                 done = end;
             }
         }
+        for out in self.outputs.iter_mut().flatten() {
+            let Some(t) = out.ltc.and_then(|i| self.tcs.get(i)) else {
+                continue;
+            };
+            if let (true, Some(fps)) = (t.running, t.fps) {
+                crate::ltc::render(&mut out.buf[..commit], t.at(start as i64), fps, 0);
+            }
+        }
+        for (i, t) in self.tcs.iter().enumerate() {
+            if let Some(fps) = t.fps {
+                let s = &self.shared;
+                s.tc_pos[i].store(t.at((start + commit as u64) as i64), Ordering::Relaxed);
+                s.tc_state[i].store(
+                    u32::from(fps.code()) << 8 | u32::from(t.running),
+                    Ordering::Release,
+                );
+            }
+        }
         for (slot, out) in self.outputs.iter_mut().enumerate() {
             let Some(out) = out else { continue };
             for c in 0..out.channels {
@@ -468,6 +675,7 @@ impl Core {
         }
         // Voices that played to their end leave.
         let next = (start + commit as u64) as i64;
+        self.now = next;
         for i in 0..self.voices.len() {
             let done = self.voices[i].as_ref().is_some_and(|v| {
                 matches!(v.transport, Transport::Playing)
@@ -697,6 +905,55 @@ mod tests {
             assert_eq!(planar.len(), channels * COMMIT);
         }
         found
+    }
+
+    #[test]
+    fn an_ltc_output_follows_its_generator_and_goes_quiet_when_stopped() {
+        use crate::ltc::{Fps, LEVEL};
+        let (mut core, _rx) = core();
+        let blocks: Blocks = Arc::default();
+        let out = Output::ltc(Box::new(VecSink(blocks.clone())), 3, COMMIT).unwrap();
+        core.apply(
+            Command::SetOutput {
+                slot: 0,
+                output: Some(Box::new(out)),
+            },
+            0,
+        );
+        core.render(0);
+        assert!(core.shared.tc(3).is_none(), "never ran");
+        assert!(hits(&blocks, 1, 0).is_empty(), "silent before it runs");
+        // start at the sample position of 00:00:10:00 in block 8
+        let pos = Fps::F25.frame_start(250);
+        core.apply(
+            Command::TcRun {
+                tc: 3,
+                pos,
+                fps: Fps::F25,
+            },
+            8,
+        );
+        core.render(8);
+        core.render(16);
+        let info = core.shared.tc(3).unwrap();
+        assert!(info.running);
+        assert_eq!(info.pos, pos + 16);
+        let mut want = vec![0.0; 16];
+        crate::ltc::render(&mut want, pos, Fps::F25, 0);
+        let got: Vec<f32> = blocks.lock().unwrap()[1..]
+            .iter()
+            .flat_map(|(_, b)| b.clone())
+            .collect();
+        assert_eq!(got, want);
+        assert!(got.iter().all(|v| v.abs() == LEVEL));
+        core.apply(Command::TcStop { tc: 3 }, 24);
+        core.render(24);
+        core.render(32);
+        let info = core.shared.tc(3).unwrap();
+        assert!(!info.running);
+        assert_eq!(info.pos, pos + 16, "the position is held");
+        let last = blocks.lock().unwrap().last().unwrap().1.clone();
+        assert!(last.iter().all(|v| *v == 0.0));
     }
 
     #[test]
@@ -980,6 +1237,7 @@ mod tests {
                 opts: PlayOpts {
                     looping: true,
                     fade_in: 0,
+                    ..PlayOpts::default()
                 },
             },
             0,
@@ -1071,6 +1329,7 @@ mod tests {
                 opts: PlayOpts {
                     looping: false,
                     fade_in: 16,
+                    ..PlayOpts::default()
                 },
             },
             0,

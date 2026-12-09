@@ -40,6 +40,27 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
+## Idea from Jan: panning (not yet specified)
+
+A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. Jan agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
+
+## Idea from Jan: new-player wizard (agreed in principle, 9 Dec)
+
+A small click-through dialog when adding a player, replacing the plain name prompt. Questions: kind (cue list or cartwall), name, colour; main output layout (mono to 7.1.4) and backing-track layout (stereo, none); click track (yes/no); timecode (yes/no, own mono LTC sender); panning (no / static / over time); Fader Start (yes/no, and which fader triggers it, once step 12 is agreed with the mixer); default behaviour after a cue (play next automatically or wait for the next Go). Each answer maps to a field of the player in `show.json` (new fields with defaults, so old shows still load) and the outputs it needs are created together with it. Built in pieces: the wizard shell with the answers that already exist (kind, name, colour, layouts, after-cue behaviour) comes with step 9, timecode with step 9, panning, click and Fader Start when their steps land (those questions stay hidden until then).
+
+## Idea from Jan: several backing tracks, BWF and compressed files (9 Dec)
+
+- A player may have several backing-track outputs (each stereo or mono), not just one.
+- Broadcast WAV: read the `bext` and iXML chunks; a polyphonic file (for example 5.1 main plus stereo backing plus click) is split by a track map per file (channel to output, taken from iXML track names when present, otherwise chosen in the import dialog and kept with the file in the library). Wave-Format-Extensible and RF64 for files over 4 GB.
+- MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
+Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
+
+## Step 9 status
+
+Done: `ltc` module (frame counting incl. drop-frame, label conversion, 80-bit word with polarity correction, biphase-mark signal; tested by decoding the signal back at all five rates, rendered in odd block sizes), generators in the engine (`Output::ltc`, commands TcRun/TcStop/TcReset/TcUnlink, voices that drive a generator), session (config per player, follow and free-run, panic behaviour, checks against outputs and players, Apply keeps the LTC output), API, UI (display, large display, settings, wizard).
+
+Limits: no playback of a timecode track from a file (the specification calls it optional); one start value per player (not per cue); LTC edges are hard (no rise-time shaping); not yet checked with a hardware reader or a second program decoding the MXL flow; 24 h wrap only through the label.
+
 ## Step 8 status
 
 Done: preview module (own thread per browser session: render, stereo downmix, Opus 10 ms at 128 kbit/s, RTSP publish), MediaMTX supervision and shared mode, preview API, «Vorhören» in the editor (WHEP client with retry), Dockerfile stage with a checksum-pinned MediaMTX.
