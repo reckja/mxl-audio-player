@@ -40,6 +40,14 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
+## Step 8 status
+
+Done: preview module (own thread per browser session: render, stereo downmix, Opus 10 ms at 128 kbit/s, RTSP publish), MediaMTX supervision and shared mode, preview API, «Vorhören» in the editor (WHEP client with retry), Dockerfile stage with a checksum-pinned MediaMTX.
+
+Not tested here: against a real MediaMTX and a real browser (no binary or network in the build sandbox); the RTSP publisher is tested against a fake server, the WHEP client up to the connection attempt. To check by hand: open the editor, press «Vorhören».
+
+Open: PFL buttons on cues and pads, keyboard trigger for PFL.
+
 ## Step 7 status
 
 Done: layer in/out, fades with curves (engine), analysis module (peak, LUFS per BS.1770-4 with K-weighting and both gates, tested against the 997 Hz calibration), editor dialog, thumbnails, normalise to peak or LUFS.
