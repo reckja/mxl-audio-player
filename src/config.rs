@@ -41,6 +41,20 @@ pub struct Config {
     /// A secret: never logged, never exported (see the `Debug` impl).
     pub api_token: Option<String>,
     pub widget_frame_ancestors: String,
+    /// RTSP base of a shared MediaMTX; `None`: the player runs its own.
+    pub preview_publish_url: Option<String>,
+    /// Path prefix of all preview streams on MediaMTX.
+    pub preview_path_prefix: String,
+    /// Public WHEP base for browsers; `None`: page host and `mediamtx_whep_port`.
+    pub preview_whep_url: Option<String>,
+    /// API of a shared MediaMTX (listener counts).
+    pub mediamtx_api_url: Option<String>,
+    pub mediamtx_rtsp_port: u16,
+    pub mediamtx_whep_port: u16,
+    pub mediamtx_ice_udp_port: u16,
+    pub mediamtx_bin: String,
+    /// Most preview streams at the same time.
+    pub max_preview_streams: usize,
 }
 
 impl std::fmt::Debug for Config {
@@ -192,7 +206,45 @@ impl Config {
             return Err("WIDGET_FRAME_ANCESTORS: only space-separated origins are allowed".into());
         }
 
+        let preview_publish_url =
+            get("PREVIEW_PUBLISH_URL").map(|s| s.trim().trim_end_matches('/').to_string());
+        if preview_publish_url
+            .as_ref()
+            .is_some_and(|u| !u.starts_with("rtsp://"))
+        {
+            return Err("PREVIEW_PUBLISH_URL: must start with rtsp://".into());
+        }
+        let preview_whep_url =
+            get("PREVIEW_WHEP_URL").map(|s| s.trim().trim_end_matches('/').to_string());
+        if preview_whep_url
+            .as_ref()
+            .is_some_and(|u| !(u.starts_with("http://") || u.starts_with("https://")))
+        {
+            return Err("PREVIEW_WHEP_URL: must start with http:// or https://".into());
+        }
+        let preview_path_prefix = get("PREVIEW_PATH_PREFIX").map_or_else(
+            || "mxl-audio-player".to_string(),
+            |s| s.trim().trim_matches('/').to_string(),
+        );
+        if preview_path_prefix.is_empty()
+            || !preview_path_prefix
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-./_".contains(&b))
+        {
+            return Err("PREVIEW_PATH_PREFIX: use a-z 0-9 - . _ /".into());
+        }
+        let max_preview_streams = number("MAX_PREVIEW_STREAMS", 8)? as usize;
         let config = Self {
+            preview_publish_url,
+            preview_path_prefix,
+            preview_whep_url,
+            mediamtx_api_url: get("MEDIAMTX_API_URL")
+                .map(|s| s.trim().trim_end_matches('/').to_string()),
+            mediamtx_rtsp_port: port("MEDIAMTX_RTSP_PORT", 8964)?,
+            mediamtx_whep_port: port("MEDIAMTX_WHEP_PORT", 8609)?,
+            mediamtx_ice_udp_port: port("MEDIAMTX_ICE_UDP_PORT", 8209)?,
+            mediamtx_bin: get("MEDIAMTX_BIN").unwrap_or_else(|| "mediamtx".into()),
+            max_preview_streams,
             state_dir: PathBuf::from(get("STATE_DIR").unwrap_or_else(|| "/config".into())),
             library_dir: PathBuf::from(
                 get("LIBRARY_DIR").unwrap_or_else(|| "/data/library".into()),

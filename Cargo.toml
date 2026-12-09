@@ -18,13 +18,14 @@ mxl-nmos = { git = "https://github.com/LeeO86/mxl-nmos", tag = "v0.1.1" }
 rtrb = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 http-body-util = "0.1"
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net", "fs", "io-util"] }
+tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net", "fs", "io-util", "process"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query", "ws"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 serde_json = "1.0"
 tracing = "0.1"
 uuid = { version = "1.23", features = ["v4", "v5"] }
 hound = "3.5"
+opus = "0.4"
 
 [dev-dependencies]
 tempfile = "3.27"

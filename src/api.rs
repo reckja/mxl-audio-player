@@ -50,6 +50,15 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/ws", get(ws))
         .route("/show", get(get_show).put(put_show))
         .route("/analysis", get(get_analysis))
+        .route("/preview", get(preview_info).post(preview_start))
+        .route(
+            "/preview/{session}",
+            get(preview_status).delete(preview_stop),
+        )
+        .route("/preview/{session}/keepalive", post(preview_keepalive))
+        .route("/preview/{session}/pause", post(preview_pause))
+        .route("/preview/{session}/resume", post(preview_resume))
+        .route("/preview/{session}/seek", post(preview_seek))
         .route("/library", get(get_library))
         .route(
             "/library/{*name}",
@@ -401,6 +410,115 @@ async fn put_show(State(app): Shared, Json(show): Json<crate::session::ShowFile>
     })))
 }
 
+// ---- Preview listening (PFL) -----------------------------------------------------
+
+/// What the browser needs to know before it asks for a preview.
+async fn preview_info(State(app): Shared) -> Json<Value> {
+    Json(json!({
+        "builtin_mediamtx": app.mediamtx_builtin,
+        "mediamtx_running": !app.mediamtx_builtin || app.mediamtx.running.load(std::sync::atomic::Ordering::Relaxed),
+        "streams": app.previews.count(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct PreviewBody {
+    /// The browser session (random, kept in the browser): one stream each.
+    session: String,
+    file: String,
+    in_frame: Option<usize>,
+    out_frame: Option<usize>,
+    gain: Option<f32>,
+    #[serde(default)]
+    fade_in_ms: u32,
+    #[serde(default)]
+    fade_out_ms: u32,
+    #[serde(default)]
+    curve: crate::model::Curve,
+    /// Listen to one channel (0-based) on both ears instead of the downmix.
+    channel: Option<usize>,
+    /// Start this many frames into the range.
+    #[serde(default)]
+    offset: usize,
+}
+
+/// Start (or restart) the preview of a browser session. Allowed in show mode: the
+/// preview never reaches an output.
+async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let file = b.file.clone();
+    let clip = tokio::task::spawn_blocking(move || clips.load(&file))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    let gain = b.gain.unwrap_or(1.0);
+    if !gain.is_finite() || !(0.0..=16.0).contains(&gain) {
+        return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()).into());
+    }
+    if b.fade_in_ms > crate::session::MAX_FADE_MS || b.fade_out_ms > crate::session::MAX_FADE_MS {
+        return Err(Error::Invalid("fades are at most 10000 ms".into()).into());
+    }
+    let (a, z) = (b.in_frame.unwrap_or(0), b.out_frame.unwrap_or(clip.frames));
+    if a >= z || z > clip.frames {
+        return Err(Error::Invalid(format!(
+            "range {a}..{z} does not fit {} frames",
+            clip.frames
+        ))
+        .into());
+    }
+    let spec = crate::preview::PreviewSpec {
+        clip,
+        in_frame: a,
+        out_frame: z,
+        gain,
+        fade_in: b.fade_in_ms * 48,
+        fade_out: b.fade_out_ms * 48,
+        curve: b.curve,
+        channel: b.channel,
+        offset: b.offset,
+    };
+    let endpoint = app.previews.start(&b.session, spec)?;
+    Ok(Json(serde_json::to_value(endpoint).unwrap_or_default()))
+}
+
+async fn preview_status(State(app): Shared, Path(session): Path<String>) -> Reply {
+    Ok(Json(
+        serde_json::to_value(app.previews.status(&session)?).unwrap_or_default(),
+    ))
+}
+
+async fn preview_keepalive(State(app): Shared, Path(session): Path<String>) -> Reply {
+    Ok(Json(
+        serde_json::to_value(app.previews.keepalive(&session)?).unwrap_or_default(),
+    ))
+}
+
+async fn preview_stop(State(app): Shared, Path(session): Path<String>) -> Reply {
+    app.previews.stop(&session)?;
+    ok()
+}
+
+async fn preview_pause(State(app): Shared, Path(session): Path<String>) -> Reply {
+    app.previews.set_paused(&session, true)?;
+    ok()
+}
+
+async fn preview_resume(State(app): Shared, Path(session): Path<String>) -> Reply {
+    app.previews.set_paused(&session, false)?;
+    ok()
+}
+
+async fn preview_seek(
+    State(app): Shared,
+    Path(session): Path<String>,
+    Json(b): Json<SeekBody>,
+) -> Reply {
+    app.previews.seek(&session, b.position)?;
+    ok()
+}
+
 // ---- Analysis for the editor -------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -707,6 +825,12 @@ async fn openapi() -> Json<Value> {
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
+            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,channel,offset}; the answer says where to WHEP-connect", true) },
+            "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
+            "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
+            "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
+            "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
+            "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
@@ -759,6 +883,11 @@ mod tests {
             events: tokio::sync::broadcast::channel(16).0,
             api_token: token.map(String::from),
             state_dir: None,
+            previews: Arc::new(crate::preview::Previews::new(
+                &crate::config::Config::from_lookup(|_| None).unwrap(),
+            )),
+            mediamtx: Arc::default(),
+            mediamtx_builtin: true,
         });
         (app, dir)
     }
@@ -904,6 +1033,56 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_preview_api_validates_and_reports() {
+        let (app, _d) = app(None);
+        let body = json!({"session":"abc","file":"long.wav","fade_in_ms":100,"gain":0.5});
+        let (st, b) = call(&app, "POST", "/api/v1/preview", body, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["path"], "mxl-audio-player/abc");
+        assert_eq!(b["whep_port"], 8609);
+        let (st, b) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["length"], 240_000);
+        let (st, _) = call(&app, "POST", "/api/v1/preview/abc/pause", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/preview/abc/seek",
+            json!({"position": 1000}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/preview/abc/keepalive",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "DELETE", "/api/v1/preview/abc", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        for bad in [
+            json!({"session":"BAD ID","file":"long.wav"}),
+            json!({"session":"abc","file":"../x.wav"}),
+            json!({"session":"abc","file":"long.wav","in_frame":10,"out_frame":5}),
+            json!({"session":"abc","file":"long.wav","gain":99.0}),
+        ] {
+            let (st, _) = call(&app, "POST", "/api/v1/preview", bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
+        let (st, b) = call(&app, "GET", "/api/v1/preview", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(b["builtin_mediamtx"], true);
+        app.previews.stop_all();
     }
 
     #[tokio::test]
@@ -1065,6 +1244,11 @@ mod show_api_tests {
             events: tokio::sync::broadcast::channel(4).0,
             api_token: None,
             state_dir: Some(state.path().to_path_buf()),
+            previews: Arc::new(crate::preview::Previews::new(
+                &crate::config::Config::from_lookup(|_| None).unwrap(),
+            )),
+            mediamtx: Arc::default(),
+            mediamtx_builtin: true,
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();

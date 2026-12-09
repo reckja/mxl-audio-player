@@ -1762,6 +1762,69 @@ async function addPlayerDialog() {
  *     with the normal PUT of cues or banks. The audio file itself is never changed.
  * ===================================================================== */
 const WF_MINLEN = 48;                              // shortest played range: 1 ms
+/* ---- Preview listening (PFL): the server renders a stereo Opus stream into MediaMTX, we play it via WHEP.
+ *      It never touches an output or a meter, and works in show mode, too. ---- */
+const PFL = (() => {
+  const session = 'b' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+  let pc = null, audio = null, ka = 0, poll = 0, onState = () => {}, active = false;
+  const state = { playing: false, position: 0, length: 0, error: '' };
+  const emit = () => onState({ ...state, active });
+  async function whepUrl(ep) {
+    if (ep.whep_url) return ep.whep_url;
+    return `${location.protocol}//${location.hostname}:${ep.whep_port}/${ep.path}/whep`;
+  }
+  async function connect(url) {
+    pc = new RTCPeerConnection({ iceServers: [] });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    audio = new Audio(); audio.autoplay = true;
+    pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => {}); };
+    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { state.error = 'Verbindung zum Vorhör-Stream verloren'; stop(false); } };
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== 'complete')
+      await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
+    // MediaMTX answers 404 until the server's publisher has arrived: ask again for a moment
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+      if (r.status === 404 || r.status === 503) { await new Promise(r => setTimeout(r, 250)); continue; }
+      if (!r.ok) throw new Error('WHEP: HTTP ' + r.status);
+      await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+      return;
+    }
+    throw new Error('Der Vorhör-Stream ist nicht erschienen (läuft MediaMTX?)');
+  }
+  function teardown() {
+    clearInterval(ka); clearInterval(poll); ka = poll = 0;
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (audio) { audio.srcObject = null; audio = null; }
+  }
+  /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, channel, offset} */
+  async function start(spec) {
+    teardown(); state.error = ''; state.playing = false; active = true; emit();
+    try {
+      const info = await api('GET', '/preview');
+      if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX läuft nicht');
+      const ep = await api('POST', '/preview', { session, ...spec });
+      await connect(await whepUrl(ep));
+      state.playing = true; emit();
+      ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => {}), 5000);
+      poll = setInterval(async () => {
+        try {
+          const st = await api('GET', `/preview/${session}`);
+          state.position = st.position; state.length = st.length;
+          if (st.error) state.error = st.error;
+          if (st.state !== 'playing' && !st.paused) { stop(false); return; }
+          emit();
+        } catch (e) { stop(false); }
+      }, 250);
+    } catch (e) { state.error = e.message; await stop(true); }
+  }
+  async function stop(tellServer = true) {
+    teardown(); active = false; state.playing = false; emit();
+    if (tellServer) { try { await api('DELETE', `/preview/${session}`); } catch (e) { /* already gone */ } }
+  }
+  return { start, stop, session, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+})();
+
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmisch', scurve: 'S-Kurve' };
 const curveShape = (c, x) => { x = Math.max(0, Math.min(1, x)); return c === 'log' ? (Math.pow(10, -3 * (1 - x)) - 0.001) / 0.999 : c === 'scurve' ? x * x * (3 - 2 * x) : x; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1970,7 +2033,7 @@ async function openLayerEditor(t) {
       <div class="grp"><button id="edSetIn" disabled title="In-Punkt auf den Cursor setzen">In hier</button><button id="edSetOut" disabled title="Out-Punkt auf den Cursor setzen">Out hier</button></div>
       <span class="cur mono" id="edCur">Cursor: auf die Wellenform klicken</span>
       <span class="spacer"></span>
-      <button id="edPrev" disabled title="Kommt in Schritt 8">Vorhören (bald)</button>
+      <button id="edPrev" title="Bereich mit Fades und Pegel vorhören (Browser-Kopfhörer, kein Ausgang)">▶ Vorhören</button> <span class="small mono" id="edPrevSt"></span>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Wellenform"></canvas><canvas class="mini" id="edMini" aria-label="Übersicht"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small" style="margin:0;color:var(--dim);font-size:12px">In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als hh:mm:ss.mmm oder Sekunden.</p>
@@ -2011,6 +2074,23 @@ async function openLayerEditor(t) {
   // a click beside the dialog must not throw the work away (Escape and "Abbrechen" still do)
   m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
   const R = id => $('#' + id, m.root);
+  // preview listening: the range with its fades and level, from the cursor if it sits inside
+  const closeEd = m.close;
+  m.close = v => { PFL.onstate = null; PFL.stop(); closeEd(v); };
+  PFL.onstate = st => {
+    if (!m.root.isConnected) return;
+    R('edPrev').textContent = st.active ? '■ Stopp' : '▶ Vorhören';
+    R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'verbindet …' : '';
+    R('edPrevSt').style.color = st.error ? 'var(--bad, #e57373)' : '';
+  };
+  R('edPrev').onclick = () => {
+    if (PFL.active) { PFL.stop(); return; }
+    if (E.outF - E.inF < WF_MINLEN) { m.error('Der Bereich ist leer: Out muss nach In liegen.'); return; }
+    m.error('');
+    const off = E.cursor != null && E.cursor >= E.inF && E.cursor < E.outF ? Math.round(E.cursor - E.inF) : 0;
+    PFL.start({ file: L0.file, in_frame: Math.round(E.inF), out_frame: Math.round(E.outF), gain: E.db <= -60 ? 0 : dbToGain(E.db),
+      fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, offset: off });
+  };
   const wave = R('edWave'), mini = R('edMini'), ruler = R('edRuler');
   const W = () => wave.clientWidth || 800;
   const span = () => view.to - view.from;

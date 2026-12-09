@@ -34,6 +34,11 @@ pub struct AppState {
     pub api_token: Option<String>,
     /// Where the outputs are kept; `None` in tests.
     pub state_dir: Option<PathBuf>,
+    /// Preview listening (PFL) in the browser.
+    pub previews: Arc<crate::preview::Previews>,
+    /// The built-in MediaMTX (when no shared one is configured).
+    pub mediamtx: Arc<crate::preview::mediamtx::Child>,
+    pub mediamtx_builtin: bool,
 }
 
 impl AppState {
@@ -160,6 +165,22 @@ pub fn render_metrics(app: &AppState) -> String {
         "gauge",
         u8::from(app.timing_trusted),
     );
+    metric(
+        &mut out,
+        "preview_streams",
+        "Preview streams running now.",
+        "gauge",
+        app.previews.count(),
+    );
+    if app.mediamtx_builtin {
+        metric(
+            &mut out,
+            "mediamtx_running",
+            "1 when the built-in MediaMTX runs.",
+            "gauge",
+            u8::from(app.mediamtx.running.load(Ordering::Relaxed)),
+        );
+    }
     out.push_str("# HELP mxl_audio_player_errors_total Errors by cause.\n# TYPE mxl_audio_player_errors_total counter\n");
     for (cause, n) in [
         ("write", s.write_errors.load(Ordering::Relaxed)),

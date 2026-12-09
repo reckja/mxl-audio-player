@@ -7,6 +7,7 @@ pub mod engine;
 pub mod model;
 pub mod mxlio;
 pub mod outputs;
+pub mod preview;
 pub mod server;
 pub mod session;
 pub mod state;

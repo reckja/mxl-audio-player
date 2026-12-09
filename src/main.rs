@@ -11,6 +11,7 @@ use mxl_audio_player::config::{Config, MXL_REVISION};
 use mxl_audio_player::engine::{Engine, EngineConfig};
 use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
 use mxl_audio_player::outputs::{NmosBackend, Outputs};
+use mxl_audio_player::preview;
 use mxl_audio_player::server::{self, AppState};
 use mxl_audio_player::session::{ClipCache, Session};
 use mxl_audio_player::{state, timing};
@@ -84,6 +85,15 @@ async fn main() -> ExitCode {
             )
         }
     }
+    // The built-in MediaMTX needs its ports free, too (not when a shared one is used).
+    let mediamtx_builtin = config.preview_publish_url.is_none();
+    if mediamtx_builtin {
+        if let Err(e) = preview::mediamtx::check_ports(&config) {
+            return fail(EX_UNAVAILABLE, e);
+        }
+    }
+    let previews = Arc::new(preview::Previews::new(&config));
+    let mediamtx_child = Arc::new(preview::mediamtx::Child::default());
 
     let api = match mxlio::load() {
         Ok(a) => a,
@@ -209,9 +219,19 @@ async fn main() -> ExitCode {
         events: tokio::sync::broadcast::channel(64).0,
         api_token: config.api_token.clone(),
         state_dir: Some(config.state_dir.clone()),
+        previews: previews.clone(),
+        mediamtx: mediamtx_child.clone(),
+        mediamtx_builtin,
     });
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    let mediamtx_task = mediamtx_builtin.then(|| {
+        tokio::spawn(preview::mediamtx::supervise(
+            config.clone(),
+            mediamtx_child.clone(),
+            stop_tx.subscribe(),
+        ))
+    });
     let web = tokio::spawn(async move {
         let _ = axum::serve(web_listener, server::router(app))
             .with_graceful_shutdown(async move {
@@ -232,9 +252,13 @@ async fn main() -> ExitCode {
     // Stop playing, end the flows, then leave the registry (V8).
     let shutdown = async {
         ticker.abort();
+        previews.stop_all();
         session.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         node.shutdown(config.shutdown_timeout).await;
         let _ = stop_tx.send(true);
+        if let Some(t) = mediamtx_task {
+            let _ = t.await;
+        }
         let _ = web.await;
     };
     if tokio::time::timeout(config.shutdown_timeout, shutdown)
