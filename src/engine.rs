@@ -86,6 +86,13 @@ pub enum Garbage {
     Output(Box<Output>),
 }
 
+/// What `Engine::drain_garbage` dropped.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Drained {
+    pub cues: usize,
+    pub outputs: usize,
+}
+
 /// Counters and meters, readable from any thread.
 pub struct Shared {
     pub blocks: AtomicU64,
@@ -393,15 +400,18 @@ impl Engine {
             .map_err(|_| "command ring full".to_string())
     }
 
-    /// Drop what the audio thread has handed back. Returns how many items.
-    /// Call this regularly from the control side.
-    pub fn drain_garbage(&mut self) -> usize {
-        let mut n = 0;
+    /// Drop what the audio thread has handed back and count it. Dropping an
+    /// output releases its MXL writer. Call this regularly from the control side.
+    pub fn drain_garbage(&mut self) -> Drained {
+        let mut drained = Drained::default();
         while let Ok(item) = self.garbage.pop() {
+            match &item {
+                Garbage::Cue(_) => drained.cues += 1,
+                Garbage::Output(_) => drained.outputs += 1,
+            }
             drop(item);
-            n += 1;
         }
-        n
+        drained
     }
 
     /// Stop the thread and wait for it.

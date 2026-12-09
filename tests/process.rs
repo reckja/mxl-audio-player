@@ -1,0 +1,214 @@
+//! The binary as a process: start-up, probes, exit codes and the NMOS node.
+//! Needs libmxl (see scripts/build-mxl.sh):
+//!
+//! ```sh
+//! LD_LIBRARY_PATH=/opt/mxl/lib cargo test --test process -- --ignored
+//! ```
+
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const BIN: &str = env!("CARGO_BIN_EXE_mxl-audio-player");
+
+fn free_port() -> u16 {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn get(port: u16, path: &str) -> Option<(u16, String)> {
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut text = String::new();
+    s.read_to_string(&mut text).ok()?;
+    let status = text.split_whitespace().nth(1)?.parse().ok()?;
+    let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    Some((status, body))
+}
+
+struct Setup {
+    scan: tempfile::TempDir,
+    state: tempfile::TempDir,
+    web: u16,
+    nmos: u16,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let state = tempfile::tempdir().unwrap();
+        std::fs::write(
+            state.path().join("outputs.json"),
+            r#"[{"key":"player-1/main","label":"Main","channels":6},
+                {"key":"player-1/click","label":"Click","channels":1}]"#,
+        )
+        .unwrap();
+        Self {
+            scan: tempfile::tempdir().unwrap(),
+            state,
+            web: free_port(),
+            nmos: free_port(),
+        }
+    }
+
+    fn spawn(&self, extra: &[(&str, &str)]) -> Child {
+        let mut c = Command::new(BIN);
+        c.env("HOST_ID", "test")
+            .env("MXL_DOMAIN_SCAN_PATH", self.scan.path())
+            .env("STATE_DIR", self.state.path())
+            .env("WEB_PORT", self.web.to_string())
+            .env("NMOS_PORT", self.nmos.to_string())
+            .env("NMOS_HOST_ADDRESS", "192.0.2.10")
+            .env("MXL_CLEANUP_ON_EXIT", "true")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for (k, v) in extra {
+            c.env(k, v);
+        }
+        c.spawn().unwrap()
+    }
+
+    fn wait_ready(&self) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until {
+            if let Some((200, _)) = get(self.web, "/readyz") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("not ready in 10 s");
+    }
+
+    fn domain_dirs(&self) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(self.scan.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect()
+    }
+}
+
+fn term(child: &Child) {
+    // SAFETY: plain kill(2) on a child we own.
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+}
+
+fn wait_code(child: &mut Child) -> i32 {
+    let until = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < until {
+        if let Some(status) = child.try_wait().unwrap() {
+            return std::os::unix::process::ExitStatusExt::into_raw(status) >> 8
+                | std::os::unix::process::ExitStatusExt::signal(&status).unwrap_or(0);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    panic!("process did not exit");
+}
+
+fn flow_dirs(domain: &Path) -> usize {
+    std::fs::read_dir(domain)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".mxl-flow")
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn starts_serves_probes_and_exits_143_on_sigterm() {
+    let setup = Setup::new();
+    let mut child = setup.spawn(&[]);
+    setup.wait_ready();
+
+    assert_eq!(get(setup.web, "/livez").unwrap(), (200, "ok\n".into()));
+    let (_, ready) = get(setup.web, "/readyz").unwrap();
+    assert!(ready.contains("\"outputs\":2"), "{ready}");
+
+    let (_, metrics) = get(setup.web, "/metrics").unwrap();
+    for name in [
+        "mxl_audio_player_outputs 2",
+        "mxl_audio_player_audio_blocks_total",
+        "mxl_audio_player_audio_late_blocks_total",
+        "mxl_audio_player_realtime 0",
+        "mxl_audio_player_errors_total{cause=\"write\"}",
+    ] {
+        assert!(metrics.contains(name), "missing {name}");
+    }
+
+    // Two flows in the own output domain, two senders on the NMOS node.
+    let dirs = setup.domain_dirs();
+    assert_eq!(dirs.len(), 1);
+    assert_eq!(flow_dirs(&dirs[0]), 2);
+    let (status, senders) = get(setup.nmos, "/x-nmos/node/v1.3/senders").unwrap();
+    assert_eq!(status, 200);
+    assert!(
+        senders.contains("\"Main\"") && senders.contains("\"Click\""),
+        "{senders}"
+    );
+    assert!(senders.contains("urn:x-nmos:transport:mxl"), "{senders}");
+
+    term(&child);
+    assert_eq!(wait_code(&mut child), 143);
+    // MXL_CLEANUP_ON_EXIT removed the own domain.
+    assert!(setup.domain_dirs().is_empty());
+}
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn a_busy_port_exits_75_and_leaves_no_domain() {
+    let setup = Setup::new();
+    let _holder = TcpListener::bind((Ipv4Addr::UNSPECIFIED, setup.web)).unwrap();
+    let mut child = setup.spawn(&[]);
+    assert_eq!(wait_code(&mut child), 75);
+    assert!(setup.domain_dirs().is_empty());
+}
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn invalid_configuration_exits_78() {
+    let setup = Setup::new();
+    for (k, v) in [
+        ("WEB_PORT", "0"),
+        ("PLAYER_RT_PRIORITY", "99"),
+        ("MXL_OUTPUT_DOMAIN_DIR", "/tmp/elsewhere"),
+    ] {
+        let mut child = setup.spawn(&[(k, v)]);
+        assert_eq!(wait_code(&mut child), 78, "{k}={v}");
+    }
+    assert!(setup.domain_dirs().is_empty());
+}
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn without_a_registry_readiness_needs_only_the_outputs_and_a_registry_that_is_down_blocks_it() {
+    let setup = Setup::new();
+    // Registry configured but nothing listens there: alive, not ready.
+    let dead = free_port();
+    let mut child = setup.spawn(&[
+        ("NMOS_REGISTRY_ADDRESS", "192.0.2.1"),
+        ("NMOS_REGISTRY_PORT", &dead.to_string()),
+    ]);
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until && get(setup.web, "/livez").is_none() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(get(setup.web, "/livez").unwrap().0, 200);
+    assert_eq!(get(setup.web, "/readyz").unwrap().0, 503);
+    term(&child);
+    assert_eq!(wait_code(&mut child), 143);
+}
