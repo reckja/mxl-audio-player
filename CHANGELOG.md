@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- Non-destructive editing: in/out points, fade-in and fade-out with linear, logarithmic or S curves per layer, gain, normalising to a peak or LUFS target; waveform editor with zoom and thumbnails in the web UI. `GET /api/v1/analysis` returns the waveform envelope, peak and integrated loudness (ITU-R BS.1770, written for this project).
 - Cartwall player: banks with a free grid, pads with one-shot, loop, gate and toggle modes, retrigger behaviour (restart, stop, ignore), choke groups, fade-in and fade-out; `PUT /api/v1/players/{id}/banks`, `POST .../pads/{bank}/{index}/press|release`; web UI with fullscreen view. Engine: looping voices and fade-in.
 - Show storage: players, cue lists, outputs and mode are saved to `STATE_DIR/show.json` after every change and restored at start (also when the library is not mounted yet); `GET`/`PUT /api/v1/show` export and load, buttons in the web UI. A bad show changes nothing; loading is refused while anything plays.
 - Web UI (first version) at `/`: outputs and Apply, cue-list players, Go and transport, meters, library with upload; library API under `/api/v1/library`.

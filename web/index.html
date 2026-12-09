@@ -192,6 +192,56 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .cfoot{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:12px}
 
 
+/* ---------- waveform: thumbnail in the layer panel, editor dialog ---------- */
+body.edit .show-only{display:none!important}
+#btnWf[aria-pressed=true]{background:#27496b;border-color:#3b6a97;color:#fff}
+body.nowf .wfrow{display:none}
+.layer .wfrow{grid-column:1/3;display:flex;gap:8px;align-items:stretch}
+.wfthumb{display:block;flex:1;min-width:0;height:60px;border-radius:6px;background:#0b0e13;border:1px solid var(--line);cursor:pointer}
+body.show .wfthumb{cursor:default}
+.wfbtn{min-height:60px;padding:0 12px;font-size:13px;white-space:normal;text-align:center;max-width:130px}
+.dialog.editor{width:min(1060px,100%)}
+.editor .dbody{gap:10px}
+.editor .dbody>*{flex-shrink:0}
+.edhead{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;color:var(--dim);font-size:13px}
+.edhead b{color:var(--text);font-weight:600}
+.edtools{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
+.edtools .grp{display:flex;gap:6px}
+.edtools button{min-height:40px}
+.edtools .cur{color:var(--dim);font-size:13px;min-width:200px}
+.edwave{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:var(--radius);overflow:hidden;background:#0b0e13;position:relative}
+.edwave canvas{display:block;width:100%}
+.edwave .ruler{height:24px;background:#10141a;border-bottom:1px solid var(--line)}
+.edwave .main{height:176px;touch-action:none;cursor:crosshair}
+.edwave .mini{height:44px;border-top:1px solid var(--line);touch-action:none;cursor:pointer;background:#0d1015}
+.edwave .busy{position:absolute;right:8px;top:30px;font-size:11px;color:var(--dim);pointer-events:none}
+.edgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.edcol{display:flex;flex-direction:column;gap:10px;min-width:0}
+.edbox{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#11151b;min-width:0}
+.edbox h4{margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:650}
+.edbox .frow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.edbox .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.edbox label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
+.edbox label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--text);min-height:40px}
+.edbox input[type=checkbox]{width:22px;height:22px;accent-color:var(--danger)}
+.edbox input[type=range]{flex:1;height:36px;accent-color:var(--run);min-width:80px}
+.edbox .mono.ro{min-height:40px;display:flex;align-items:center;padding:0 2px;color:var(--text)}
+.edbox input.mono{font-family:var(--mono)}
+.edbox .small{font-size:12px;color:var(--dim);line-height:1.4;margin:0}
+.edbox .num{width:92px}
+.edbox .presets{display:flex;gap:6px}
+.edbox .presets button{min-height:40px;padding:0 10px}
+.lvl{position:relative;height:12px;border-radius:3px;overflow:hidden;background:linear-gradient(90deg,#2fae6e 0%,#2fae6e 68%,#e3c23a 68%,#e3c23a 86%,#e0453d 90.9%,#e0453d 100%)}
+.lvl .mask{position:absolute;top:0;bottom:0;right:0;background:#0f1319}
+.lvl .zero{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:90.9%}
+.lvlt{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+.edwarn{display:flex;flex-direction:column;gap:6px}
+.edwarn div{padding:8px 12px;border-radius:var(--radius);background:#33290f;border:1px solid #7a5f1d;color:#ffd78a;font-size:13px}
+.edwarn div.bad{background:#34191a;border-color:var(--danger);color:#ffb4af}
+.edwarn div.ok{background:#12302a;border-color:#2d6e56;color:#a8f0cf}
+.edbox input.bad{border-color:var(--danger)}
+@media (max-width:900px){.edgrid{grid-template-columns:1fr}.edwave .main{height:170px}}
+
 /* ---------- cartwall ---------- */
 .card.cw{grid-column:span 2}
 .cwbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -337,6 +387,7 @@ body.cwfull #lib{z-index:5}
   </div>
   <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
   <div class="spacer"></div>
+  <button id="btnWf" class="show-only" aria-pressed="false" title="Wellenformen in den geöffneten Cues anzeigen oder ausblenden">Wellenform</button>
   <button id="btnLib" aria-pressed="true">Mediathek</button>
   <button id="btnShowExport" title="Show als JSON-Datei speichern">Show exportieren</button>
   <button id="btnShowImport" class="lock" title="Show aus JSON-Datei laden (Edit-Mode, nichts darf laufen)">Show laden</button>
@@ -567,6 +618,9 @@ function applyMode() {
   document.body.classList.toggle('edit', !show);
   $$('#modeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
   txt($('#modeNote'), show ? 'Show-Mode: Struktur gesperrt' : '');
+  const wfOn = wfPref();
+  document.body.classList.toggle('nowf', show && !wfOn);
+  $('#btnWf').setAttribute('aria-pressed', String(wfOn));
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = show; });
 }
 
@@ -735,7 +789,7 @@ function renderPlayers() {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame])]),
+  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve])]),
     S.outputs.map(o => [o.key, o.label, o.channels]), open, lib.files.length, lib.loaded]);
 }
 
@@ -759,7 +813,8 @@ function invalidate(pid) { const c = cards.get(pid), p = player(pid); if (c && p
 function layerFrames(l) {
   const f = lib.map[l.file];
   if (!f) return null;
-  return Math.max(0, (l.out_frame == null ? f.frames : l.out_frame) - (l.in_frame || 0));
+  // the played range (out - in), not the file length; clamped to the file in case it was replaced
+  return Math.max(0, Math.min(l.out_frame == null ? f.frames : l.out_frame, f.frames) - (l.in_frame || 0));
 }
 function cueFrames(c) {
   let m = 0, unknown = false;
@@ -774,6 +829,7 @@ function rebuildCues(c, p) {
     : '<div class="empty">Keine Cues. Datei aus der Mediathek hierher ziehen oder <b>+ Cue</b> drücken.</div>';
   box.scrollTop = scroll;
   c.rows = $$('.cuewrap', box);
+  paintThumbs(box, p);
 }
 
 function cueHtml(p, cue, i) {
@@ -816,6 +872,8 @@ function panelHtml(p, cue, i) {
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
         <div style="display:flex;gap:6px;justify-content:flex-end"><button class="mute" data-act="mute">Mute</button><button class="icon lock danger" data-act="dellayer" title="Layer entfernen">${ic('x')}</button></div>
         <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Pegel"><span class="db mono"></span></div>
+        <div class="wfrow"><canvas class="wfthumb" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Wellenform von ${esc(l.file)}"></canvas>
+          <button class="edit-only wfbtn" data-act="editlayer" title="Bereich, Fades, Pegel und Normalisieren">${ic('wave')} Wellenform / Bearbeiten</button></div>
       </div>`;
     }).join('')}
     <div><button class="lock" data-act="addlayer">+ Layer</button></div>
@@ -946,6 +1004,10 @@ host.addEventListener('click', async e => {
       if (p.cues[i].layers.length < 2) { toast('Ein Cue braucht mindestens einen Layer. Den ganzen Cue mit «Cue löschen» entfernen.', 'err'); return; }
       return editCues(p.id, cues => { cues[i].layers.splice(j, 1); });
     }
+    case 'editlayer': {
+      if (!isEdit()) return;
+      return openLayerEditor({ kind: 'cue', pid: p.id, i, j: +btn.closest('.layer').dataset.l });
+    }
     case 'mute': {
       const j = +btn.closest('.layer').dataset.l, l = p.cues[i].layers[j];
       return putLayer(p, i, j, l.gain, !l.mute);
@@ -1010,7 +1072,8 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
-const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null });
+const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
+  fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear' });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -1194,6 +1257,7 @@ const MODE_ICON = {
   toggle: ['Toggle: Druck startet, nochmal Druck stoppt', '<rect x="3" y="8" width="18" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="12" r="2.6"/>'],
 };
 ICONS.gear = '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM10.5 2.5h3l.5 2.6 1.6.7 2.2-1.5 2.1 2.1-1.5 2.2.7 1.6 2.6.5v3l-2.6.5-.7 1.6 1.5 2.2-2.1 2.1-2.2-1.5-1.6.7-.5 2.6h-3l-.5-2.6-1.6-.7-2.2 1.5-2.1-2.1 1.5-2.2-.7-1.6-2.6-.5v-3l2.6-.5.7-1.6-1.5-2.2 2.1-2.1 2.2 1.5 1.6-.7z" fill-rule="evenodd"/>';
+ICONS.wave = '<path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M22 12h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
 ICONS.full = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2"/>';
 const modeIcon = m => MODE_ICON[m] ? `<svg class="i" viewBox="0 0 24 24" aria-label="${esc(MODE_ICON[m][0])}"><title>${esc(MODE_ICON[m][0])}</title>${MODE_ICON[m][1]}</svg>` : '';
 
@@ -1465,8 +1529,10 @@ async function padDialog(pid, bi, idx) {
       <label>Pegel<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
       <div class="frow"><label>Start-Modus${sel('pdMode', MODE_NAME, pad.mode)}</label><label>Bei erneutem Druck${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
       <label>Gruppe (Kacheln einer Gruppe schliessen sich aus)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="keine" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+      <div><button type="button" id="pdWave" title="Bereich, Fades am Bereich, Pegel und Normalisieren">${ic('wave')} Wellenform / Bearbeiten</button></div>
       <div class="frow"><label>Fade-in (ms)<input type="number" id="pdFi" min="0" max="10000" step="10" value="${pad.fade_in_ms | 0}"></label>
         <label>Fade-out (ms)<input type="number" id="pdFo" min="0" max="10000" step="10" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"></label></div>
+      <p>Diese Fades gelten beim Starten und Stoppen der Kachel. Fades am Anfang und Ende des gespielten Bereichs und die Kurve stehen im Wellenform-Editor.</p>
       ${pad.cue.layers.length > 1 ? `<p>Diese Kachel hat ${pad.cue.layers.length} Layer. Hier wird der erste bearbeitet, die übrigen bleiben unverändert.</p>` : ''}`,
     buttons: [{ label: 'Kachel leeren', cls: 'danger', onclick: async m => {
         if (!await ask('Kachel leeren?', `«${pad.label}» wird von dieser Kachel entfernt.`, 'Leeren', 'danger')) return;
@@ -1508,6 +1574,14 @@ async function padDialog(pid, bi, idx) {
   fillOut(layer.output);
   R('pdFile').addEventListener('change', () => fillOut(R('pdOut').value));
   const showDb = () => txt(R('pdDb'), fmtDb(+R('pdGain').value));
+  R('pdWave').addEventListener('click', async () => {
+    if (R('pdFile').value !== layer.file) { m.error('Die Datei wurde geändert. Zuerst speichern, dann die Wellenform bearbeiten.'); return; }
+    m.error('');
+    if (await openLayerEditor({ kind: 'pad', pid, bi, idx })) {
+      const np = player(pid), nl = np && padAt(bankOf(np, bi), idx);
+      if (nl) { const d = Math.max(-60, Math.min(12, gainToDb(nl.cue.layers[0].gain))); R('pdGain').value = isFinite(d) ? d : -60; showDb(); }
+    }
+  });
   R('pdGain').addEventListener('input', showDb); showDb();
   const mark = () => $$('#pdSw .sw', m.root).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === color)));
   mark();
@@ -1679,6 +1753,519 @@ async function addPlayerDialog() {
   // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
   if (cart) await call('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
   refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» angelegt`, 'ok');
+}
+
+/* =====================================================================
+ * 5c. Waveform: thumbnails in the layer panel and the editor dialog (non-destructive)
+ *   - GET /analysis delivers min/max per bucket. Thumbnails: 300 buckets per file, cached.
+ *   - The editor works on a copy; "Speichern" writes in_frame / out_frame / fades / curve / gain / mute
+ *     with the normal PUT of cues or banks. The audio file itself is never changed.
+ * ===================================================================== */
+const WF_MINLEN = 48;                              // shortest played range: 1 ms
+const CURVE_NAME = { linear: 'Linear', log: 'Logarithmisch', scurve: 'S-Kurve' };
+const curveShape = (c, x) => { x = Math.max(0, Math.min(1, x)); return c === 'log' ? (Math.pow(10, -3 * (1 - x)) - 0.001) / 0.999 : c === 'scurve' ? x * x * (3 - 2 * x) : x; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dbStr = d => !isFinite(d) ? '−∞' : (d < 0 ? '−' : d > 0 ? '+' : '') + Math.abs(d).toFixed(1);
+function wfPref() { try { return localStorage.getItem('mxl-wf') === '1'; } catch (e) { return false; } }
+$('#btnWf').addEventListener('click', () => { try { localStorage.setItem('mxl-wf', wfPref() ? '0' : '1'); } catch (e) { /* private mode */ } applyMode(); });
+
+/** hh:mm:ss.mmm */
+function fmtHMS(sec) {
+  const ms = Math.round(Math.max(0, sec) * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000);
+  return `${pad2(h)}:${pad2(m)}:${pad2(s)}.${String(ms % 1000).padStart(3, '0')}`;
+}
+/** "hh:mm:ss.mmm", "mm:ss.mmm" or seconds ("12.5", "12,5"). NaN when invalid, null when empty. */
+function parseTime(s) {
+  s = String(s).trim().replace(',', '.');
+  if (!s) return null;
+  const parts = s.split(':');
+  if (parts.length > 3) return NaN;
+  let t = 0;
+  for (const p of parts) { if (!/^(\d+(\.\d*)?|\.\d+)$/.test(p)) return NaN; t = t * 60 + parseFloat(p); }
+  return t;
+}
+
+/* ---- envelope cache ---- */
+const wfCache = new Map();                         // key -> Promise<{from,to,envelope,...}|null>
+const libKey = file => { const f = lib.map[file]; return file + '|' + (f ? f.size + '|' + f.frames : ''); };
+function wfFetch(file, q, key) {
+  const k = libKey(file) + '|' + key;
+  if (!wfCache.has(k)) {
+    if (wfCache.size > 120) wfCache.delete(wfCache.keys().next().value);
+    wfCache.set(k, api('GET', `/analysis?file=${encodeURIComponent(file)}&${q}`).catch(e => { wfCache.delete(k); throw e; }));
+  }
+  return wfCache.get(k);
+}
+const wfThumbData = file => wfFetch(file, 'buckets=300', 't300');
+
+/**
+ * Draw an envelope on a canvas (HiDPI: one column per device pixel).
+ * o: {env:{from,to,envelope}, from,to (visible frames), inF,outF, fiF,foF, curve, handles, cursor}
+ * The envelope may cover another range / resolution than the view (shown scaled until the fresh one arrives).
+ */
+function drawWave(cv, o) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (cv.width !== pw) cv.width = pw;
+  if (cv.height !== ph) cv.height = ph;
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#0b0e13'; g.fillRect(0, 0, w, h);
+  const span = Math.max(1, o.to - o.from), X = f => (f - o.from) / span * w;
+  const mid = h / 2, amp = h / 2 - 3;
+  g.fillStyle = '#1f2733'; g.fillRect(0, Math.floor(mid), w, 1);
+  const e = o.env, n = e ? e.envelope.length : 0;
+  if (n) {
+    const e0 = e.from, es = Math.max(1e-9, (e.to - e.from) / n), px = 1 / dpr;
+    for (let k = 0; k < pw; k++) {
+      const x = k / dpr, f0 = o.from + x / w * span, f1 = o.from + (x + px) / w * span;
+      let b0 = Math.floor((f0 - e0) / es), b1 = Math.floor((f1 - e0) / es);
+      if (b1 < 0 || b0 >= n) continue;
+      b0 = Math.max(b0, 0); b1 = Math.min(Math.max(b1, b0), n - 1);
+      let lo = 1, hi = -1;
+      for (let b = b0; b <= b1; b++) { const v = e.envelope[b]; if (v[0] < lo) lo = v[0]; if (v[1] > hi) hi = v[1]; }
+      if (lo > hi) continue;
+      const y1 = mid - Math.min(1, hi) * amp, y2 = mid - Math.max(-1, lo) * amp;
+      g.fillStyle = f0 >= o.inF && f0 < o.outF ? '#4fc9a2' : '#566274';
+      g.fillRect(x, y1, px, Math.max(px, y2 - y1));
+    }
+  }
+  const xi = X(o.inF), xo = X(o.outF);
+  g.fillStyle = 'rgba(8,10,14,.6)';
+  if (xi > 0) g.fillRect(0, 0, Math.min(w, xi), h);
+  if (xo < w) g.fillRect(Math.max(0, xo), 0, w - Math.max(0, xo), h);
+  // fade shapes: the dimmed area above the line is the part of the level that is taken away
+  const fade = (f0, f1, rising) => {
+    if (f1 <= f0) return;
+    const a = X(f0), b = X(f1);
+    if (b < 0 || a > w) return;
+    const N = Math.max(8, Math.min(60, Math.round((b - a) / 4)));
+    const pts = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, s = curveShape(o.curve, rising ? t : 1 - t); pts.push([a + (b - a) * t, 3 + (h - 6) * (1 - s)]); }
+    g.beginPath(); g.moveTo(a, 0);
+    pts.forEach(p => g.lineTo(p[0], p[1]));
+    g.lineTo(b, 0); g.closePath();
+    g.fillStyle = 'rgba(233,166,58,.2)'; g.fill();
+    g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    g.strokeStyle = '#e9a63a'; g.lineWidth = 1.6; g.stroke();
+  };
+  fade(o.inF, o.inF + (o.fiF || 0), true);
+  fade(o.outF - (o.foF || 0), o.outF, false);
+  // range borders
+  g.fillStyle = '#6ea8dc';
+  if (xi >= -1 && xi <= w + 1) g.fillRect(xi - 1, 0, 2, h);
+  if (xo >= -1 && xo <= w + 1) g.fillRect(xo - 1, 0, 2, h);
+  if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = '#fff'; g.fillRect(xc - .5, 0, 1, h); } }
+  if (o.handles) {
+    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
+    const flag = (x, txt, left) => {
+      if (x < -30 || x > w + 30) return;
+      const fw = 30, fx = left ? x - fw - 1 : x + 1;
+      g.fillStyle = '#6ea8dc'; g.fillRect(fx, h - 22, fw, 20);
+      g.fillStyle = '#0b0e13'; g.textAlign = 'center'; g.fillText(txt, fx + fw / 2, h - 12);
+    };
+    flag(xi, 'In', false); flag(xo, 'Out', true);
+    const handle = (f) => {
+      const x = X(f);
+      if (x < -10 || x > w + 10) return;
+      g.beginPath(); g.arc(x, 15, 8, 0, 7); g.fillStyle = '#e9a63a'; g.fill();
+      g.lineWidth = 2; g.strokeStyle = '#0b0e13'; g.stroke();
+    };
+    handle(o.inF + (o.fiF || 0)); handle(o.outF - (o.foF || 0));
+  }
+}
+
+/** "1:23.5"-style ruler with a step that gives at least ~80 px per label. */
+function drawRuler(cv, from, to) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#10141a'; g.fillRect(0, 0, w, h);
+  const spanS = (to - from) / SR, pps = w / spanS;
+  const steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+  const step = steps.find(s => s * pps >= 80) || 3600;
+  const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+  const lab = t => { const tt = Math.round(t * 1000) / 1000, m = Math.floor(tt / 60), sec = tt - m * 60; return m + ':' + (dec ? sec.toFixed(dec).padStart(3 + dec, '0') : pad2(Math.round(sec))); };
+  g.font = '11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'top'; g.textAlign = 'left';
+  const minor = step / (step === 0.002 || step === 0.02 || step === 0.2 || step === 2 ? 4 : step === 15 || step === 30 || step === 60 || step === 120 || step === 300 || step === 600 ? 3 : 5);
+  g.fillStyle = '#3b4553';
+  for (let t = Math.ceil(from / SR / minor) * minor; t <= to / SR; t += minor) g.fillRect(Math.round((t - from / SR) * pps), h - 5, 1, 5);
+  for (let t = Math.ceil(from / SR / step - 1e-9) * step; t <= to / SR + 1e-9; t += step) {
+    const x = Math.round((t - from / SR) * pps);
+    g.fillStyle = '#6a7585'; g.fillRect(x, h - 11, 1, 11);
+    g.fillStyle = '#9aa5b5'; g.fillText(lab(t), x + 4, 3);
+  }
+}
+
+/* ---- thumbnails in the cue panels ---- */
+const thumbRO = new ResizeObserver(es => es.forEach(en => { if (en.target._redraw) en.target._redraw(); }));
+function paintThumbs(root, p) {
+  $$('.wfthumb', root).forEach(cv => {
+    const wrap = cv.closest('.cuewrap'), layerEl = cv.closest('.layer');
+    const l = p.cues[+wrap.dataset.i] && p.cues[+wrap.dataset.i].layers[+layerEl.dataset.l];
+    const f = l && lib.map[l.file];
+    if (!l || !f) return;
+    const base = { from: 0, to: f.frames, inF: l.in_frame || 0, outF: l.out_frame == null ? f.frames : Math.min(l.out_frame, f.frames),
+      fiF: (l.fade_in_ms | 0) * 48, foF: (l.fade_out_ms | 0) * 48, curve: l.curve || 'linear', env: null };
+    cv._redraw = () => drawWave(cv, cv._o);
+    cv._o = base;
+    thumbRO.observe(cv);
+    cv._redraw();
+    wfThumbData(l.file).then(d => { cv._o = { ...base, env: d }; cv._redraw(); }).catch(() => { /* no picture, no problem */ });
+  });
+}
+
+/* ---- the editor ---- */
+/** Where the layer lives: {kind:'cue',pid,i,j} or {kind:'pad',pid,bi,idx}. Resolves true when saved. */
+function layerOf(t) {
+  const p = player(t.pid);
+  if (!p) return null;
+  if (t.kind === 'cue') return p.cues[t.i] && p.cues[t.i].layers[t.j] || null;
+  const pad = padAt(bankOf(p, t.bi), t.idx);
+  return pad && pad.cue.layers[0] || null;
+}
+
+async function saveLayerEdit(t, file, upd) {
+  if (!isEdit()) throw new Error('Im Show-Mode gesperrt');
+  const l = layerOf(t);
+  if (!l || l.file !== file) throw new Error('Der Layer hat sich inzwischen geändert (anderer Browser?). Editor schliessen und neu öffnen.');
+  if (t.kind === 'cue') {
+    const cues = JSON.parse(JSON.stringify(player(t.pid).cues));
+    Object.assign(cues[t.i].layers[t.j], upd);
+    await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(c => ({ name: c.name, layers: c.layers.map(normLayer) })) });
+    await refreshState();
+    return true;
+  }
+  return editBanks(t.pid, banks => {
+    const pd = banks[t.bi] && banks[t.bi].pads.find(x => x.index === t.idx);
+    if (!pd) return false;
+    Object.assign(pd.cue.layers[0], upd);
+  });
+}
+
+async function openLayerEditor(t) {
+  const L0 = layerOf(t), p = player(t.pid);
+  if (!L0 || !p) return false;
+  const fmeta = lib.map[L0.file];
+  if (!fmeta) { toast('Datei nicht in der Mediathek: ' + L0.file, 'err'); return false; }
+  const frames = fmeta.frames;
+  const E = {                                       // the working copy
+    inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
+    fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
+    db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
+  };
+  if (!isFinite(E.db)) E.db = -60;
+  if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
+  let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
+  const running = p.state !== 'stopped' || (p.active && p.active.length);
+
+  const html = `
+    <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Messung läuft …</span></div>
+    <div class="edtools">
+      <div class="grp"><button id="edZo" class="icon" title="Herauszoomen" aria-label="Herauszoomen">−</button><button id="edZi" class="icon" title="Hineinzoomen" aria-label="Hineinzoomen">+</button>
+        <button id="edAll" title="Die ganze Datei zeigen">Alles</button><button id="edSel" title="Den gespielten Bereich zeigen">Auswahl</button></div>
+      <div class="grp"><button id="edSetIn" disabled title="In-Punkt auf den Cursor setzen">In hier</button><button id="edSetOut" disabled title="Out-Punkt auf den Cursor setzen">Out hier</button></div>
+      <span class="cur mono" id="edCur">Cursor: auf die Wellenform klicken</span>
+      <span class="spacer"></span>
+      <button id="edPrev" disabled title="Kommt in Schritt 8">Vorhören (bald)</button>
+    </div>
+    <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Wellenform"></canvas><canvas class="mini" id="edMini" aria-label="Übersicht"></canvas><span class="busy" id="edBusy"></span></div>
+    <p class="small" style="margin:0;color:var(--dim);font-size:12px">In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als hh:mm:ss.mmm oder Sekunden.</p>
+    <div class="edgrid"><div class="edcol">
+      <div class="edbox"><h4>Bereich (Datei bleibt unverändert)</h4>
+        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In-Punkt"></label>
+          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out-Punkt"></label>
+          <label>Länge<span class="mono ro" id="edLen"></span></label></div>
+        </div>
+      <div class="edbox"><h4>Fades und Kurve</h4>
+        <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
+          <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
+          <label>Kurve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></div>
+      <div class="edbox"><h4>Pegel</h4>
+        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Pegel"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Pegel in dB"><span class="mono">dB</span>
+          <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
+        <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
+        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div></div></div>
+      <div class="edcol"><div class="edbox"><h4>Normalisieren</h4>
+        <div class="row"><label>Ziel<select id="edNMode"><option value="peak">Spitze (dBFS)</option><option value="lufs">Lautheit (LUFS)</option></select></label>
+          <label>Wert<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
+          <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
+        <div class="small mono" id="edNPrev"></div>
+        <div class="row"><button id="edNApply" class="primary">Anwenden</button></div>
+        <p class="small">Die Messung gilt für die ganze Datei, nicht nur für den gewählten Bereich. «Anwenden» setzt den Pegel auf Ziel minus gemessen.</p></div>
+    <div class="edwarn" id="edWarn"></div></div></div>`;
+
+  const m = modal({ title: 'Layer bearbeiten', html, cls: 'editor', buttons: [
+    { label: 'Abbrechen', value: false },
+    { label: 'Speichern', cls: 'primary', onclick: async (m, btn) => {
+      if (E.outF - E.inF < WF_MINLEN) { m.error('Der Bereich ist leer: Out muss nach In liegen.'); return; }
+      const upd = { in_frame: E.inF > 0 ? E.inF : null, out_frame: E.outF < frames ? E.outF : null, fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, mute: E.mute };
+      if (E.gainTouched) upd.gain = dbToGain(E.db);
+      m.error(''); btn.disabled = true;
+      try { if (await saveLayerEdit(t, L0.file, upd)) { clearTimeout(fetchT); m.close(true); } else btn.disabled = false; }
+      catch (e) { m.error(e.message); btn.disabled = false; }
+    } }] });
+  // a click beside the dialog must not throw the work away (Escape and "Abbrechen" still do)
+  m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
+  const R = id => $('#' + id, m.root);
+  const wave = R('edWave'), mini = R('edMini'), ruler = R('edRuler');
+  const W = () => wave.clientWidth || 800;
+  const span = () => view.to - view.from;
+  const fx = x => view.from + x / W() * span();                     // pixel -> frame
+  const xf = f => (f - view.from) / span() * W();                   // frame -> pixel
+  if (running) m.error('Der Player läuft: Speichern wird vom Server abgelehnt, solange etwas spielt. Zuerst stoppen.');
+
+  /* ---- drawing ---- */
+  let raf = 0;
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); };
+  function paint() {
+    const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
+    drawRuler(ruler, view.from, view.to);
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor });
+    // minimap: whole file, range, visible window
+    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null });
+    const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
+    const a = view.from / frames * w, b = view.to / frames * w;
+    g.fillStyle = 'rgba(110,168,220,.18)'; g.fillRect(a, 0, Math.max(2, b - a), h);
+    g.strokeStyle = '#6ea8dc'; g.lineWidth = 2; g.strokeRect(a + 1, 1, Math.max(2, b - a) - 2, h - 2);
+  }
+  new ResizeObserver(redraw).observe(wave);
+
+  /* ---- detail envelope for the visible range (debounced, cached; the old picture stays meanwhile) ---- */
+  let fetchT = 0;
+  const wantDetail = () => { clearTimeout(fetchT); fetchT = setTimeout(loadDetail, 160); };
+  async function loadDetail() {
+    if (!m.root.isConnected) return;
+    const s = span();
+    if (s >= frames * 0.98) { detail = overall; redraw(); return; }
+    const pad = Math.round(s * 0.5), q = 1024;
+    const from = Math.max(0, Math.floor((view.from - pad) / q) * q), to = Math.min(frames, Math.ceil((view.to + pad) / q) * q);
+    const buckets = clamp(Math.ceil(W() * (window.devicePixelRatio || 1) * (to - from) / s), 50, 20000);
+    if (detail && detail.from === from && detail.to === to) return;
+    const my = ++seq; R('edBusy').textContent = 'lädt …';
+    try {
+      const d = await wfFetch(L0.file, `from=${from}&to=${to}&buckets=${buckets}`, `${from}|${to}|${buckets}`);
+      if (my === seq) { detail = { from: d.from, to: d.to, envelope: d.envelope }; redraw(); }
+    } catch (e) { /* keep the coarse picture */ }
+    if (my === seq) R('edBusy').textContent = '';
+  }
+
+  /* ---- view ---- */
+  function setView(from, to) {
+    const minSpan = Math.min(frames, 480);
+    let s = clamp(to - from, minSpan, frames);
+    from = clamp(from, 0, frames - s);
+    view = { from, to: from + s };
+    redraw(); wantDetail();
+  }
+  const zoomAt = (factor, ax) => { const af = fx(ax), s = clamp(span() / factor, Math.min(frames, 480), frames); setView(af - ax / W() * s, af - ax / W() * s + s); };
+  const centerX = () => E.cursor != null && E.cursor >= view.from && E.cursor <= view.to ? xf(E.cursor) : W() / 2;
+  R('edZi').onclick = () => zoomAt(2, centerX());
+  R('edZo').onclick = () => zoomAt(0.5, centerX());
+  R('edAll').onclick = () => setView(0, frames);
+  R('edSel').onclick = () => { const pad = Math.round((E.outF - E.inF) * 0.04); setView(E.inF - pad, E.outF + pad); };
+
+  /* ---- keeping the controls in step ---- */
+  const setVal = (el, v) => { if (document.activeElement !== el && el.value !== String(v)) el.value = v; };
+  const peakDb = () => stats && stats.peak_db != null ? stats.peak_db : null;
+  function sync() {
+    setVal(R('edIn'), fmtHMS(E.inF / SR)); setVal(R('edOut'), fmtHMS(E.outF / SR));
+    R('edIn').classList.remove('bad'); R('edOut').classList.remove('bad');
+    txt(R('edLen'), fmtHMS((E.outF - E.inF) / SR));
+    setVal(R('edFi'), E.fi); setVal(R('edFo'), E.fo); R('edCurve').value = E.curve;
+    setVal(R('edGain'), E.db); setVal(R('edGainN'), E.db <= -60 ? -60 : +E.db.toFixed(1)); R('edMute').checked = E.mute;
+    txt(R('edCur'), E.cursor == null ? 'Cursor: auf die Wellenform klicken' : 'Cursor: ' + fmtHMS(E.cursor / SR));
+    R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
+    // level indicator: file peak plus gain
+    const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
+    let lv = null;
+    if (pk != null && isFinite(gdb)) lv = pk + gdb;
+    const pos = lv == null ? 0 : clamp((lv + 60) / 66, 0, 1);
+    R('edLvlMask').style.width = ((1 - pos) * 100).toFixed(1) + '%';
+    txt(R('edLvlT'), E.mute ? 'stumm' : !isFinite(gdb) ? 'Pegel aus (−∞ dB)' : pk == null ? 'Spitze der Datei unbekannt' : `Spitze nach Pegel: ${dbStr(lv)} dBFS`);
+    // warnings
+    const w = [];
+    if (E.outF - E.inF < WF_MINLEN) w.push(['bad', 'Der Bereich ist leer: Out muss nach In liegen.']);
+    if ((E.fi + E.fo) / 1000 > (E.outF - E.inF) / SR) w.push(['', 'Fade-in und Fade-out sind zusammen länger als der gespielte Bereich.']);
+    if (lv != null && lv > 0 && !E.mute) w.push(['', `Mit diesem Pegel liegt die Spitze bei ${dbStr(lv)} dBFS: Übersteuerung (Clipping) möglich.`]);
+    if (normMsg) w.push(['', normMsg]);
+    const html = w.map(x => `<div class="${x[0]}">${esc(x[1])}</div>`).join('');
+    if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
+    normPreview();
+    redraw();
+  }
+  const setIn = f => { E.inF = clamp(Math.round(f), 0, E.outF - WF_MINLEN); };
+  const setOut = f => { E.outF = clamp(Math.round(f), E.inF + WF_MINLEN, frames); };
+
+  // numeric time fields: apply while typing when valid, tidy up on change
+  const timeField = (id, apply) => {
+    const el = R(id);
+    el.addEventListener('input', () => { const v = parseTime(el.value); el.classList.toggle('bad', v !== null && isNaN(v)); if (v != null && !isNaN(v)) { apply(v * SR); normMsg = ''; sync(); } });
+    el.addEventListener('change', () => { const v = parseTime(el.value); if (v != null && !isNaN(v)) apply(v * SR); el.value = ''; sync(); });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+  };
+  timeField('edIn', setIn); timeField('edOut', setOut);
+  R('edSetIn').onclick = () => { if (E.cursor != null) { setIn(E.cursor); sync(); } };
+  R('edSetOut').onclick = () => { if (E.cursor != null) { setOut(E.cursor); sync(); } };
+  const numField = (id, key) => {
+    const el = R(id);
+    el.addEventListener('input', () => { const v = parseInt(el.value, 10); if (!isNaN(v)) { E[key] = clamp(v, 0, 10000); sync(); } });
+    el.addEventListener('change', () => { el.value = ''; sync(); });
+  };
+  numField('edFi', 'fi'); numField('edFo', 'fo');
+  R('edCurve').onchange = e => { E.curve = e.target.value; sync(); };
+  R('edGain').addEventListener('input', e => { E.db = +e.target.value; E.gainTouched = true; normMsg = ''; sync(); });
+  R('edGainN').addEventListener('input', e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { E.db = clamp(v, -60, 12); E.gainTouched = true; normMsg = ''; sync(); } });
+  R('edGainN').addEventListener('change', e => { e.target.value = ''; sync(); });
+  R('edMute').onchange = e => { E.mute = e.target.checked; sync(); };
+
+  /* ---- normalise ---- */
+  const nTarget = () => parseFloat(R('edNVal').value);
+  function normCalc() {
+    const mode = R('edNMode').value, target = nTarget();
+    const meas = !stats ? null : mode === 'peak' ? stats.peak_db : stats.lufs;
+    if (meas == null || isNaN(target)) return { mode, target, meas, delta: null };
+    return { mode, target, meas, delta: target - meas };
+  }
+  function normPreview() {
+    const c = normCalc(), el = R('edNPrev');
+    R('edNApply').disabled = c.delta == null;
+    R('edNPre').hidden = c.mode !== 'lufs';
+    let s;
+    if (!stats) s = 'Messung läuft …';
+    else if (c.meas == null) s = c.mode === 'peak' ? 'Keine Spitze messbar (Datei ist still).' : 'Lautheit nicht messbar (Datei zu kurz oder still).';
+    else if (c.delta == null) s = 'Bitte einen Zielwert eingeben.';
+    else {
+      const unit = c.mode === 'peak' ? 'dBFS' : 'LUFS';
+      s = `Ziel ${dbStr(c.target)} ${unit} − gemessen ${dbStr(c.meas)} ${unit} = ${dbStr(c.delta)} dB`;
+      if (c.delta > 12) s += ' (Maximum +12 dB)';
+    }
+    txt(el, s);
+  }
+  R('edNMode').onchange = () => { R('edNVal').value = R('edNMode').value === 'peak' ? -1 : -23; sync(); };
+  R('edNVal').addEventListener('input', normPreview);
+  R('edNPre').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { R('edNVal').value = b.dataset.v; normPreview(); } });
+  R('edNApply').onclick = () => {
+    const c = normCalc();
+    if (c.delta == null) return;
+    const wanted = c.delta, db = clamp(wanted, -60, 12);
+    E.db = db; E.gainTouched = true;
+    const msgs = [];
+    if (wanted > 12) msgs.push(`Der Pegel wurde auf +12 dB begrenzt (gewünscht ${dbStr(wanted)} dB). Das Ziel wird nicht erreicht.`);
+    if (wanted < -60) msgs.push('Der Pegel wurde auf −60 dB begrenzt.');
+    normMsg = msgs.join(' ');
+    sync();
+  };
+
+  /* ---- pointer handling on the waveform ---- */
+  const ptrs = new Map();                              // pointerId -> {x,y}
+  let drag = null, pinch = null;
+  const hit = (x, y, touch) => {
+    const tol = touch ? 24 : 10;
+    const hf = (f) => { const px = xf(f); return Math.abs(x - px) <= tol && Math.abs(y - 15) <= (touch ? 24 : 14); };
+    if (hf(E.inF + E.fi * 48) && (E.fi > 0 || y < 30)) return 'fi';
+    if (hf(E.outF - E.fo * 48) && (E.fo > 0 || y < 30)) return 'fo';
+    const di = Math.abs(x - xf(E.inF)), dO = Math.abs(x - xf(E.outF));
+    if (di <= tol || dO <= tol) {
+      if (di === dO) return x < xf(E.inF) ? 'in' : 'out';
+      return di < dO ? 'in' : 'out';
+    }
+    return null;
+  };
+  const posOf = e => { const r = wave.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  wave.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    wave.setPointerCapture(e.pointerId);
+    const p = posOf(e);
+    ptrs.set(e.pointerId, p);
+    if (ptrs.size === 2) {                             // pinch
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      pinch = { d, span: span(), anchor: fx((a.x + b.x) / 2) };
+      drag = null;
+      return;
+    }
+    const what = hit(p.x, p.y, e.pointerType !== 'mouse');
+    drag = { what, id: e.pointerId, x0: p.x, from0: view.from, moved: false };
+    if (what) normMsg = '';
+  });
+  wave.addEventListener('pointermove', e => {
+    const p = posOf(e);
+    if (!ptrs.has(e.pointerId)) {
+      if (e.pointerType === 'mouse') { const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' ? 'grab' : 'ew-resize') : 'crosshair'; }
+      return;
+    }
+    ptrs.set(e.pointerId, p);
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2;
+      const s = clamp(pinch.span * pinch.d / d, Math.min(frames, 480), frames);
+      setView(pinch.anchor - mx / W() * s, pinch.anchor - mx / W() * s + s);
+      return;
+    }
+    if (!drag || drag.id !== e.pointerId) return;
+    if (Math.abs(p.x - drag.x0) > 4) drag.moved = true;
+    const f = clamp(fx(p.x), 0, frames);
+    switch (drag.what) {
+      case 'in': setIn(f); sync(); break;
+      case 'out': setOut(f); sync(); break;
+      case 'fi': E.fi = clamp(Math.round((f - E.inF) / 48 / 10) * 10, 0, 10000); sync(); break;
+      case 'fo': E.fo = clamp(Math.round((E.outF - f) / 48 / 10) * 10, 0, 10000); sync(); break;
+      default:
+        if (drag.moved) { const dx = p.x - drag.x0; setView(drag.from0 - dx / W() * span(), drag.from0 - dx / W() * span() + span()); }
+    }
+  });
+  const up = e => {
+    if (!ptrs.has(e.pointerId)) return;
+    const p = posOf(e);
+    if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') { E.cursor = clamp(Math.round(fx(p.x)), 0, frames); sync(); }
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (drag && drag.id === e.pointerId) drag = null;
+  };
+  wave.addEventListener('pointerup', up); wave.addEventListener('pointercancel', up);
+  wave.addEventListener('wheel', e => {
+    e.preventDefault();
+    const p = posOf(e);
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) / W() * span(); setView(view.from + d, view.to + d); }
+    else zoomAt(Math.exp(-e.deltaY * 0.0015), p.x);
+  }, { passive: false });
+
+  // minimap: drag the window, or jump there
+  let mdrag = null;
+  mini.addEventListener('pointerdown', e => {
+    mini.setPointerCapture(e.pointerId);
+    const r = mini.getBoundingClientRect(), x = e.clientX - r.left, f = x / r.width * frames;
+    if (f < view.from || f > view.to) { const s = span(); setView(f - s / 2, f + s / 2); }
+    mdrag = { off: f - view.from, id: e.pointerId };
+    if (f >= view.from && f <= view.to) mdrag.off = f - view.from;
+    else mdrag.off = span() / 2;
+  });
+  mini.addEventListener('pointermove', e => {
+    if (!mdrag || mdrag.id !== e.pointerId) return;
+    const r = mini.getBoundingClientRect(), f = (e.clientX - r.left) / r.width * frames, s = span();
+    setView(f - mdrag.off, f - mdrag.off + s);
+  });
+  mini.addEventListener('pointerup', () => { mdrag = null; }); mini.addEventListener('pointercancel', () => { mdrag = null; });
+
+  /* ---- first load: whole file with stats (once) ---- */
+  sync();
+  try {
+    const d = await wfFetch(L0.file, `buckets=${clamp(Math.ceil(W() * (window.devicePixelRatio || 1)), 400, 4000)}&stats=1`, 'all');
+    overall = { from: d.from, to: d.to, envelope: d.envelope }; detail = overall;
+    stats = { peak: d.peak, peak_db: d.peak_db, lufs: d.lufs };
+    txt(R('edStat'), `Spitze ${d.peak_db == null ? '–' : dbStr(d.peak_db) + ' dBFS'} · Lautheit ${d.lufs == null ? '–' : dbStr(d.lufs) + ' LUFS'} (ganze Datei)`);
+  } catch (e) {
+    txt(R('edStat'), 'Keine Messung');
+    m.error('Wellenform konnte nicht geladen werden: ' + e.message);
+  }
+  sync();
+  const saved = await m.done;
+  clearTimeout(fetchT); seq++;
+  return !!saved;
 }
 
 /* =====================================================================

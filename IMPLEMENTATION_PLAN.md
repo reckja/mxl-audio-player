@@ -40,6 +40,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
+## Step 7 status
+
+Done: layer in/out, fades with curves (engine), analysis module (peak, LUFS per BS.1770-4 with K-weighting and both gates, tested against the 997 Hz calibration), editor dialog, thumbnails, normalise to peak or LUFS.
+
+Limits: loudness is measured over the whole file, not the played range; the envelope is computed on request from the decoded file (no cache on disk, long files take a moment); channel weights known for mono, stereo, 5.1 and 7.1, otherwise all channels count equally. Preview listening comes with step 8.
+
 ## Step 6 status
 
 Done: pads and banks in the show (`kind: cartwall`), modes oneshot/loop/gate/toggle, retrigger restart/stop/ignore, choke groups, fades, press/release API, UI with tiles, settings dialog, library drop, fullscreen. Loop and fade-in are engine features (`PlayOpts`).
