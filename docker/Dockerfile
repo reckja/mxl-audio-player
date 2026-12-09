@@ -18,6 +18,7 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-to
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY web ./web
 RUN cargo build --release --locked --bins \
     && install -m 0755 target/release/mxl-audio-player /usr/local/bin/
 
