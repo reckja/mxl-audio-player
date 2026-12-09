@@ -103,12 +103,25 @@ impl ClipCache {
         Ok(clip)
     }
 
+    /// The library directory.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn get(&self, name: &str) -> Option<Arc<Clip>> {
         self.clips
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(name)
             .cloned()
+    }
+
+    /// Forget one clip (the file changes or goes).
+    pub fn forget(&self, name: &str) {
+        self.clips
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(name);
     }
 
     /// Forget clips nobody uses (`keep` lists the names in use).

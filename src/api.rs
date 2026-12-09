@@ -47,6 +47,13 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/state", get(get_state))
         .route("/openapi.json", get(openapi))
         .route("/ws", get(ws))
+        .route("/library", get(get_library))
+        .route(
+            "/library/{*name}",
+            put(put_library)
+                .delete(delete_library)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/panic", post(panic))
         .route("/mode", get(get_mode).put(set_mode))
         .route("/outputs", get(get_outputs).put(put_outputs))
@@ -312,6 +319,158 @@ async fn set_layer(
     ok()
 }
 
+// ---- Library (files; the full media library follows in step 5) --------------------
+
+fn is_wav(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+}
+
+fn scan_library(dir: &std::path::Path) -> Vec<Value> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<Value>, depth: usize) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.is_dir() && depth < 4 {
+                walk(root, &path, out, depth + 1);
+            } else if is_wav(&path) {
+                let Ok(r) = hound::WavReader::open(&path) else {
+                    continue;
+                };
+                let spec = r.spec();
+                let frames = u64::from(r.duration());
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push(json!({
+                    "name": name,
+                    "channels": spec.channels,
+                    "sample_rate": spec.sample_rate,
+                    "frames": frames,
+                    "duration": frames as f64 / f64::from(spec.sample_rate.max(1)),
+                    "size": e.metadata().map(|m| m.len()).unwrap_or(0),
+                    "playable": spec.sample_rate == 48_000,
+                }));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out, 0);
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    out
+}
+
+fn library_dir(app: &AppState) -> std::path::PathBuf {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    s.clips().dir().to_path_buf()
+}
+
+fn need_edit(app: &AppState) -> Result<(), Error> {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    if s.mode() == Mode::Edit {
+        Ok(())
+    } else {
+        Err(Error::Conflict("not allowed in show mode".into()))
+    }
+}
+
+async fn get_library(State(app): Shared) -> Json<Value> {
+    let dir = library_dir(&app);
+    let files = tokio::task::spawn_blocking(move || scan_library(&dir))
+        .await
+        .unwrap_or_default();
+    Json(json!({ "files": files }))
+}
+
+/// Upload: the raw file as the body. The file is checked after the last byte and
+/// removed again when it is not a WAV the player can read.
+async fn put_library(
+    State(app): Shared,
+    Path(name): Path<String>,
+    body: axum::body::Body,
+) -> Reply {
+    use http_body_util::BodyExt;
+    use tokio::io::AsyncWriteExt;
+    need_edit(&app)?;
+    crate::session::ClipCache::check_name(&name)?;
+    let target = library_dir(&app).join(&name);
+    if !is_wav(&target) {
+        return Err(Error::Invalid("only .wav files for now".into()).into());
+    }
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| Error::Engine(e.to_string()))?;
+    }
+    let tmp = target.with_extension("part");
+    let result: Result<(), String> = async {
+        let mut file = tokio::fs::File::create(&tmp)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut body = body;
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| e.to_string())?;
+            if let Some(data) = frame.data_ref() {
+                file.write_all(data).await.map_err(|e| e.to_string())?;
+            }
+        }
+        file.flush().await.map_err(|e| e.to_string())
+    }
+    .await;
+    let check = {
+        let tmp = tmp.clone();
+        tokio::task::spawn_blocking(move || {
+            result?;
+            hound::WavReader::open(&tmp)
+                .map(|r| r.spec())
+                .map_err(|e| format!("not a readable WAV: {e}"))
+        })
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?
+    };
+    match check {
+        Ok(spec) => {
+            tokio::fs::rename(&tmp, &target)
+                .await
+                .map_err(|e| Error::Engine(e.to_string()))?;
+            let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+            s.clips().forget(&name);
+            Ok(Json(
+                json!({ "ok": true, "playable": spec.sample_rate == 48_000 }),
+            ))
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            Err(Error::Invalid(e).into())
+        }
+    }
+}
+
+async fn delete_library(State(app): Shared, Path(name): Path<String>) -> Reply {
+    need_edit(&app)?;
+    crate::session::ClipCache::check_name(&name)?;
+    {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        if s.files_in_use().contains(&name) {
+            return Err(Error::Conflict(format!("{name} is used by a cue")).into());
+        }
+    }
+    let target = library_dir(&app).join(&name);
+    tokio::fs::remove_file(&target)
+        .await
+        .map_err(|_| Error::NotFound(name.clone()))?;
+    app.session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clips()
+        .forget(&name);
+    ok()
+}
+
 // ---- WebSocket --------------------------------------------------------------
 
 /// One message `{"type":"state", ...}` when something changed, and ten times a
@@ -410,6 +569,8 @@ async fn openapi() -> Json<Value> {
         "components": { "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } } },
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
+            "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
+            "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
             "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}", true) },
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
@@ -629,5 +790,24 @@ mod tests {
         let (st, b) = call(&app, "GET", "/api/v1/openapi.json", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         assert!(b["paths"]["/api/v1/panic"].is_object());
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    use crate::session::tests::{session, wav};
+
+    #[test]
+    fn the_scan_lists_wavs_with_their_format() {
+        let (_s, dir, _r) = session();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        wav(&dir.path().join("sub"), "x.wav", 6, 4800, 0.1);
+        std::fs::write(dir.path().join("note.txt"), "x").unwrap();
+        let files = scan_library(dir.path());
+        let names: Vec<&str> = files.iter().map(|f| f["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["long.wav", "short.wav", "sub/x.wav"]);
+        assert_eq!(files[2]["channels"], 6);
+        assert_eq!(files[1]["duration"], 0.01);
     }
 }
