@@ -44,6 +44,10 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 
 A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. Jan agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
 
+## Idea from Jan: new-player wizard (agreed in principle, 9 Dec)
+
+A small click-through dialog when adding a player, replacing the plain name prompt. Questions: kind (cue list or cartwall), name, colour; main output layout (mono to 7.1.4) and backing-track layout (stereo, none); click track (yes/no); timecode (yes/no, own mono LTC sender); panning (no / static / over time); Fader Start (yes/no, and which fader triggers it, once step 12 is agreed with the mixer); default behaviour after a cue (play next automatically or wait for the next Go). Each answer maps to a field of the player in `show.json` (new fields with defaults, so old shows still load) and the outputs it needs are created together with it. Built in pieces: the wizard shell with the answers that already exist (kind, name, colour, layouts, after-cue behaviour) comes with step 9, timecode with step 9, panning, click and Fader Start when their steps land (those questions stay hidden until then).
+
 ## Step 8 status
 
 Done: preview module (own thread per browser session: render, stereo downmix, Opus 10 ms at 128 kbit/s, RTSP publish), MediaMTX supervision and shared mode, preview API, «Vorhören» in the editor (WHEP client with retry), Dockerfile stage with a checksum-pinned MediaMTX.
