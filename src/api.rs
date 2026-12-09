@@ -62,6 +62,12 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players", get(get_players).post(create_player))
         .route("/players/{id}", put(rename_player).delete(delete_player))
         .route("/players/{id}/cues", put(put_cues))
+        .route("/players/{id}/banks", put(put_banks))
+        .route("/players/{id}/pads/{bank}/{index}/press", post(press_pad))
+        .route(
+            "/players/{id}/pads/{bank}/{index}/release",
+            post(release_pad),
+        )
         .route("/players/{id}/go", post(go))
         .route("/players/{id}/play", post(play))
         .route("/players/{id}/pause", post(pause))
@@ -188,10 +194,13 @@ async fn get_players(State(app): Shared) -> Json<Value> {
 struct NewPlayer {
     id: String,
     name: String,
+    /// `cuelist` (default) or `cartwall`.
+    #[serde(default)]
+    kind: crate::session::PlayerKind,
 }
 
 async fn create_player(State(app): Shared, Json(b): Json<NewPlayer>) -> Reply {
-    with_session(&app, |s| s.create_player(&b.id, &b.name))?;
+    with_session(&app, |s| s.create_player_of(&b.id, &b.name, b.kind))?;
     ok()
 }
 
@@ -230,6 +239,48 @@ async fn put_cues(State(app): Shared, Path(id): Path<String>, Json(b): Json<Cues
         .await
         .map_err(|e| Error::Engine(e.to_string()))??;
     with_session(&app, |s| s.set_cues(&id, b.cues))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct BanksBody {
+    banks: Vec<crate::session::Bank>,
+}
+
+/// Replace the banks and pads of a cartwall player.
+async fn put_banks(State(app): Shared, Path(id): Path<String>, Json(b): Json<BanksBody>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let files: Vec<String> = b
+        .banks
+        .iter()
+        .flat_map(|bank| bank.pads.iter())
+        .flat_map(|p| p.cue.layers.iter().map(|l| l.file.clone()))
+        .collect();
+    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    with_session(&app, |s| s.set_banks(&id, b.banks))?;
+    ok()
+}
+
+/// A pad is pressed (starts at the tap, not at the release).
+async fn press_pad(
+    State(app): Shared,
+    Path((id, bank, index)): Path<(String, usize, usize)>,
+) -> Reply {
+    let voice = with_session(&app, |s| s.press(&id, bank, index))?;
+    Ok(Json(json!({ "voice": voice })))
+}
+
+/// A pad is released (only gate pads react).
+async fn release_pad(
+    State(app): Shared,
+    Path((id, bank, index)): Path<(String, usize, usize)>,
+) -> Reply {
+    with_session(&app, |s| s.release(&id, bank, index))?;
     ok()
 }
 
@@ -605,9 +656,12 @@ async fn openapi() -> Json<Value> {
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
             "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}", true) },
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
-            "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name}", true) },
+            "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/pads/{bank}/{index}/press": { "post": op("Cartwall: press a pad", false) },
+            "/api/v1/players/{id}/pads/{bank}/{index}/release": { "post": op("Cartwall: release a pad (gate pads stop)", false) },
             "/api/v1/players/{id}/go": { "post": op("Start the standby cue, move standby on", false), "parameters": id },
             "/api/v1/players/{id}/play": { "post": op("Start cue {cue?} without moving standby", true), "parameters": id },
             "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
@@ -705,6 +759,58 @@ mod tests {
         assert_eq!(st, StatusCode::OK);
         let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
         assert_eq!(state["players"][0]["state"], "stopped");
+    }
+
+    #[tokio::test]
+    async fn a_cartwall_is_built_and_played_through_the_api() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"w","name":"Wall","kind":"cartwall"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let banks = json!({"banks":[{"name":"A","rows":2,"cols":4,"pads":[
+            {"index":0,"label":"Jingle","cue":{"name":"j","layers":[{"file":"long.wav","output":"main"}]},"mode":"loop","retrigger":"stop","group":"g"},
+            {"index":1,"label":"Hit","cue":{"name":"h","layers":[{"file":"short.wav","output":"aux"}]}}]}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/w/banks", banks, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/players/w/pads/0/0/press",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert!(b["voice"].is_number());
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["kind"], "cartwall");
+        assert_eq!(state["players"][0]["active"][0]["pad"], json!([0, 0]));
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/w/pads/0/0/release",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players/w/pads/3/9/press",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _) = call(&app, "POST", "/api/v1/players/w/go", json!({}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
