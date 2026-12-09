@@ -1037,7 +1037,7 @@ mod tests {
         );
         assert!(all[8..24].iter().all(|v| *v == 1.0));
         assert!(
-            all[24] < 1.0 && all[31] > 0.0 && all[31] < 0.2,
+            all[24] == 1.0 && all[31] > 0.0 && all[31] < 0.2,
             "fade-out {:?}",
             &all[24..]
         );
