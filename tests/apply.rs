@@ -56,6 +56,7 @@ fn def(key: &str, label: &str, channels: usize) -> OutputDef {
         key: key.into(),
         label: label.into(),
         channels,
+        ltc: None,
     }
 }
 

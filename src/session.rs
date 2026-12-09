@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Command, Engine, PlayOpts};
+use crate::engine::{Command, Engine, PlayOpts, TcLink, MAX_TC};
+use crate::ltc::{Fps, Tc};
 use crate::model::{Clip, Cue, LayerSpec};
 use crate::outputs::{valid_key, ApplyReport, OutputDef};
 
@@ -175,6 +176,73 @@ pub enum Transport {
     Paused,
 }
 
+/// How a player's timecode runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TcMode {
+    /// Runs from Start until Stop, independent of the cues.
+    Free,
+    /// Follows the cue that plays: start offset plus the position in the cue;
+    /// pauses, seeks and ends with it (cue-list players).
+    #[default]
+    Follow,
+}
+
+/// What a panic does to the timecode of a player.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TcOnPanic {
+    #[default]
+    Stop,
+    Run,
+}
+
+/// The timecode generator of a player and its LTC output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimecodeCfg {
+    /// Engine generator number, unique among the players (0 to 63).
+    pub generator: usize,
+    /// Key of the mono output that carries the LTC (its `ltc` is this generator).
+    pub output: String,
+    #[serde(default)]
+    pub fps: Fps,
+    /// Label the timecode starts at, `HH:MM:SS:FF`.
+    #[serde(default = "zero_tc")]
+    pub start: String,
+    #[serde(default)]
+    pub mode: TcMode,
+    #[serde(default)]
+    pub on_panic: TcOnPanic,
+}
+
+fn zero_tc() -> String {
+    "00:00:00:00".into()
+}
+
+impl TimecodeCfg {
+    /// First sample position of the start label.
+    fn start_pos(&self) -> Result<u64, Error> {
+        let t = Tc::parse(&self.start, self.fps).ok_or_else(|| {
+            Error::Invalid(format!(
+                "timecode start {:?} is not HH:MM:SS:FF for {} fps",
+                self.start,
+                self.fps.label()
+            ))
+        })?;
+        Ok(self.fps.frame_start(self.fps.frames_of(t)))
+    }
+}
+
+/// The timecode of a player as the UI shows it.
+#[derive(Debug, Serialize)]
+pub struct TimecodeState {
+    #[serde(flatten)]
+    pub cfg: TimecodeCfg,
+    /// `HH:MM:SS:FF` (`;` before the frames at drop-frame).
+    pub value: String,
+    pub running: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlayerKind {
@@ -264,6 +332,7 @@ struct Player {
     cues: Vec<CueDef>,
     standby: usize,
     active: Vec<Active>,
+    timecode: Option<TimecodeCfg>,
 }
 
 #[derive(Debug, Serialize)]
@@ -288,6 +357,7 @@ pub struct PlayerState {
     pub standby: usize,
     pub state: Transport,
     pub active: Vec<ActiveState>,
+    pub timecode: Option<TimecodeState>,
 }
 
 #[derive(Debug, Serialize)]
@@ -319,6 +389,8 @@ pub struct ShowPlayer {
     pub cues: Vec<CueDef>,
     #[serde(default)]
     pub standby: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timecode: Option<TimecodeCfg>,
 }
 
 pub const SHOW_VERSION: u32 = 1;
@@ -470,6 +542,19 @@ impl Session {
                 }
             }
         }
+        for p in self.players.values() {
+            if let Some(c) = &p.timecode {
+                let keeps = wanted
+                    .iter()
+                    .any(|d| d.key == c.output && d.ltc == Some(c.generator) && d.channels == 1);
+                if !keeps {
+                    return Err(Error::Conflict(format!(
+                        "output {} carries the timecode of player {:?}; remove the timecode first",
+                        c.output, p.name
+                    )));
+                }
+            }
+        }
         // Nothing may play, not even a fade tail: a new output can reuse the slot of
         // a removed one. This also means a Panic never waits behind an Apply.
         if self.is_playing() {
@@ -513,6 +598,7 @@ impl Session {
                 cues: Vec::new(),
                 standby: 0,
                 active: Vec::new(),
+                timecode: None,
             },
         );
         Ok(())
@@ -555,6 +641,12 @@ impl Session {
                     .ok_or_else(|| Error::Invalid(format!("output {} does not exist", l.output)))?;
                 if !valid_key(&l.output) {
                     return Err(Error::Invalid(format!("output key {}", l.output)));
+                }
+                if out.ltc.is_some() {
+                    return Err(Error::Invalid(format!(
+                        "output {} carries timecode, not audio",
+                        out.key
+                    )));
                 }
                 if clip.channels > out.channels {
                     return Err(Error::Invalid(format!(
@@ -620,6 +712,7 @@ impl Session {
                     banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
+                    timecode: p.timecode.clone(),
                 })
                 .collect(),
         }
@@ -647,6 +740,10 @@ impl Session {
                 return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
             }
         }
+        Self::check_timecodes(
+            show.players.iter().map(|p| (p.kind, &p.timecode)),
+            &show.outputs,
+        )?;
         Ok(())
     }
 
@@ -702,6 +799,7 @@ impl Session {
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         active: Vec::new(),
+                        timecode: p.timecode.clone(),
                     },
                 )
             })
@@ -749,7 +847,21 @@ impl Session {
             .get(index)
             .ok_or_else(|| Error::NotFound(format!("cue {index}")))?
             .clone();
-        let (voice, length) = self.launch(&def, PlayOpts::default())?;
+        let tc = match &self.player(id)?.timecode {
+            Some(cfg) if cfg.mode == TcMode::Follow => Some(TcLink {
+                tc: cfg.generator,
+                fps: cfg.fps,
+                offset: cfg.start_pos()?,
+            }),
+            _ => None,
+        };
+        let (voice, length) = self.launch(
+            &def,
+            PlayOpts {
+                tc,
+                ..PlayOpts::default()
+            },
+        )?;
         let p = self.player_mut(id)?;
         p.active.push(Active {
             voice,
@@ -791,6 +903,119 @@ impl Session {
             opts,
         })?;
         Ok((voice, length))
+    }
+
+    // ---- timecode -----------------------------------------------------------
+
+    fn check_timecodes<'a>(
+        players: impl Iterator<Item = (PlayerKind, &'a Option<TimecodeCfg>)>,
+        outputs: &[OutputDef],
+    ) -> Result<(), Error> {
+        let mut used = std::collections::BTreeSet::new();
+        for (kind, cfg) in players {
+            let Some(cfg) = cfg else { continue };
+            if cfg.generator >= MAX_TC || !used.insert(cfg.generator) {
+                return Err(Error::Invalid(format!(
+                    "timecode generator {} is twice or not below {MAX_TC}",
+                    cfg.generator
+                )));
+            }
+            cfg.start_pos()?;
+            if cfg.mode == TcMode::Follow && kind != PlayerKind::Cuelist {
+                return Err(Error::Invalid(
+                    "timecode that follows the cues needs a cue-list player".into(),
+                ));
+            }
+            let ok = outputs
+                .iter()
+                .any(|d| d.key == cfg.output && d.ltc == Some(cfg.generator) && d.channels == 1);
+            if !ok {
+                return Err(Error::Invalid(format!(
+                    "output {} is not the LTC output of generator {}",
+                    cfg.output, cfg.generator
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Set (or with `None` remove) the timecode of a player. Edit mode, player
+    /// stopped. The LTC output must exist (`ltc` = the generator number).
+    pub fn set_timecode(&mut self, id: &str, cfg: Option<TimecodeCfg>) -> Result<(), Error> {
+        self.need_edit()?;
+        let kind = self.player(id)?.kind;
+        if !self.player(id)?.active.is_empty() {
+            return Err(Error::Conflict(
+                "stop the player before changing its timecode".into(),
+            ));
+        }
+        let others: Vec<(PlayerKind, Option<TimecodeCfg>)> = self
+            .players
+            .iter()
+            .filter(|(k, _)| k.as_str() != id)
+            .map(|(_, p)| (p.kind, p.timecode.clone()))
+            .chain([(kind, cfg.clone())])
+            .collect();
+        Self::check_timecodes(others.iter().map(|(k, c)| (*k, c)), &self.backend.defs())?;
+        if let Some(old) = self.player(id)?.timecode.clone() {
+            self.send(Command::TcReset { tc: old.generator })?;
+        }
+        self.player_mut(id)?.timecode = cfg;
+        Ok(())
+    }
+
+    fn tc_cfg(&self, id: &str) -> Result<TimecodeCfg, Error> {
+        self.player(id)?
+            .timecode
+            .clone()
+            .ok_or_else(|| Error::Conflict(format!("player {id} has no timecode")))
+    }
+
+    /// Start the timecode of a player in free-run mode at `from` (a label) or at
+    /// its start label. Allowed in both modes.
+    pub fn tc_start(&mut self, id: &str, from: Option<&str>) -> Result<(), Error> {
+        let mut cfg = self.tc_cfg(id)?;
+        if cfg.mode != TcMode::Free {
+            return Err(Error::Conflict(
+                "this timecode follows the cues; it starts with them".into(),
+            ));
+        }
+        if let Some(f) = from {
+            cfg.start = f.to_string();
+        }
+        let pos = cfg.start_pos()?;
+        self.send(Command::TcRun {
+            tc: cfg.generator,
+            pos,
+            fps: cfg.fps,
+        })
+    }
+
+    /// Stop the free-run timecode (the value stays).
+    pub fn tc_stop(&mut self, id: &str) -> Result<(), Error> {
+        let cfg = self.tc_cfg(id)?;
+        if cfg.mode != TcMode::Free {
+            return Err(Error::Conflict(
+                "this timecode follows the cues; it stops with them".into(),
+            ));
+        }
+        self.send(Command::TcStop { tc: cfg.generator })
+    }
+
+    /// The label to show and whether it runs. Before the first start: the start label.
+    fn tc_value(&self, cfg: &TimecodeCfg) -> (String, bool) {
+        match self.engine.shared().tc(cfg.generator) {
+            Some(i) if i.fps == cfg.fps => (
+                cfg.fps.label_of(cfg.fps.frame_at(i.pos)).to_string(),
+                i.running,
+            ),
+            _ => (
+                Tc::parse(&cfg.start, cfg.fps)
+                    .unwrap_or_default()
+                    .to_string(),
+                false,
+            ),
+        }
     }
 
     // ---- cartwall ---------------------------------------------------------
@@ -926,6 +1151,7 @@ impl Session {
         let opts = PlayOpts {
             looping: pad.mode == PadMode::Loop,
             fade_in: pad.fade_in_ms.saturating_mul(48),
+            tc: None,
         };
         let (voice, length) = self.launch(&pad.cue, opts)?;
         self.player_mut(id)?.active.push(Active {
@@ -1014,6 +1240,30 @@ impl Session {
     /// Panic: every player stops with a short fade. The cue lists and the standby
     /// cues stay as they are.
     pub fn panic(&mut self) -> Result<(), Error> {
+        // a timecode that should keep running lets go of its voices first
+        let keep: Vec<u64> = self
+            .players
+            .values()
+            .filter(|p| {
+                p.timecode
+                    .as_ref()
+                    .is_some_and(|c| c.on_panic == TcOnPanic::Run)
+            })
+            .flat_map(|p| p.active.iter().map(|a| a.voice))
+            .collect();
+        for id in keep {
+            self.send(Command::TcUnlink { id })?;
+        }
+        let stop: Vec<usize> = self
+            .players
+            .values()
+            .filter_map(|p| p.timecode.as_ref())
+            .filter(|c| c.mode == TcMode::Free && c.on_panic == TcOnPanic::Stop)
+            .map(|c| c.generator)
+            .collect();
+        for tc in stop {
+            self.send(Command::TcStop { tc })?;
+        }
         self.send(Command::FadeAll {
             samples: PANIC_FADE_SAMPLES,
         })?;
@@ -1142,6 +1392,14 @@ impl Session {
                     standby: p.standby,
                     state,
                     active,
+                    timecode: p.timecode.as_ref().map(|cfg| {
+                        let (value, running) = self.tc_value(cfg);
+                        TimecodeState {
+                            cfg: cfg.clone(),
+                            value,
+                            running,
+                        }
+                    }),
                 }
             })
             .collect();
@@ -1252,7 +1510,10 @@ pub(crate) mod tests {
                 let slot = (0..128)
                     .find(|s| !self.outs.iter().any(|(_, o)| o == s))
                     .unwrap();
-                let out = Output::new(Box::new(self.rec.clone()), w.channels, 240)?;
+                let out = match w.ltc {
+                    Some(tc) => Output::ltc(Box::new(self.rec.clone()), tc, 240)?,
+                    None => Output::new(Box::new(self.rec.clone()), w.channels, 240)?,
+                };
                 engine.send(Command::SetOutput {
                     slot,
                     output: Some(Box::new(out)),
@@ -1286,6 +1547,7 @@ pub(crate) mod tests {
             key: key.into(),
             label: key.into(),
             channels,
+            ltc: None,
         }
     }
 
@@ -1588,6 +1850,7 @@ mod show_tests {
             banks: vec![],
             cues: vec![],
             standby: 0,
+            timecode: None,
         });
         let report = s.load_show(show).unwrap();
         assert_eq!(report.added, ["extra"]);
@@ -1825,5 +2088,199 @@ mod cartwall_tests {
             s.apply_outputs(&[out("aux", 1)]),
             Err(Error::Conflict(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod timecode_tests {
+    use super::tests::*;
+    use super::*;
+
+    fn ltc_out(key: &str, generator: usize) -> OutputDef {
+        OutputDef {
+            ltc: Some(generator),
+            ..out(key, 1)
+        }
+    }
+
+    fn cfg(mode: TcMode, start: &str) -> TimecodeCfg {
+        TimecodeCfg {
+            generator: 2,
+            output: "p1-ltc".into(),
+            fps: Fps::F25,
+            start: start.into(),
+            mode,
+            on_panic: TcOnPanic::Stop,
+        }
+    }
+
+    fn with_ltc() -> (Session, tempfile::TempDir, Recorder) {
+        let (mut s, d, r) = session();
+        s.apply_outputs(&[out("main", 2), out("aux", 1), ltc_out("p1-ltc", 2)])
+            .unwrap();
+        s.create_player("p1", "P").unwrap();
+        (s, d, r)
+    }
+
+    fn tc(s: &Session) -> (String, bool) {
+        let t = s.snapshot().players[0]
+            .timecode
+            .as_ref()
+            .map(|t| (t.value.clone(), t.running));
+        t.unwrap()
+    }
+
+    fn wait(mut f: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timeout");
+    }
+
+    #[test]
+    fn the_timecode_is_checked_against_outputs_and_players() {
+        let (mut s, _d, _r) = with_ltc();
+        // wrong output, wrong generator, bad label, unknown output
+        let mut bad = cfg(TcMode::Free, "00:00:00:00");
+        bad.output = "main".into();
+        assert!(matches!(
+            s.set_timecode("p1", Some(bad)),
+            Err(Error::Invalid(_))
+        ));
+        let mut bad = cfg(TcMode::Free, "00:00:00:00");
+        bad.generator = 3;
+        assert!(matches!(
+            s.set_timecode("p1", Some(bad)),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            s.set_timecode("p1", Some(cfg(TcMode::Free, "00:00:00:25"))),
+            Err(Error::Invalid(_))
+        ));
+        s.set_timecode("p1", Some(cfg(TcMode::Free, "10:00:00:00")))
+            .unwrap();
+        // a second player cannot take the same generator
+        s.create_player("p2", "Q").unwrap();
+        assert!(matches!(
+            s.set_timecode("p2", Some(cfg(TcMode::Free, "00:00:00:00"))),
+            Err(Error::Invalid(_))
+        ));
+        // audio may not go to the LTC output
+        s.clips().load("long.wav").ok();
+        let bad = cue("x", "long.wav", "p1-ltc");
+        assert!(s.set_cues("p1", vec![bad]).is_err());
+        // follow needs a cue list
+        s.create_player_of("w", "Wall", PlayerKind::Cartwall)
+            .unwrap();
+        s.apply_outputs(&[
+            out("main", 2),
+            out("aux", 1),
+            ltc_out("p1-ltc", 2),
+            ltc_out("w-ltc", 4),
+        ])
+        .unwrap();
+        let mut f = cfg(TcMode::Follow, "00:00:00:00");
+        f.generator = 4;
+        f.output = "w-ltc".into();
+        assert!(matches!(
+            s.set_timecode("w", Some(f)),
+            Err(Error::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn apply_keeps_the_ltc_output_of_a_player() {
+        let (mut s, _d, _r) = with_ltc();
+        s.set_timecode("p1", Some(cfg(TcMode::Free, "00:00:00:00")))
+            .unwrap();
+        let r = s.apply_outputs(&[out("main", 2), out("aux", 1)]);
+        assert!(matches!(r, Err(Error::Conflict(_))));
+        s.set_timecode("p1", None).unwrap();
+        s.apply_outputs(&[out("main", 2), out("aux", 1)]).unwrap();
+    }
+
+    #[test]
+    fn free_run_starts_at_its_label_stops_and_survives_a_show_round_trip() {
+        let (mut s, _d, rec) = with_ltc();
+        s.set_timecode("p1", Some(cfg(TcMode::Free, "01:00:00:00")))
+            .unwrap();
+        assert_eq!(
+            tc(&s),
+            ("01:00:00:00".to_string(), false),
+            "shows the start label"
+        );
+        s.tc_start("p1", None).unwrap();
+        wait(|| tc(&s).1);
+        std::thread::sleep(Duration::from_millis(900));
+        let (v, running) = tc(&s);
+        assert!(running);
+        assert!(v.starts_with("01:00:00:") && v != "01:00:00:00", "ran: {v}");
+        // the LTC output is not silent
+        assert!(rec.0.lock().unwrap().iter().any(|x| x.abs() > 0.4));
+        s.tc_stop("p1").unwrap();
+        wait(|| !tc(&s).1);
+        let held = tc(&s).0;
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(tc(&s).0, held);
+        // free-run: a start from a given label
+        s.tc_start("p1", Some("10:00:00:00")).unwrap();
+        wait(|| tc(&s).1 && tc(&s).0.starts_with("10:00:00"));
+        // panic stops it (the default)
+        s.panic().unwrap();
+        wait(|| !tc(&s).1);
+        // JSON round trip keeps the settings
+        let show = s.export_show();
+        let json = serde_json::to_string(&show).unwrap();
+        let back: ShowFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.players[0].timecode, show.players[0].timecode);
+        assert!(json.contains("\"fps\":\"25\""));
+    }
+
+    #[test]
+    fn a_following_timecode_runs_with_the_cue_pauses_with_it_and_stops_with_it() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        s.set_timecode("p1", Some(cfg(TcMode::Follow, "00:10:00:00")))
+            .unwrap();
+        assert!(matches!(s.tc_start("p1", None), Err(Error::Conflict(_))));
+        s.start("p1", None, false).unwrap();
+        wait(|| tc(&s).1);
+        std::thread::sleep(Duration::from_millis(600));
+        let (v, _) = tc(&s);
+        assert!(v.starts_with("00:10:00:"), "{v}");
+        s.pause("p1").unwrap();
+        wait(|| !tc(&s).1);
+        let held = tc(&s).0;
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(tc(&s).0, held, "held while paused");
+        s.resume("p1").unwrap();
+        wait(|| tc(&s).1);
+        // a seek to 2 s moves the timecode with it
+        s.seek("p1", 48_000 * 2).unwrap();
+        wait(|| tc(&s).0.starts_with("00:10:02:") || tc(&s).0.starts_with("00:10:03:"));
+        s.stop("p1").unwrap();
+        wait(|| !tc(&s).1);
+    }
+
+    #[test]
+    fn panic_can_let_the_timecode_run_on() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        let mut c = cfg(TcMode::Follow, "00:00:00:00");
+        c.on_panic = TcOnPanic::Run;
+        s.set_timecode("p1", Some(c)).unwrap();
+        s.start("p1", None, false).unwrap();
+        wait(|| tc(&s).1);
+        s.panic().unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(tc(&s).1, "still running after the fade tail is gone");
     }
 }

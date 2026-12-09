@@ -138,7 +138,17 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .cuename{color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .tc{border:1px dashed var(--line2);border-radius:var(--radius);padding:6px 10px;text-align:center;opacity:.75}
 .tc .v{font:500 18px var(--mono);color:var(--faint)}
-.tc .l{font-size:10px;color:var(--faint);letter-spacing:.04em;max-width:120px}
+.tc .l{font-size:10px;color:var(--faint);letter-spacing:.04em;max-width:140px}
+.tc{cursor:pointer}
+.tc.on{border-style:solid;opacity:1}
+.tc.on .v{color:var(--text)}
+.tc.run .v{color:var(--run)}
+.chead .tc{padding:2px 8px;display:flex;gap:8px;align-items:center}
+.chead .tc .v{font-size:14px}
+.chk{flex-direction:row!important;display:flex;gap:8px;align-items:center}
+.tcbig{font:600 clamp(26px,6.6vw,110px) var(--mono);text-align:center;white-space:nowrap;padding:.1em 0}
+.dialog.tcdlg{width:min(96vw,1200px);max-width:none}
+.tcbig.run{color:var(--run)}
 .pos{position:relative;height:34px;background:#10141a;border:1px solid var(--line2);border-radius:var(--radius);cursor:pointer;overflow:hidden}
 .pos .f{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#1e5d46,#2f9a72)}
 .pos .t{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font:12px var(--mono);color:#cfe;mix-blend-mode:normal;pointer-events:none}
@@ -630,6 +640,7 @@ function applyTick(m) {
     const p = player(t.id);
     if (!p) continue;
     p.state = t.state; p.active = t.active || [];
+    if (t.timecode && p.timecode) Object.assign(p.timecode, t.timecode);
     const c = cards.get(p.id);
     if (c) paintPlayer(c, p, false);
   }
@@ -743,13 +754,14 @@ function createCard(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
+      <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
       <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Standby-Cue starten">GO<small data-r="gonext"></small></button>
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
-      <div class="tc" title="Timecode ist noch nicht verfügbar (Schritt 9)"><div class="v">--:--:--:--</div><div class="l">Timecode: noch nicht verfügbar</div></div>
+      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: klicken für die Grossanzeige"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">kein Timecode</div></div>
     </div>
     <div class="pos" data-r="pos" title="Klicken zum Springen"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
     <div class="transport">
@@ -881,13 +893,22 @@ function panelHtml(p, cue, i) {
 }
 
 function outputOptions(sel, channels) {
-  let o = S.outputs.map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(x.label)} (${x.channels} ch)</option>`).join('');
+  let o = S.outputs.filter(x => x.ltc == null).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(x.label)} (${x.channels} ch)</option>`).join('');
   if (!outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (fehlt)</option>` + o;
   return o;
 }
 
 /** Update everything live: badges, buttons, rows, remaining time. `full` also syncs layer sliders. */
+const TC_FPS = { '24': '24', '25': '25', '29.97': '29,97', '29.97df': '29,97 DF', '30': '30' };
+function paintTc(c, p) {
+  const r = c.refs, t = p.timecode;
+  if (!r.tc) return;
+  r.tc.classList.toggle('on', !!t); r.tc.classList.toggle('run', !!(t && t.running));
+  txt(r.tcv, t ? t.value : '--:--:--:--');
+  if (r.tcl) txt(r.tcl, t ? `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-Run' : 'gekoppelt'} · ${t.running ? 'läuft' : 'gestoppt'}` : 'kein Timecode');
+}
 function paintPlayer(c, p, full) {
+  paintTc(c, p);
   if (c.kind === 'cartwall') return paintCw(c, p);
   const r = c.refs, st = p.state;
   txt(r.badge, { playing: 'läuft', paused: 'pausiert', stopped: 'gestoppt' }[st] || st);
@@ -976,6 +997,8 @@ host.addEventListener('click', async e => {
       syncCard(cards.get(p.id), p, true);
       return;
     }
+    case 'tcbig': return tcBigDialog(p.id);
+    case 'tcset': return tcSettingsDialog(p.id);
     case 'rename': {
       const name = await askText({ title: 'Player umbenennen', label: 'Name', value: p.name, okLabel: 'Umbenennen' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
@@ -1297,6 +1320,8 @@ function createCw(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
+      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: klicken für die Grossanzeige"><span class="v" data-r="tcv">--:--:--:--</span></div>
+      <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
       <button class="cw-stop" data-act="stop" title="Alles auf dieser Cartwall stoppen">${ic('stop')} Stopp</button>
       <button data-cw="full" title="Vollbild">${ic('full')}<span class="lbl">Vollbild</span></button>
       <button class="cw-exit" data-cw="exit" title="Vollbild beenden (Esc)">${ic('x')} Schliessen</button>
@@ -1737,22 +1762,79 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && cwUi.full 
 /* ---- add player ---- */
 async function addPlayerDialog() {
   if (!isEdit()) return;
-  const m = modal({ title: 'Player hinzufügen',
-    html: `<p>Typ des Players</p>
-      <div class="tpls"><button id="tpCue" class="primary">Cue-List-Player</button><button id="tpCart" class="primary" title="Raster aus grossen Touch-Kacheln für Instant-Playback">Cartwall</button></div>`,
-    buttons: [{ label: 'Abbrechen', value: null }] });
-  $('#tpCue', m.root).onclick = () => m.close('cue');
-  $('#tpCart', m.root).onclick = () => m.close('cartwall');
-  const kind = await m.done;
-  if (kind !== 'cue' && kind !== 'cartwall') return;
-  const cart = kind === 'cartwall';
-  const name = await askText({ title: cart ? 'Neue Cartwall' : 'Neuer Cue-List-Player', label: 'Name', value: cart ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`, okLabel: 'Anlegen' });
-  if (!name) return;
-  const id = uniqueSlug(name, new Set(S.players.map(p => p.id)), 'player');
-  if (!await call('POST', '/players', cart ? { id, name, kind: 'cartwall' } : { id, name })) return;
-  // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
-  if (cart) await call('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
-  refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» angelegt`, 'ok');
+  // A small click-through wizard. Only questions the server can act on are asked;
+  // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
+  const a = { kind: 'cue', name: '', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
+  const steps = [
+    { title: 'Art des Players', html: () => `<p>Was soll der Player können?</p>
+      <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-List-Player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Raster aus grossen Touch-Kacheln für Instant-Playback">Cartwall</button></div>
+      <p class="small">Cue-List: Cues mit mehreren Layern, Go und Standby. Cartwall: Kacheln zum sofortigen Abspielen.</p>`,
+      bind: root => $$('[data-k]', root).forEach(b => b.onclick = () => { a.kind = b.dataset.k; if (a.kind === 'cartwall') a.mode = 'free'; else a.mode = 'follow'; show(); }) },
+    { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
+      bind: root => { const i = $('#wzName', root); i.focus(); i.select(); i.oninput = () => { a.name = i.value; }; i.onkeydown = e => { if (e.key === 'Enter') next(); }; },
+      check: () => a.name.trim() ? null : 'Bitte einen Namen eingeben.' },
+    { title: 'Timecode', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> Dieser Player braucht Timecode (eigener LTC-Mono-Ausgang)</label>
+      <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
+        <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Startwert<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
+        <label>Modus<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}${a.kind === 'cartwall' ? ' disabled' : ''}>Folgt der Wiedergabe</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-Run</option></select></label>
+        <label>Bei Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stoppt</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode läuft weiter</option></select></label></div>`,
+      bind: root => {
+        const f = $('#wzTcF', root);
+        $('#wzTc', root).onchange = e => { a.tc = e.target.checked; f.hidden = !a.tc; };
+        $('#wzFps', root).onchange = e => { a.fps = e.target.value; };
+        $('#wzStart', root).oninput = e => { a.start = e.target.value.trim(); };
+        $('#wzMode', root).onchange = e => { a.mode = e.target.value; };
+        $('#wzPanic', root).onchange = e => { a.panic = e.target.value; };
+      } },
+  ];
+  let i = 0, m;
+  const last = () => i === steps.length - 1;
+  async function next() {
+    const st = steps[i];
+    const err = st.check && st.check();
+    if (typeof err === 'string') { m.error(err); return; }
+    if (!last()) { i++; show(); return; }
+    await create();
+  }
+  function show() {
+    const st = steps[i];
+    m.error('');
+    $('h2', m.root).textContent = `Player hinzufügen · ${i + 1} von ${steps.length}: ${st.title}`;
+    $('.dbody', m.root).innerHTML = st.html();
+    st.bind($('.dbody', m.root));
+    $('#wzBack', m.root).hidden = i === 0;
+    $('#wzNext', m.root).textContent = last() ? 'Anlegen' : 'Weiter';
+  }
+  async function create() {
+    const name = a.name.trim(), cart = a.kind === 'cartwall';
+    const id = uniqueSlug(name, new Set(S.players.map(p => p.id)), 'player');
+    const btn = $('#wzNext', m.root); btn.disabled = true;
+    try {
+      await api('POST', '/players', cart ? { id, name, kind: 'cartwall' } : { id, name });
+      // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
+      if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
+      if (a.tc) {
+        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
+        let gen = 0; while (used.has(gen)) gen++;
+        const key = uniqueSlug(`${id} ltc`, new Set(S.outputs.map(o => o.key)), 'ltc');
+        const outputs = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
+        outputs.push({ key, label: `${name} LTC`, channels: 1, ltc: gen });
+        await api('PUT', '/outputs', { outputs });
+        await api('PUT', `/players/${id}/timecode`, { generator: gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic });
+      }
+      m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» angelegt`, 'ok');
+    } catch (e) {
+      m.error(e.message); btn.disabled = false;
+      refreshState();          // the player may exist already (for example when the LTC output could not be applied)
+    }
+  }
+  m = modal({ title: 'Player hinzufügen', buttons: [{ label: 'Abbrechen', value: null },
+    { label: 'Zurück', onclick: () => { i = Math.max(0, i - 1); show(); } },
+    { label: 'Weiter', cls: 'primary', onclick: next }] });
+  const btns = $$('.dbtns button', m.root);
+  btns[1].id = 'wzBack'; btns[2].id = 'wzNext';
+  show();
 }
 
 /* =====================================================================
@@ -2481,10 +2563,70 @@ function usesOf(key) {
   return out;
 }
 
+/* ---- Timecode: big display and settings ---- */
+async function tcBigDialog(pid) {
+  const p0 = player(pid);
+  if (!p0 || !p0.timecode) { toast('Dieser Player hat keinen Timecode. Mit «TC» einrichten.', 'err'); return; }
+  const free = p0.timecode.mode === 'free';
+  const m = modal({ title: `Timecode: ${p0.name}`, cls: 'wide tcdlg',
+    html: `<div class="tcbig mono" id="tcB">--:--:--:--</div><p class="small" id="tcI" style="text-align:center"></p>`,
+    buttons: [{ label: 'Schliessen', value: null },
+      ...(free ? [{ label: 'Stopp', onclick: () => call('POST', `/players/${pid}/timecode/stop`) },
+        { label: 'Start', cls: 'primary', onclick: () => call('POST', `/players/${pid}/timecode/start`) }] : [])] });
+  const paint = () => {
+    const p = player(pid), t = p && p.timecode;
+    if (!m.root.isConnected) return clearInterval(iv);
+    if (!t) return;
+    txt($('#tcB', m.root), t.value); $('#tcB', m.root).classList.toggle('run', !!t.running);
+    txt($('#tcI', m.root), `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-Run' : 'folgt der Wiedergabe'} · ${t.running ? 'läuft' : 'gestoppt'}`);
+  };
+  const iv = setInterval(paint, 100); paint();
+}
+
+async function tcSettingsDialog(pid) {
+  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  const p = player(pid), cur = p.timecode;
+  const cart = p.kind === 'cartwall';
+  const m = modal({ title: `Timecode: ${p.name}`,
+    html: `<p>Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («${esc(p.name)} LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.</p>
+      <div class="form">
+        <label class="chk"><input type="checkbox" id="tcOn" checked> Timecode aktiv</label>
+        <label>Framerate<select id="tcFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${cur && cur.fps === k || !cur && k === '25' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Startwert<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
+        <label>Modus<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Folgt der Wiedergabe (Startwert plus Position im Cue)</option><option value="free">Free-Run (läuft von Start bis Stopp)</option></select></label>
+        <label>Bei Panic<select id="tcPanic"><option value="stop">Timecode stoppt</option><option value="run">Timecode läuft weiter</option></select></label>
+      </div>`,
+    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', onclick: save }] });
+  $('#tcMode', m.root).value = cur ? cur.mode : (cart ? 'free' : 'follow');
+  $('#tcPanic', m.root).value = cur ? cur.on_panic : 'stop';
+  async function save(_m, btn) {
+    m.error('');
+    btn.disabled = true;
+    try {
+      if (!$('#tcOn', m.root).checked) {
+        if (cur) await api('DELETE', `/players/${pid}/timecode`);
+        m.close(true); refreshState(); return;
+      }
+      let gen = cur ? cur.generator : null, key = cur ? cur.output : null;
+      if (!cur) {
+        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
+        gen = 0; while (used.has(gen)) gen++;
+        key = uniqueSlug(`${pid} ltc`, new Set(S.outputs.map(o => o.key)), 'ltc');
+        const outputs = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
+        outputs.push({ key, label: `${p.name} LTC`, channels: 1, ltc: gen });
+        await api('PUT', '/outputs', { outputs });
+      }
+      await api('PUT', `/players/${pid}/timecode`, { generator: gen, output: key, fps: $('#tcFps', m.root).value,
+        start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value });
+      m.close(true); refreshState(); toast('Timecode gespeichert', 'ok');
+    } catch (e) { m.error(e.message); btn.disabled = false; }
+  }
+}
+
 async function outputsDialog() {
   if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
   // draft rows: orig = already on the server (key and channel count are permanent)
-  const draft = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, orig: true }));
+  const draft = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ltc: o.ltc, orig: true }));
   const m = modal({ title: 'Ausgänge', cls: 'wide',
     html: `<p>Jeder Ausgang wird ein MXL-Flow und ein NMOS-Sender. Der Schlüssel entsteht aus dem Namen und ist <b>dauerhaft</b>; die <b>Kanalzahl eines bestehenden Ausgangs lässt sich nicht ändern</b>. Dafür einen neuen Ausgang anlegen. Änderungen gelten erst mit <b>Apply</b>; dabei darf nichts laufen.</p>
       <div id="oList" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -2498,7 +2640,7 @@ async function outputsDialog() {
   function renderRows() {
     list.innerHTML = draft.length ? draft.map((d, i) => `<div class="orow" data-i="${i}">
         <input type="text" data-f="label" value="${esc(d.label)}" maxlength="60" aria-label="Name">
-        <div class="chn">${d.orig ? `<b>${d.channels} ch</b> <span class="fix">fest</span>` : `<input type="number" data-f="ch" min="1" max="64" value="${d.channels}"> ch`}</div>
+        <div class="chn">${d.orig ? `<b>${d.channels} ch</b> <span class="fix">fest</span>${d.ltc != null ? ' <span class="fix">LTC</span>' : ''}` : `<input type="number" data-f="ch" min="1" max="64" value="${d.channels}"> ch`}</div>
         <button class="icon danger" data-act="orm" title="Entfernen">${ic('x')}</button>
         <div class="key">Schlüssel: <span>${esc(d.key)}</span>${d.orig ? ' (dauerhaft)' : ''}</div></div>`).join('')
       : '<div class="empty">Keine Ausgänge</div>';
@@ -2536,7 +2678,7 @@ async function outputsDialog() {
   async function apply(m2, btn) {
     m.error('');
     if (draft.some(d => !d.label.trim())) { m.error('Jeder Ausgang braucht einen Namen.'); return; }
-    const outputs = draft.map(d => ({ key: d.key, label: d.label.trim(), channels: d.channels }));
+    const outputs = draft.map(d => ({ key: d.key, label: d.label.trim(), channels: d.channels, ...(d.ltc != null ? { ltc: d.ltc } : {}) }));
     btn.disabled = true; btn.textContent = 'Apply läuft …';
     try {
       const r = await api('PUT', '/outputs', { outputs });

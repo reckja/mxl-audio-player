@@ -55,6 +55,12 @@ A small click-through dialog when adding a player, replacing the plain name prom
 - MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
 Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
+## Step 9 status
+
+Done: `ltc` module (frame counting incl. drop-frame, label conversion, 80-bit word with polarity correction, biphase-mark signal; tested by decoding the signal back at all five rates, rendered in odd block sizes), generators in the engine (`Output::ltc`, commands TcRun/TcStop/TcReset/TcUnlink, voices that drive a generator), session (config per player, follow and free-run, panic behaviour, checks against outputs and players, Apply keeps the LTC output), API, UI (display, large display, settings, wizard).
+
+Limits: no playback of a timecode track from a file (the specification calls it optional); one start value per player (not per cue); LTC edges are hard (no rise-time shaping); not yet checked with a hardware reader or a second program decoding the MXL flow; 24 h wrap only through the label.
+
 ## Step 8 status
 
 Done: preview module (own thread per browser session: render, stereo downmix, Opus 10 ms at 128 kbit/s, RTSP publish), MediaMTX supervision and shared mode, preview API, «Vorhören» in the editor (WHEP client with retry), Dockerfile stage with a checksum-pinned MediaMTX.
