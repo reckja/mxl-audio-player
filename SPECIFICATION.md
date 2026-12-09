@@ -343,7 +343,7 @@ Die Plattform betreibt Medienfunktionen als Container auf Kubernetes (Helm, Imag
 
 ### V6 Ports
 
-- Jeder Port ist per env einstellbar: `WEB_PORT` (UI, REST, WebSocket, `/metrics`), `NMOS_PORT` (der NMOS-WebSocket auf `NMOS_PORT`+1, dokumentiert), die Ports von MediaMTX für das Vorhören (siehe „Einstellungen“) und jeder weitere Port. Keine fest kodierten Ports; zwei Instanzen auf einem Host müssen mit verschiedenen Ports laufen (auch neben dem Audio-Mixer, der für sein Vorhören eigene MediaMTX-Ports belegt).
+- Jeder Port ist per env einstellbar: `WEB_PORT` (UI, REST, WebSocket, `/metrics`), `NMOS_PORT` (der NMOS-WebSocket auf `NMOS_PORT`+1, dokumentiert), die Ports von MediaMTX für das Vorhören (siehe „Einstellungen“) und jeder weitere Port. Keine fest kodierten Ports; zwei Instanzen auf einem Host müssen mit verschiedenen Ports laufen (auch neben dem Audio-Mixer; im mxl-stack teilen sich alle Funktionen einen MediaMTX).
 - Lässt sich ein Port nicht binden: Exit-Code **75**.
 
 ### V7 Health und Metriken
@@ -651,10 +651,10 @@ Nach jedem Schritt kurz:
 - [ ] Arbeitsspeicher im Show-Mode und Maximalzahl an Kanälen und Dateien: Das Limit setzt die Plattform pro Instanz; der Preload-Check rechnet gegen das Speicherlimit des Containers (V12). Richtwert: 1 Stunde Stereo ≈ 1,4 GB. Wird mit einer ersten laufenden Version geklärt.
 - [ ] Endpunkte: Panic, Mode-Wechsel, Show laden und exportieren, Paket-Export mit Audio, `GET /api/v1/outputs` für den Katalog (alle `TODO_`).
 - [ ] Sender-ID bei geänderter Kanalzahl eines Ausgangs: der Vorschlag in V3 (Entfernen und Neuanlegen) ist noch nicht bestätigt.
-- [ ] Vorhören im Betrieb: Wie erreichen die Browser den ICE-Port von MediaMTX (eigener Port, gemeinsamer MediaMTX der Plattform, TURN)? Mit dem Plattformbetrieb zu klären.
+- [x] Vorhören im Betrieb (mxl-stack): Die Funktionen nutzen einen gemeinsamen MediaMTX (RTSP 8554, WHEP 8889, HLS 8888, ICE-UDP 8189, API nur auf 127.0.0.1:9997) und setzen `PREVIEW_PUBLISH_URL`, `PREVIEW_WHEP_URL`, `MEDIAMTX_API_URL` und `PREVIEW_PATH_PREFIX` (beim Mixer `stack/audio-mixer`, hier `stack/audio-player`). Der eingebaute MediaMTX mit eigenen Ports ist nur für den Einzelbetrieb. Offen bleiben nur Kubernetes und TURN (Plattformbetrieb).
 - [ ] MIDI: Gleiches JSON-Format für die Zuordnungen wie beim Mixer? Mit dem Maintainer des Mixers abstimmen.
 - [ ] DMF-Paketierung: Welche Vorgaben gelten genau (Image-Aufbau, Konfiguration)? Wie beim Fork des Mixers; Einzelheiten `TODO_`.
-- [x] Ports, Seed, Labels und Domain-Verzeichnis: vom Owner am 9. Dezember 2026 freigegeben (Tabelle „Einstellungen“). Vor v1.0.0 gegen die Port-Übersicht der Plattform prüfen. Offen bleiben `PRELOAD_RESERVE` und `MAX_PREVIEW_STREAMS`.
+- [x] Ports, Seed, Labels und Domain-Verzeichnis: vom Owner am 9. Dezember 2026 freigegeben (Tabelle „Einstellungen“). Gegen die Port-Übersicht des mxl-stack geprüft (9. Dezember 2026): Web- und NMOS-Ports folgen dem Raster 8100 + 10n und 3242 + 10n, der Mixer hat 8190 und 3342, `8200` und `3352` sind das nächste freie Paar. Die TSL-Ports 8910 bis 8917 und die Ports des gemeinsamen MediaMTX bleiben unberührt. Offen bleiben `PRELOAD_RESERVE` und `MAX_PREVIEW_STREAMS`.
 - [ ] Die als (Vorschlag) markierten Details zu Cue-List-Player und Cartwall-Kachel: mit dem Owner bestätigen.
 
 **Reihenfolge** (MXL-Ausgang und NMOS früh, weil der Takt aus MXL kommt; Funktionen aus den Planungsgesprächen eingeordnet):
