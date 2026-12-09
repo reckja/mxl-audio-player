@@ -48,6 +48,13 @@ A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan p
 
 A small click-through dialog when adding a player, replacing the plain name prompt. Questions: kind (cue list or cartwall), name, colour; main output layout (mono to 7.1.4) and backing-track layout (stereo, none); click track (yes/no); timecode (yes/no, own mono LTC sender); panning (no / static / over time); Fader Start (yes/no, and which fader triggers it, once step 12 is agreed with the mixer); default behaviour after a cue (play next automatically or wait for the next Go). Each answer maps to a field of the player in `show.json` (new fields with defaults, so old shows still load) and the outputs it needs are created together with it. Built in pieces: the wizard shell with the answers that already exist (kind, name, colour, layouts, after-cue behaviour) comes with step 9, timecode with step 9, panning, click and Fader Start when their steps land (those questions stay hidden until then).
 
+## Idea from Jan: several backing tracks, BWF and compressed files (9 Dec)
+
+- A player may have several backing-track outputs (each stereo or mono), not just one.
+- Broadcast WAV: read the `bext` and iXML chunks; a polyphonic file (for example 5.1 main plus stereo backing plus click) is split by a track map per file (channel to output, taken from iXML track names when present, otherwise chosen in the import dialog and kept with the file in the library). Wave-Format-Extensible and RF64 for files over 4 GB.
+- MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
+Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
+
 ## Step 8 status
 
 Done: preview module (own thread per browser session: render, stereo downmix, Opus 10 ms at 128 kbit/s, RTSP publish), MediaMTX supervision and shared mode, preview API, «Vorhören» in the editor (WHEP client with retry), Dockerfile stage with a checksum-pinned MediaMTX.
