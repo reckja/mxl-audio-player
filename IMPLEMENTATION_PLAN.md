@@ -11,7 +11,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | In progress (show storage done, see below) |
 | 6 | Cartwall | In progress (first version, see below) |
-| 7 | Editing functions | Open |
+| 7 | Editing functions | In progress (first version, see below) |
 | 8 | Browser preview and PFL (WebRTC) | Open |
 | 9 | Timecode and LTC | Open |
 | 10 | MIDI and keyboard learn | Open |
@@ -39,6 +39,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 7 status
+
+Done: layer in/out, fades with curves (engine), analysis module (peak, LUFS per BS.1770-4 with K-weighting and both gates, tested against the 997 Hz calibration), editor dialog, thumbnails, normalise to peak or LUFS.
+
+Limits: loudness is measured over the whole file, not the played range; the envelope is computed on request from the decoded file (no cache on disk, long files take a moment); channel weights known for mono, stereo, 5.1 and 7.1, otherwise all channels count equally. Preview listening comes with step 8.
 
 ## Step 6 status
 

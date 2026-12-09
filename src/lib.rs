@@ -1,5 +1,6 @@
 //! MXL Audio Player: engine core (step 1 of SPECIFICATION.md).
 
+pub mod analysis;
 pub mod api;
 pub mod config;
 pub mod engine;

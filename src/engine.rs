@@ -433,6 +433,16 @@ impl Core {
                             if let Some(f) = voice.fade {
                                 g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
                             }
+                            if layer.fade_in > 0 || layer.fade_out > 0 {
+                                let off = (pos + k - done) as f32;
+                                if layer.fade_in > 0 && off < layer.fade_in as f32 {
+                                    g *= layer.curve.shape((off + 1.0) / layer.fade_in as f32);
+                                }
+                                let left = len as f32 - off;
+                                if layer.fade_out > 0 && left <= layer.fade_out as f32 {
+                                    g *= layer.curve.shape(left / layer.fade_out as f32);
+                                }
+                            }
                             if let Some(f) = voice.fade_in {
                                 g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
                             }
@@ -988,6 +998,63 @@ mod tests {
             core.shared.voice(1).is_none(),
             "a loop ends with its fade-out"
         );
+    }
+
+    #[test]
+    fn layer_fades_shape_both_ends_of_the_played_range() {
+        use crate::model::Curve;
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        let mut l = LayerSpec::new(steady(40), 0);
+        l.in_frame = 8;
+        l.out_frame = 40; // 32 frames played
+        l.fade_in = 8;
+        l.fade_out = 8;
+        l.curve = Curve::Linear;
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue { layers: vec![l] }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        for b in 0..4 {
+            core.render(b * 8);
+        }
+        let all: Vec<f32> = out
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, p)| p.clone())
+            .collect();
+        assert_eq!(all.len(), 32);
+        assert!(
+            all[0] > 0.0 && all[0] < all[7] && all[7] == 1.0,
+            "fade-in {:?}",
+            &all[..8]
+        );
+        assert!(all[8..24].iter().all(|v| *v == 1.0));
+        assert!(
+            all[24] == 1.0 && all[31] > 0.0 && all[31] < 0.2,
+            "fade-out {:?}",
+            &all[24..]
+        );
+        assert!(all[24..].windows(2).all(|w| w[1] < w[0]));
+    }
+
+    #[test]
+    fn curves_start_at_zero_end_at_one_and_rise() {
+        use crate::model::Curve;
+        for c in [Curve::Linear, Curve::Log, Curve::Scurve] {
+            assert!(c.shape(0.0).abs() < 1e-6, "{c:?}");
+            assert!((c.shape(1.0) - 1.0).abs() < 1e-6, "{c:?}");
+            let xs: Vec<f32> = (0..=20).map(|i| c.shape(i as f32 / 20.0)).collect();
+            assert!(xs.windows(2).all(|w| w[1] >= w[0]), "{c:?}");
+        }
+        assert!(Curve::Log.shape(0.5) < Curve::Linear.shape(0.5));
+        assert!((Curve::Scurve.shape(0.5) - 0.5).abs() < 1e-6);
     }
 
     #[test]
