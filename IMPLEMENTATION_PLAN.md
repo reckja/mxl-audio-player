@@ -5,7 +5,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | Step | Content | Status |
 | --- | --- | --- |
 | 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | In progress |
-| 1 | Engine core with MXL output, output assignment, cues with layers | Open |
+| 1 | Engine core with MXL output, output assignment, cues with layers | In progress (engine, MXL writer, sync test done; see below) |
 | 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | Open |
 | 3 | API and WebSocket (transport, meter, panic) | Open |
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Open |
@@ -47,3 +47,16 @@ None yet. Number each deviation here (D1, D2, ...).
 ## Open values (`TODO_`)
 
 Ports, `NMOS_SEED`, `NMOS_LABEL`, `MXL_OUTPUT_DOMAIN_DIR`, MediaMTX ports, config file name, endpoints for panic, mode, show and package export, `GET /api/v1/outputs`, DMF details. These are asked from the owner before step 1 and 2 start. The example manifests in `deploy/` follow once the ports are decided.
+
+## Step 1 status
+
+Done: audio thread on the TAI block clock, outputs with fixed channel counts (slots, set and removed at run time), voices with layers started at one common index, pause, resume, seek, stop, peak meter, garbage ring (no free in the audio thread), MXL flow writer and flow definition, WAV decoding (48 kHz). Measured: `tests/mxl_sync.rs` writes a 5.1, a stereo and a mono flow from one cue and finds the click at the same sample index in all 9 channels (5 runs, all passed; needs libmxl, run with `--ignored`). Unit tests drive the engine block by block.
+
+Open in step 1:
+- Resampling of 44.1 and 96 kHz files and more decoders (FLAC, MP3) in the preload step; WAV at 48 kHz only for now.
+- Fade-out on stop and panic (step 3), RMS and LUFS meters, `PLAYER_RT_PRIORITY` from the config (step 2; the engine already takes `rt_priority`).
+- Test on real-time scheduling and on a host with a correct TAI offset (the sandbox host has none; the test only needs both sides on the same clock).
+
+Deviations:
+- D1: libmxl is built with the system `fmt` and `spdlog` here (vcpkg downloads are blocked in the sandbox). CI and the image use `scripts/build-mxl.sh` as in the mixer.
+- D2: Start index `S` is the start of the next block the thread writes (about now), not now plus one commit. All layers share it, which is what the specification requires.
