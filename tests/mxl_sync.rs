@@ -22,14 +22,11 @@ struct Flow {
 }
 
 fn read_f32(bytes: (&[u8], &[u8])) -> Vec<f32> {
-    bytes
+    let all: Vec<u8> = bytes.0.iter().chain(bytes.1).copied().collect();
+    all.as_chunks::<4>()
         .0
         .iter()
-        .chain(bytes.1)
-        .copied()
-        .collect::<Vec<u8>>()
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .map(|b| f32::from_le_bytes(*b))
         .collect()
 }
 
