@@ -1,0 +1,625 @@
+//! The open REST and WebSocket API under `/api/v1` (V4). The web UI uses nothing
+//! else. With `API_TOKEN` set, every call that changes something needs
+//! `Authorization: Bearer <token>`; reading stays open.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::outputs::OutputDef;
+use crate::server::AppState;
+use crate::session::{CueDef, Error, Mode};
+
+type Shared = State<Arc<AppState>>;
+type Reply = Result<Json<Value>, ApiError>;
+
+pub struct ApiError(pub Error);
+
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        Self(e)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match self.0 {
+            Error::NotFound(_) => StatusCode::NOT_FOUND,
+            Error::Conflict(_) => StatusCode::CONFLICT,
+            Error::Invalid(_) => StatusCode::BAD_REQUEST,
+            Error::Engine(_) => StatusCode::SERVICE_UNAVAILABLE,
+        };
+        (status, Json(json!({ "error": self.0.to_string() }))).into_response()
+    }
+}
+
+pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/state", get(get_state))
+        .route("/openapi.json", get(openapi))
+        .route("/ws", get(ws))
+        .route("/panic", post(panic))
+        .route("/mode", get(get_mode).put(set_mode))
+        .route("/outputs", get(get_outputs).put(put_outputs))
+        .route("/players", get(get_players).post(create_player))
+        .route("/players/{id}", put(rename_player).delete(delete_player))
+        .route("/players/{id}/cues", put(put_cues))
+        .route("/players/{id}/go", post(go))
+        .route("/players/{id}/play", post(play))
+        .route("/players/{id}/pause", post(pause))
+        .route("/players/{id}/resume", post(resume))
+        .route("/players/{id}/stop", post(stop))
+        .route("/players/{id}/seek", post(seek))
+        .route("/players/{id}/select", post(select))
+        .route("/players/{id}/next", post(next))
+        .route("/players/{id}/prev", post(prev))
+        .route("/players/{id}/cues/{cue}/layers/{layer}", put(set_layer))
+        .layer(middleware::from_fn_with_state(state, auth))
+}
+
+/// Constant-time comparison, so the token does not leak through timing.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+async fn auth(State(app): Shared, req: Request, next: Next) -> Response {
+    let Some(token) = app.api_token.as_deref() else {
+        return next.run(req).await;
+    };
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        return next.run(req).await;
+    }
+    let given = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if given.is_some_and(|g| same(g.as_bytes(), token.as_bytes())) {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+            Json(json!({ "error": "missing or wrong API token" })),
+        )
+            .into_response()
+    }
+}
+
+/// Run `f` on the session; afterwards tell the WebSocket clients.
+fn with_session<T>(
+    app: &AppState,
+    f: impl FnOnce(&mut crate::session::Session) -> Result<T, Error>,
+) -> Result<T, ApiError> {
+    let r = {
+        let mut s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut s)
+    };
+    if r.is_ok() {
+        app.publish_state();
+    }
+    Ok(r?)
+}
+
+fn ok() -> Reply {
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn get_state(State(app): Shared) -> Json<Value> {
+    Json(app.state_json())
+}
+
+async fn get_mode(State(app): Shared) -> Json<Value> {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    Json(json!({ "mode": s.mode() }))
+}
+
+#[derive(Deserialize)]
+struct ModeBody {
+    mode: Mode,
+}
+
+async fn set_mode(State(app): Shared, Json(b): Json<ModeBody>) -> Reply {
+    with_session(&app, |s| {
+        s.set_mode(b.mode);
+        Ok(())
+    })?;
+    ok()
+}
+
+async fn panic(State(app): Shared) -> Reply {
+    with_session(&app, |s| s.panic())?;
+    ok()
+}
+
+async fn get_outputs(State(app): Shared) -> Json<Value> {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    Json(json!({ "outputs": s.outputs() }))
+}
+
+#[derive(Deserialize)]
+struct OutputsBody {
+    outputs: Vec<OutputDef>,
+}
+
+/// Apply: replaces the set of outputs. New outputs get a flow and an NMOS sender,
+/// removed ones lose both.
+async fn put_outputs(State(app): Shared, Json(b): Json<OutputsBody>) -> Reply {
+    let report = with_session(&app, |s| s.apply_outputs(&b.outputs))?;
+    if let Some(dir) = &app.state_dir {
+        if let Err(e) = crate::state::save_outputs(dir, &b.outputs) {
+            tracing::error!("saving the outputs failed: {e}");
+        }
+    }
+    Ok(Json(json!({
+        "added": report.added,
+        "removed": report.removed,
+        "relabelled": report.relabelled,
+    })))
+}
+
+async fn get_players(State(app): Shared) -> Json<Value> {
+    Json(app.state_json()["players"].clone())
+}
+
+#[derive(Deserialize)]
+struct NewPlayer {
+    id: String,
+    name: String,
+}
+
+async fn create_player(State(app): Shared, Json(b): Json<NewPlayer>) -> Reply {
+    with_session(&app, |s| s.create_player(&b.id, &b.name))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_player(State(app): Shared, Path(id): Path<String>, Json(b): Json<Rename>) -> Reply {
+    with_session(&app, |s| s.rename_player(&id, &b.name))?;
+    ok()
+}
+
+async fn delete_player(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.delete_player(&id))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct CuesBody {
+    cues: Vec<CueDef>,
+}
+
+/// Replace the cue list. The files are decoded first, outside the session lock.
+async fn put_cues(State(app): Shared, Path(id): Path<String>, Json(b): Json<CuesBody>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let files: Vec<String> = b
+        .cues
+        .iter()
+        .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
+        .collect();
+    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    with_session(&app, |s| s.set_cues(&id, b.cues))?;
+    ok()
+}
+
+#[derive(Deserialize, Default)]
+struct CueRef {
+    cue: Option<usize>,
+}
+
+async fn body_or_default(body: Option<Json<CueRef>>) -> CueRef {
+    body.map(|Json(b)| b).unwrap_or_default()
+}
+
+/// Go: start the standby cue and move the standby to the next one.
+async fn go(State(app): Shared, Path(id): Path<String>) -> Reply {
+    let voice = with_session(&app, |s| s.start(&id, None, true))?;
+    Ok(Json(json!({ "voice": voice })))
+}
+
+/// Play: start cue `cue` (or the standby cue) without moving the standby.
+async fn play(State(app): Shared, Path(id): Path<String>, body: Option<Json<CueRef>>) -> Reply {
+    let cue = body_or_default(body).await.cue;
+    let voice = with_session(&app, |s| s.start(&id, cue, false))?;
+    Ok(Json(json!({ "voice": voice })))
+}
+
+async fn pause(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.pause(&id))?;
+    ok()
+}
+
+async fn resume(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.resume(&id))?;
+    ok()
+}
+
+async fn stop(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.stop(&id))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct SeekBody {
+    /// Position in frames (48 kHz).
+    position: u64,
+}
+
+async fn seek(State(app): Shared, Path(id): Path<String>, Json(b): Json<SeekBody>) -> Reply {
+    with_session(&app, |s| s.seek(&id, b.position))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct SelectBody {
+    cue: usize,
+}
+
+async fn select(State(app): Shared, Path(id): Path<String>, Json(b): Json<SelectBody>) -> Reply {
+    with_session(&app, |s| s.select(&id, b.cue))?;
+    ok()
+}
+
+async fn next(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.step(&id, 1))?;
+    ok()
+}
+
+async fn prev(State(app): Shared, Path(id): Path<String>) -> Reply {
+    with_session(&app, |s| s.step(&id, -1))?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct LayerBody {
+    gain: f32,
+    #[serde(default)]
+    mute: bool,
+}
+
+async fn set_layer(
+    State(app): Shared,
+    Path((id, cue, layer)): Path<(String, usize, usize)>,
+    Json(b): Json<LayerBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_layer(&id, cue, layer, b.gain, b.mute))?;
+    ok()
+}
+
+// ---- WebSocket --------------------------------------------------------------
+
+/// One message `{"type":"state", ...}` when something changed, and ten times a
+/// second `{"type":"tick", "players":[...], "meters":{...}}`. Clients send nothing.
+async fn ws(State(app): Shared, upgrade: WebSocketUpgrade) -> Response {
+    upgrade.on_upgrade(move |socket| client(app, socket))
+}
+
+async fn client(app: Arc<AppState>, mut socket: WebSocket) {
+    let mut events = app.events.subscribe();
+    let hello = json!({ "type": "state", "state": app.state_json() }).to_string();
+    if socket.send(Message::text(hello)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Ok(text) => {
+                    if socket.send(Message::text(text)).await.is_err() {
+                        return;
+                    }
+                }
+                // Too slow: send the full state again, it replaces what was lost.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let full = json!({ "type": "state", "state": app.state_json() }).to_string();
+                    if socket.send(Message::text(full)).await.is_err() {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            },
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+/// The ticker: polls the session, publishes positions and meters. One task for all
+/// clients, because reading a meter resets it.
+pub async fn ticker(app: Arc<AppState>) {
+    let mut interval = tokio::time::interval(Duration::from_millis(100));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let (changed, tick) = {
+            let mut s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = s.poll();
+            let meters = s.meters();
+            let snap = s.snapshot();
+            let players: Vec<Value> = snap
+                .players
+                .iter()
+                .map(|p| {
+                    json!({
+                        "id": p.id,
+                        "state": p.state,
+                        "active": p.active,
+                    })
+                })
+                .collect();
+            (
+                changed,
+                json!({ "type": "tick", "players": players, "meters": meters }),
+            )
+        };
+        if changed {
+            app.publish_state();
+        }
+        let _ = app.events.send(tick.to_string());
+    }
+}
+
+// ---- OpenAPI -----------------------------------------------------------------
+
+async fn openapi() -> Json<Value> {
+    let op = |summary: &str, body: bool| {
+        let mut o = json!({
+            "summary": summary,
+            "security": [{}, { "bearer": [] }],
+            "responses": { "200": { "description": "ok" }, "400": { "description": "invalid" },
+                           "404": { "description": "not found" }, "409": { "description": "wrong state, for example show mode" } },
+        });
+        if body {
+            o["requestBody"] =
+                json!({ "content": { "application/json": { "schema": { "type": "object" } } } });
+        }
+        o
+    };
+    let id =
+        json!([{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }]);
+    Json(json!({
+        "openapi": "3.0.3",
+        "info": { "title": "MXL Audio Player API", "version": "1", "description": "Changing calls need `Authorization: Bearer <API_TOKEN>` when API_TOKEN is set. WebSocket: /api/v1/ws (messages `state` and `tick`). Positions are frames at 48 kHz, levels are dBFS." },
+        "components": { "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } } },
+        "paths": {
+            "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
+            "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
+            "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}", true) },
+            "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
+            "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name}", true) },
+            "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
+            "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/go": { "post": op("Start the standby cue, move standby on", false), "parameters": id },
+            "/api/v1/players/{id}/play": { "post": op("Start cue {cue?} without moving standby", true), "parameters": id },
+            "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
+            "/api/v1/players/{id}/resume": { "post": op("Resume", false), "parameters": id },
+            "/api/v1/players/{id}/stop": { "post": op("Stop", false), "parameters": id },
+            "/api/v1/players/{id}/seek": { "post": op("Seek {position}", true), "parameters": id },
+            "/api/v1/players/{id}/select": { "post": op("Select standby cue {cue}", true), "parameters": id },
+            "/api/v1/players/{id}/next": { "post": op("Standby to next cue", false), "parameters": id },
+            "/api/v1/players/{id}/prev": { "post": op("Standby to previous cue", false), "parameters": id },
+            "/api/v1/players/{id}/cues/{cue}/layers/{layer}": { "put": op("Layer level and mute {gain, mute}", true) },
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::tests::session;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use std::sync::Mutex;
+    use tower::ServiceExt;
+
+    fn app(token: Option<&str>) -> (Arc<AppState>, tempfile::TempDir) {
+        let (s, dir, _rec) = session();
+        let shared = s.shared();
+        let app = Arc::new(AppState {
+            shared,
+            node: None,
+            registration_required: false,
+            outputs_ready: std::sync::atomic::AtomicBool::new(true),
+            outputs: std::sync::atomic::AtomicUsize::new(2),
+            timing_trusted: true,
+            commit_samples: 240,
+            version: "test",
+            session: Arc::new(Mutex::new(s)),
+            events: tokio::sync::broadcast::channel(16).0,
+            api_token: token.map(String::from),
+            state_dir: None,
+        });
+        (app, dir)
+    }
+
+    async fn call(
+        app: &Arc<AppState>,
+        method: &str,
+        uri: &str,
+        body: Value,
+        auth: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(a) = auth {
+            req = req.header(header::AUTHORIZATION, a);
+        }
+        let res = crate::server::router(app.clone())
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_show_can_be_built_and_run_through_the_api() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"Player 1"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let cues = json!({"cues":[
+            {"name":"A","layers":[{"file":"long.wav","output":"main"}]},
+            {"name":"B","layers":[{"file":"short.wav","output":"aux"}]}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (st, b) = call(&app, "POST", "/api/v1/players/p1/go", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["standby"], 1);
+        assert_eq!(state["players"][0]["state"], "playing");
+        assert_eq!(state["outputs"].as_array().unwrap().len(), 2);
+        let (st, _) = call(&app, "POST", "/api/v1/panic", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["state"], "stopped");
+    }
+
+    #[tokio::test]
+    async fn errors_map_to_status_codes() {
+        let (app, _d) = app(None);
+        let (st, _) = call(&app, "POST", "/api/v1/players/none/go", json!({}), None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"BAD ID","name":"x"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"x"}),
+            None,
+        )
+        .await;
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"x"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p2","name":"x"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/cues",
+            json!({"cues":[{"name":"x","layers":[{"file":"../x.wav","output":"main"}]}]}),
+            None,
+        )
+        .await;
+        assert_ne!(st, StatusCode::OK);
+        let (st, _) = call(&app, "POST", "/api/v1/players", json!("garbage"), None).await;
+        assert!(st.is_client_error());
+    }
+
+    #[tokio::test]
+    async fn the_token_guards_changes_only() {
+        let (app, _d) = app(Some("secret"));
+        let (st, _) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "POST", "/api/v1/panic", json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/panic",
+            json!({}),
+            Some("Bearer wrong"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/panic",
+            json!({}),
+            Some("Bearer secret"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn websocket_style_events_carry_state_and_ticks() {
+        let (app, _d) = app(None);
+        let mut rx = app.events.subscribe();
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"x"}),
+            None,
+        )
+        .await;
+        let m: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(m["type"], "state");
+        assert_eq!(m["state"]["players"][0]["id"], "p1");
+        let t = tokio::spawn(ticker(app.clone()));
+        loop {
+            let m: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            if m["type"] == "tick" {
+                assert_eq!(m["meters"]["main"].as_array().unwrap().len(), 2);
+                break;
+            }
+        }
+        t.abort();
+    }
+
+    #[tokio::test]
+    async fn openapi_lists_the_endpoints() {
+        let (app, _d) = app(None);
+        let (st, b) = call(&app, "GET", "/api/v1/openapi.json", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(b["paths"]["/api/v1/panic"].is_object());
+    }
+}

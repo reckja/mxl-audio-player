@@ -1,8 +1,9 @@
 //! The web port: `/livez`, `/readyz` and `/metrics` (V7). The API, WebSocket and
 //! web UI join it in steps 3 and 4.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::http::{header, StatusCode};
@@ -11,6 +12,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 
 use crate::engine::Shared;
+use crate::session::Session;
 
 /// What the probes and the metrics read.
 pub struct AppState {
@@ -25,10 +27,34 @@ pub struct AppState {
     pub timing_trusted: bool,
     pub commit_samples: usize,
     pub version: &'static str,
+    pub session: Arc<Mutex<Session>>,
+    /// Messages for the WebSocket clients (already JSON).
+    pub events: tokio::sync::broadcast::Sender<String>,
+    /// `API_TOKEN`: required by the calls that change something.
+    pub api_token: Option<String>,
+    /// Where the outputs are kept; `None` in tests.
+    pub state_dir: Option<PathBuf>,
+}
+
+impl AppState {
+    /// Everything the UI shows, as the API returns it.
+    pub fn state_json(&self) -> serde_json::Value {
+        let s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::to_value(s.snapshot()).unwrap_or_default()
+    }
+
+    /// Tell the WebSocket clients that something changed.
+    pub fn publish_state(&self) {
+        if self.events.receiver_count() > 0 {
+            let msg = serde_json::json!({ "type": "state", "state": self.state_json() });
+            let _ = self.events.send(msg.to_string());
+        }
+    }
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
+        .nest("/api/v1", crate::api::router(state.clone()))
         .route("/livez", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))

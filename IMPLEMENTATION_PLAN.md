@@ -7,7 +7,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | In progress |
 | 1 | Engine core with MXL output, output assignment, cues with layers | In progress (engine, MXL writer, sync test done; see below) |
 | 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | In progress (done, see below) |
-| 3 | API and WebSocket (transport, meter, panic) | Open |
+| 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
 | 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Open |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Open |
 | 6 | Cartwall | Open |
@@ -39,6 +39,18 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 3 status
+
+Done: `session.rs` (players, cue lists, standby/Go, transport, mode, Apply guard, Panic), `api.rs` (REST, WebSocket, token, OpenAPI), engine fade/layer/position additions. Tested with a fake output backend (unit) and with real flows in the process test.
+
+Decisions and limits:
+- Cues exist in memory only until step 5 (show storage); outputs persist in `outputs.json` (D3). Audio comes from `LIBRARY_DIR` as 48 kHz WAV; decoded when the cue list is set, never at play time.
+- Several cues of one player may run at once (Go does not stop the previous cue); Pause, Resume, Stop and Seek act on all of them.
+- Show mode locks structure (players, cues, Apply); transport, level and mute stay usable.
+- Apply is refused while a layer uses a removed output or while something plays.
+- Token: calls that change something need it; reading (state, WebSocket, OpenAPI) is open. Revisit if the platform wants reads protected.
+- Not yet: timecode per player (step 9), show load/export (step 5), WebRTC (step 8).
 
 ## Step 2 status
 

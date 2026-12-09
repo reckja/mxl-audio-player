@@ -6,11 +6,13 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 
+use mxl_audio_player::api;
 use mxl_audio_player::config::{Config, MXL_REVISION};
 use mxl_audio_player::engine::{Engine, EngineConfig};
 use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
-use mxl_audio_player::outputs::Outputs;
+use mxl_audio_player::outputs::{NmosBackend, Outputs};
 use mxl_audio_player::server::{self, AppState};
+use mxl_audio_player::session::{ClipCache, Session};
 use mxl_audio_player::{state, timing};
 use mxl_nmos::{MxlDomain, Node, NodeImplementation};
 
@@ -126,7 +128,7 @@ async fn main() -> ExitCode {
         Err(e) => return fail(EX_UNAVAILABLE, e),
     };
     let shared = engine.shared().clone();
-    let engine = Arc::new(Mutex::new(engine));
+    let mut engine = engine;
 
     // NMOS node: IS-04 and IS-05 on NMOS_PORT. Sender activations are accepted;
     // the flows exist whether or not the sender is enabled (see the plan, V9).
@@ -158,12 +160,15 @@ async fn main() -> ExitCode {
     }
 
     let mut outputs = Outputs::new(instance, own.id, &config.nmos_seed, COMMIT_SAMPLES);
-    {
-        let mut engine = engine.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = outputs.apply(&mut engine, &node, &wanted_outputs) {
-            return fail(EX_CONFIG, format!("outputs: {e}"));
-        }
+    if let Err(e) = outputs.apply(&mut engine, &node, &wanted_outputs) {
+        return fail(EX_CONFIG, format!("outputs: {e}"));
     }
+    let output_count = outputs.len();
+    let session = Arc::new(Mutex::new(Session::new(
+        engine,
+        Box::new(NmosBackend::new(outputs, node.clone())),
+        Arc::new(ClipCache::new(config.library_dir.clone())),
+    )));
     node.restore(state::load_connections(&config.state_dir))
         .await;
     let nmos_server = match node.bind(nmos_addr).await {
@@ -178,11 +183,16 @@ async fn main() -> ExitCode {
         node: Some(node.clone()),
         registration_required: node.registration_required(),
         outputs_ready: AtomicBool::new(true),
-        outputs: AtomicUsize::new(outputs.len()),
+        outputs: AtomicUsize::new(output_count),
         timing_trusted,
         commit_samples: COMMIT_SAMPLES,
         version: env!("CARGO_PKG_VERSION"),
+        session: session.clone(),
+        events: tokio::sync::broadcast::channel(64).0,
+        api_token: config.api_token.clone(),
+        state_dir: Some(config.state_dir.clone()),
     });
+    let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     let web = tokio::spawn(async move {
         let _ = axum::serve(web_listener, server::router(app))
@@ -194,7 +204,7 @@ async fn main() -> ExitCode {
     tracing::info!(
         web = config.web_port,
         nmos = config.nmos_port,
-        outputs = outputs.len(),
+        outputs = output_count,
         "ready"
     );
 
@@ -203,11 +213,8 @@ async fn main() -> ExitCode {
 
     // Stop playing, end the flows, then leave the registry (V8).
     let shutdown = async {
-        {
-            let mut guard = engine.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = guard.send(mxl_audio_player::engine::Command::StopAll);
-            outputs.release_all(&mut guard);
-        }
+        ticker.abort();
+        session.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         node.shutdown(config.shutdown_timeout).await;
         let _ = stop_tx.send(true);
         let _ = web.await;
