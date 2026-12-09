@@ -1,11 +1,15 @@
 # Third-party notices
 
 Every third-party library that ends up in the image is listed here with its licence and version.
-The list is empty while the scaffold has no dependencies.
-
 | Library | Version | Licence | Used for |
 | --- | --- | --- | --- |
-| – | – | – | – |
+| mxl, mxl-sys (dmf-mxl/mxl, rev 218ddaa) | 0.1.0 | Apache-2.0 | MXL Rust bindings |
+| libmxl (dmf-mxl/mxl, rev 218ddaa) | 1.1 | Apache-2.0 | MXL shared library, built into the image, loaded at run time |
+| rtrb | 0.4 | MIT or Apache-2.0 | lock-free rings to the audio thread |
+| hound | 3.5 | Apache-2.0 | WAV decoding |
+| uuid, serde_json, libc, tracing | see Cargo.lock | MIT or Apache-2.0 | ids, JSON, system calls, logging |
+
+Code adapted from `LeeO86/mxl-audio-mixer` (MIT, Copyright (c) 2026 Adrian Hilber): `src/mxlio/` (library loading, domain handling, flow writer) and `scripts/build-mxl.sh`.
 
 Planned (not yet used, choose and record in step 1): an audio decoder (for example libsndfile, LGPL, dynamically linked, or pure-Rust decoders), libebur128 or a own implementation for LUFS (MIT), an Opus encoder for the browser preview, MediaMTX (MIT) for WHEP.
 

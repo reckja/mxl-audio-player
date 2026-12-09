@@ -42,6 +42,8 @@ Die Engine ist der zentrale Dienst. Sie hält die Player, spielt Audio mit einer
 
 **Timecode:** Pro Player ein Timecode-Generator (Start-Offset, Framerate, Free-Run oder an die Wiedergabe gekoppelt) und optional die Wiedergabe einer Timecode-Spur aus einer Datei. Die Ausgabe erfolgt als LTC-Audiosignal. Der LTC läuft als einzelner Audiokanal im NMOS-Routing der Plattform, als eigener Mono-Sender pro Player (Label z. B. `<Player> LTC`). Ein ST-2110-Timecode-Signal entsteht nicht im Player, sondern über ein Gateway der Plattform, das dafür um LTC erweitert werden muss.
 
+**Timecode-Anzeige im Web UI:** Das Web UI zeigt den Timecode jedes Players als `HH:MM:SS:FF`, live über den WebSocket (Zustand vom Server, nicht im Browser gerechnet). Dazu stehen Framerate, Modus (Free-Run oder gekoppelt) und Zustand (läuft, gestoppt). Die Anzeige ist im Player-Fenster eingebaut und lässt sich als grosse Einzelanzeige öffnen, die aus der Distanz lesbar ist. **(Vorschlag)** Zusätzlich ein Widget `timecode` (`?player=`, siehe V13).
+
 **Metering:** Pro Player und Ausgangskanal Peak, RMS und optional LUFS. Die Engine berechnet die Werte getrennt vom Audiopfad und sendet sie mehrmals pro Sekunde per WebSocket ans Web UI. Der Audiopfad darf davon nie beeinflusst werden.
 
 **Anforderungen an den Audiopfad:** Echtzeitfähig, keine Speicher-Allokation und keine Dateizugriffe im Audio-Thread, feste Puffergrösse, definierte Latenz. Alle Dateien einer Show liegen dekodiert im Arbeitsspeicher.
@@ -172,7 +174,7 @@ Das Web UI ist eine freie Arbeitsfläche. Es gibt genau ein Layout pro Projekt, 
 
 Der Player läuft auf einem Server, nicht am Arbeitsplatz. Damit man trotzdem überall hören kann, kommt das Vorhör-Signal per WebRTC direkt in den Browser. Das Verfahren ist dasselbe wie beim MXL Audio Mixer (Vorschau-Vertrag der Plattform, Anhang B.1 der Mixer-Spezifikation; Details vor der Umsetzung dort nachlesen).
 
-- **Technik wie beim Mixer:** Die Engine kodiert das Vorhör-Signal als Opus (Stereo, 10-ms-Frames, 128 kbit/s) und veröffentlicht es per RTSP an MediaMTX. Der Browser spielt es per WHEP ab. MediaMTX läuft entweder als eingebauter Kindprozess oder als geteilte Instanz der Plattform. Die Einstellungen heissen wie beim Mixer (`PREVIEW_PUBLISH_URL`, `PREVIEW_PATH_PREFIX`, `PREVIEW_WHEP_URL`, `MEDIAMTX_API_URL`, `MEDIAMTX_RTSP_PORT`, `MEDIAMTX_WHEP_PORT`, `MEDIAMTX_ICE_UDP_PORT`, `MEDIAMTX_BIN`); die Default-Werte der Ports sind `TODO_` (sie müssen sich von denen des Mixers unterscheiden, V6)
+- **Technik wie beim Mixer:** Die Engine kodiert das Vorhör-Signal als Opus (Stereo, 10-ms-Frames, 128 kbit/s) und veröffentlicht es per RTSP an MediaMTX. Der Browser spielt es per WHEP ab. MediaMTX läuft entweder als eingebauter Kindprozess oder als geteilte Instanz der Plattform. Die Einstellungen heissen wie beim Mixer (`PREVIEW_PUBLISH_URL`, `PREVIEW_PATH_PREFIX`, `PREVIEW_WHEP_URL`, `MEDIAMTX_API_URL`, `MEDIAMTX_RTSP_PORT`, `MEDIAMTX_WHEP_PORT`, `MEDIAMTX_ICE_UDP_PORT`, `MEDIAMTX_BIN`); die Default-Ports stehen in der Einstellungstabelle und unterscheiden sich von denen des Mixers (V6)
 - **Auf Abruf:** Ein Strom wird nur kodiert, solange jemand zuhört. Das UI meldet das regelmässig, nach einer Pause von einigen Sekunden stoppt die Engine den Strom
 - **Editor:** Beim Bearbeiten hört man die Datei mit In- und Out-Punkt, Fades und Pegel so, wie sie später klingt
 - **PFL-Knopf:** Pro Kachel, pro Cue und pro Layer. Ein Druck spielt die Datei im eigenen Browser an, ein zweiter stoppt sie
@@ -220,7 +222,7 @@ Alles, was das Web UI kann, läuft über eine offene API. Das Web UI ist ein Cli
 
 **Globale Befehle:** Panic, Show laden und exportieren, Mode-Wechsel (Endpunkte: `TODO_`).
 
-**Zustand per WebSocket:** Transportstatus, Position, aktiver Cue, Restzeit, Meter, Show- oder Edit-Mode, Fehlermeldungen.
+**Zustand per WebSocket:** Transportstatus, Position, aktiver Cue, Restzeit, Timecode (Wert, Framerate, Modus, Zustand), Meter, Show- oder Edit-Mode, Fehlermeldungen.
 
 **Fader Start:** Der Audio-Mixer der MXL-Plattform startet einen Player über die API, wenn der zugehörige Fader geöffnet wird, und stoppt oder pausiert ihn beim Schliessen (einstellbar). Der Mixer muss dafür Ereignisse „Fader geöffnet“ und „Fader geschlossen“ pro Kanal über seine API senden oder abfragbar machen; welcher Kanal welchen Player auslöst, wird zugeordnet. Die Endpunkte und die Rückmeldung werden mit dem Mixer abgestimmt, bevor sie umgesetzt werden.
 
@@ -232,7 +234,7 @@ Alles, was das Web UI kann, läuft über eine offene API. Das Web UI ist ein Cli
 
 Das Web UI läuft im Browser, auch auf Touch-Geräten, und zeigt mehrere Player gleichzeitig. Es ist eine Seite, beim Build ins Binary eingebettet, ohne CDN.
 
-- **Player-Ansicht:** Mehrere Player nebeneinander, jeder mit Transport, Playlist, aktuellem Cue, Wellenform, Restzeit und Timecode
+- **Player-Ansicht:** Mehrere Player nebeneinander, jeder mit Transport, Playlist, aktuellem Cue, Wellenform, Restzeit und Timecode (Timecode-Anzeige `HH:MM:SS:FF`, siehe „Timecode“)
 - **Meter:** Pro Ausgangskanal ein Pegelbalken (Peak und RMS, optional LUFS); bei Surround und Immersive entsprechend viele Balken, bei Backing-Tracks pro Stereospur
 - **Routing-Anzeige:** Neben jedem Ausgang steht, wohin er geroutet ist, zum Beispiel der Name des verbundenen NMOS-Receivers. Geroutet wird nicht im Player, sondern im NMOS-Controller der Plattform
 - **Playlisten:** Pro Player anlegen, ordnen, umbenennen, duplizieren
@@ -395,7 +397,7 @@ Die Plattform setzt Bildschirme aus Kacheln zusammen; eine Kachel ist das UI ein
 - Falscher Parameter → 400, unbekannte ID → 404, alles ausser GET auf `/widgets` → 405 mit `Allow: GET`.
 - Die Seite meldet sich beim Parent mit `postMessage({type: "widget-ready"})` nach dem ersten Zustand und `postMessage({type: "widget-size", w, h})`, wenn sich die gewünschte Grösse ändert.
 - Widgets sind live (WebSocket), touch-tauglich, ohne eigenen Scrollbalken bei `min_size` und brauchen keine eigene Navigation.
-- Vorgeschlagen: `transport` (`?player=`), `cartwall` (`?bank=`), `meters` (`?player=` oder `?outputs=`), `playlist` (`?player=`).
+- Vorgeschlagen: `transport` (`?player=`), `cartwall` (`?bank=`), `meters` (`?player=` oder `?outputs=`), `playlist` (`?player=`), `timecode` (`?player=`).
 - Umsetzung und Beispiele: unten.
 
 #### Umsetzung der Widgets
@@ -446,16 +448,16 @@ Die Details aus den bestehenden Funktionen.
 
 ## Einstellungen
 
-Alle Einstellungen in einer Tabelle (V1). Reihenfolge der Quellen: Umgebung, dann Datei (`PLAYER_CONFIG_FILE`, Name `TODO_`), dann Default. Ein Default, der hier `TODO_` heisst, ist noch nicht festgelegt und wird vor der Umsetzung mit dem Owner geklärt. Player, Ausgänge, Layout und Cues sind **keine** Einstellungen, sondern Teil der Show (V1).
+Alle Einstellungen in einer Tabelle (V1). Reihenfolge der Quellen: Umgebung, dann Datei (`PLAYER_CONFIG_FILE`), dann Default. Ein Default, der hier `TODO_` heisst, ist noch nicht festgelegt und wird vor der Umsetzung mit dem Owner geklärt. Player, Ausgänge, Layout und Cues sind **keine** Einstellungen, sondern Teil der Show (V1).
 
 | Einstellung | Default | Bedeutung | Wirkung |
 | --- | --- | --- | --- |
 | `STATE_DIR` | `/config` | Zustandsverzeichnis: SQLite-Datenbank, Show, Wiederherstellungszustand (V11) | Neustart |
 | `LIBRARY_DIR` | `/data/library` | Mediathek: Originaldateien und Wellenform (V11) | Neustart |
-| `WEB_PORT` | `TODO_` | Web UI, REST, WebSocket, `/livez`, `/readyz`, `/metrics`, Widgets | Neustart |
-| `NMOS_PORT` | `TODO_` | NMOS-Knoten (IS-04, IS-05); der NMOS-WebSocket liegt auf `NMOS_PORT`+1 | Neustart |
-| `NMOS_SEED` | `TODO_` | Ausgangswert aller NMOS-IDs und der Flow-IDs (UUIDv5) | Neustart |
-| `NMOS_LABEL` | `TODO_` | Label des NMOS-Knotens | Neustart |
+| `WEB_PORT` | `8200` | Web UI, REST, WebSocket, `/livez`, `/readyz`, `/metrics`, Widgets | Neustart |
+| `NMOS_PORT` | `3352` | NMOS-Knoten (IS-04, IS-05); der NMOS-WebSocket liegt auf `NMOS_PORT`+1 | Neustart |
+| `NMOS_SEED` | `<HOST_ID>-player` | Ausgangswert aller NMOS-IDs und der Flow-IDs (UUIDv5) | Neustart |
+| `NMOS_LABEL` | `<HOST_ID>` | Label des NMOS-Knotens | Neustart |
 | `NMOS_TAGS` | `{}` | JSON-Objekt Tag-Name → Liste von Strings, auf Node und Device | Neustart |
 | `NMOS_HOST_ADDRESS` | erste IPv4 ausser Loopback | IP-Literal, das angekündigt wird (V5) | Neustart |
 | `NMOS_REGISTRY_ADDRESS` | nicht gesetzt | Adresse der Registrierungs-API; nicht gesetzt: keine Registrierung | Neustart |
@@ -464,7 +466,7 @@ Alle Einstellungen in einer Tabelle (V1). Reihenfolge der Quellen: Umgebung, dan
 | `NMOS_QUERY_PORT` | Registrierungs-Port + 1 | Port der Query-API | Neustart |
 | `NMOS_DNS_SD` | `false` | `false` schaltet Suche und mDNS-Ankündigung ab (V4) | Neustart |
 | `MXL_DOMAIN_SCAN_PATH` | `/Volumes/mxl` | Elternverzeichnis der MXL-Domains | Neustart |
-| `MXL_OUTPUT_DOMAIN_DIR` | `TODO_` | Eigene Ausgangs-Domain, direkt unter dem Scan-Pfad | Neustart |
+| `MXL_OUTPUT_DOMAIN_DIR` | `<Scan-Pfad>/player-<erste 8 Hex der Domain-ID>` | Eigene Ausgangs-Domain, direkt unter dem Scan-Pfad | Neustart |
 | `MXL_OUTPUT_DOMAIN_ID` | UUIDv5 aus `NMOS_SEED` | ID der eigenen Ausgangs-Domain | Neustart |
 | `MXL_HISTORY_DURATION_NS` | `200000000` (200 ms) | History-Dauer der Flows in Nanosekunden | Neustart |
 | `MXL_CLEANUP_ON_EXIT` | `false` | Eigene Ausgangs-Domain bei SIGTERM entfernen (wie beim Mixer) | Neustart |
@@ -474,12 +476,12 @@ Alle Einstellungen in einer Tabelle (V1). Reihenfolge der Quellen: Umgebung, dan
 | `API_TOKEN` | nicht gesetzt (aus) | Ist es gesetzt, verlangen ändernde Aufrufe `Authorization: Bearer <token>`; ein Geheimnis, nie im Log oder Export | Neustart |
 | `WIDGET_FRAME_ANCESTORS` | `'self'` | Origins, die Widgets einbetten dürfen (V13) | Neustart |
 | `PREVIEW_PUBLISH_URL` | nicht gesetzt | RTSP-Basis des gemeinsamen MediaMTX. Nicht gesetzt: eingebauter MediaMTX | Neustart |
-| `PREVIEW_PATH_PREFIX` | `TODO_` | Pfad-Präfix aller Vorhör-Ströme | Neustart |
+| `PREVIEW_PATH_PREFIX` | `mxl-audio-player` | Pfad-Präfix aller Vorhör-Ströme | Neustart |
 | `PREVIEW_WHEP_URL` | nicht gesetzt | Öffentliche WHEP-Basis für den Browser; nicht gesetzt mit eingebautem MediaMTX: Host der Seite und `MEDIAMTX_WHEP_PORT` | Neustart |
 | `MEDIAMTX_API_URL` | nicht gesetzt | API des gemeinsamen MediaMTX, um Hörer zu zählen | Neustart |
-| `MEDIAMTX_RTSP_PORT` | `TODO_` | RTSP-Port des eingebauten MediaMTX (nur 127.0.0.1) | Neustart |
-| `MEDIAMTX_WHEP_PORT` | `TODO_` | WHEP-Port des eingebauten MediaMTX | Neustart |
-| `MEDIAMTX_ICE_UDP_PORT` | `TODO_` | WebRTC-ICE-UDP-Port des eingebauten MediaMTX | Neustart |
+| `MEDIAMTX_RTSP_PORT` | `8964` | RTSP-Port des eingebauten MediaMTX (nur 127.0.0.1) | Neustart |
+| `MEDIAMTX_WHEP_PORT` | `8609` | WHEP-Port des eingebauten MediaMTX | Neustart |
+| `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC-ICE-UDP-Port des eingebauten MediaMTX | Neustart |
 | `MEDIAMTX_BIN` | `mediamtx` | Programm des eingebauten MediaMTX | Neustart |
 | `MAX_PREVIEW_STREAMS` | `TODO_` | Höchstzahl gleichzeitiger Vorhör-Pfade (Name offen) | `TODO_` |
 
@@ -639,7 +641,7 @@ Nach jedem Schritt kurz:
 - [x] Panel-Integration: im Audio-Mixer; der Player liefert nur API und Zustand.
 - [x] Dynamische Player: Anlegen und Ausgangsbelegung im UI, wirksam mit Apply, die NMOS-Sender folgen (siehe „Bedienkonzept und Layout“).
 - [x] WebRTC-Vorhören: wie beim Audio-Mixer (Opus, RTSP an MediaMTX, WHEP im Browser).
-- [x] Programmiersprache: Rust, wie der MXL Audio Mixer (Entscheidung des Owners, 9. Dezember 2026). Die MXL-C-API wird per FFI angebunden. IS-04 und IS-05 sind in Rust gleichwertig umzusetzen (V3, V4, V9); `nmos-cpp` entfällt.
+- [x] Programmiersprache: Rust, wie der MXL Audio Mixer (Entscheidung des Owners, 9. Dezember 2026). Die MXL-C-API wird per FFI angebunden. IS-04 und IS-05 sind in Rust gleichwertig umzusetzen (V3, V4, V9); `nmos-cpp` entfällt. Der Player nutzt wie der Mixer die offiziellen MXL-Rust-Bindings (`mxl`, `mxl-sys`, Commit `218ddaa`) und den Crate `LeeO86/mxl-nmos` (MIT).
 
 **Offen** (mit dem Stand aus Sicht der Plattform):
 
@@ -651,7 +653,7 @@ Nach jedem Schritt kurz:
 - [ ] Vorhören im Betrieb: Wie erreichen die Browser den ICE-Port von MediaMTX (eigener Port, gemeinsamer MediaMTX der Plattform, TURN)? Mit dem Plattformbetrieb zu klären.
 - [ ] MIDI: Gleiches JSON-Format für die Zuordnungen wie beim Mixer? Mit dem Maintainer des Mixers abstimmen.
 - [ ] DMF-Paketierung: Welche Vorgaben gelten genau (Image-Aufbau, Konfiguration)? Wie beim Fork des Mixers; Einzelheiten `TODO_`.
-- [ ] Ports, Seed, Labels und die weiteren Defaults der Einstellungstabelle (alle `TODO_`).
+- [x] Ports, Seed, Labels und Domain-Verzeichnis: vom Owner am 9. Dezember 2026 freigegeben (Tabelle „Einstellungen“). Vor v1.0.0 gegen die Port-Übersicht der Plattform prüfen. Offen bleiben `PRELOAD_RESERVE` und `MAX_PREVIEW_STREAMS`.
 - [ ] Die als (Vorschlag) markierten Details zu Cue-List-Player und Cartwall-Kachel: mit dem Owner bestätigen.
 
 **Reihenfolge** (MXL-Ausgang und NMOS früh, weil der Takt aus MXL kommt; Funktionen aus den Planungsgesprächen eingeordnet):

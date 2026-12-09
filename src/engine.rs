@@ -1,0 +1,675 @@
+//! The audio engine: one real-time thread on the TAI block clock.
+//!
+//! Block n covers the sample indices `[start, start + commit)`. The thread sleeps
+//! until the TAI time of the end of the block, applies the pending commands,
+//! renders every output and writes the block. A cue that starts in block n starts
+//! at the same index `S = start` in every layer and in every output, so all
+//! layers are sample-aligned in all flows (SPECIFICATION.md, "Sample-genau über
+//! alle Layer auf der Plattform-Uhr"). The engine has no clock of its own.
+//!
+//! The control side talks to the thread through lock-free rings. The thread does
+//! not allocate, lock or touch files; objects it is done with go back to the
+//! control side through the garbage ring and are dropped there.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+use crate::model::{Cue, MAX_CHANNELS};
+use crate::timing;
+
+pub const MAX_OUTPUTS: usize = 128;
+pub const MAX_VOICES: usize = 64;
+const COMMAND_RING: usize = 256;
+const GARBAGE_RING: usize = 256;
+
+/// Destination of one output's blocks, normally an MXL flow writer.
+pub trait Sink: Send {
+    /// Write `count` samples per channel for the indices `[start, start + count)`.
+    /// `planar` holds the channels one after the other, `count` samples each.
+    fn write(&mut self, start: u64, count: usize, planar: &[f32]) -> Result<(), String>;
+}
+
+/// One output of the player: a fixed channel count and a sink.
+pub struct Output {
+    sink: Box<dyn Sink>,
+    channels: usize,
+    buf: Vec<f32>,
+}
+
+impl Output {
+    pub fn new(sink: Box<dyn Sink>, channels: usize, commit: usize) -> Result<Self, String> {
+        if channels == 0 || channels > MAX_CHANNELS {
+            return Err(format!("channel count {channels} not supported"));
+        }
+        Ok(Self {
+            sink,
+            channels,
+            buf: vec![0.0; channels * commit],
+        })
+    }
+}
+
+/// A message from the control side to the audio thread.
+pub enum Command {
+    /// Install (or with `None` remove) the output in `slot`.
+    SetOutput {
+        slot: usize,
+        output: Option<Box<Output>>,
+    },
+    /// Start `cue` as voice `id` at its position `start_pos` (frames). A voice with
+    /// the same id is replaced.
+    Play {
+        id: u64,
+        cue: Box<Cue>,
+        start_pos: u64,
+    },
+    Stop {
+        id: u64,
+    },
+    StopAll,
+    Pause {
+        id: u64,
+    },
+    Resume {
+        id: u64,
+    },
+    Seek {
+        id: u64,
+        pos: u64,
+    },
+}
+
+/// What the audio thread hands back for dropping on the control side.
+pub enum Garbage {
+    Cue(Box<Cue>),
+    Output(Box<Output>),
+}
+
+/// Counters and meters, readable from any thread.
+pub struct Shared {
+    pub blocks: AtomicU64,
+    /// Blocks where the thread woke up too late and re-synchronised.
+    pub late_blocks: AtomicU64,
+    /// Sink write errors.
+    pub write_errors: AtomicU64,
+    /// Commands that could not run (no free voice slot, bad slot).
+    pub rejected_commands: AtomicU64,
+    /// Garbage that did not fit the ring and was leaked.
+    pub leaked: AtomicU64,
+    pub voices: AtomicU32,
+    pub realtime: AtomicBool,
+    /// Peak of the last blocks per output slot and channel, f32 bits. Reset by
+    /// `take_peak`.
+    peaks: Vec<AtomicU32>,
+}
+
+impl Shared {
+    fn new() -> Self {
+        Self {
+            blocks: AtomicU64::new(0),
+            late_blocks: AtomicU64::new(0),
+            write_errors: AtomicU64::new(0),
+            rejected_commands: AtomicU64::new(0),
+            leaked: AtomicU64::new(0),
+            voices: AtomicU32::new(0),
+            realtime: AtomicBool::new(false),
+            peaks: (0..MAX_OUTPUTS * MAX_CHANNELS)
+                .map(|_| AtomicU32::new(0))
+                .collect(),
+        }
+    }
+
+    /// The peak (linear, 0..) of one output channel since the last call.
+    pub fn take_peak(&self, slot: usize, channel: usize) -> f32 {
+        f32::from_bits(self.peaks[slot * MAX_CHANNELS + channel].swap(0, Ordering::Relaxed))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Transport {
+    Playing,
+    Paused(u64),
+}
+
+struct Voice {
+    id: u64,
+    cue: Box<Cue>,
+    len: u64,
+    /// Index of position 0 of the cue (while playing).
+    base: i64,
+    transport: Transport,
+}
+
+/// The engine state the audio thread owns. Public so tests can drive it block by
+/// block without a thread.
+pub struct Core {
+    commit: usize,
+    outputs: Vec<Option<Box<Output>>>,
+    voices: Vec<Option<Voice>>,
+    garbage: rtrb::Producer<Garbage>,
+    shared: Arc<Shared>,
+}
+
+impl Core {
+    fn new(commit: usize, garbage: rtrb::Producer<Garbage>, shared: Arc<Shared>) -> Self {
+        Self {
+            commit,
+            outputs: (0..MAX_OUTPUTS).map(|_| None).collect(),
+            voices: (0..MAX_VOICES).map(|_| None).collect(),
+            garbage,
+            shared,
+        }
+    }
+
+    fn discard(&mut self, item: Garbage) {
+        if self.garbage.push(item).is_err() {
+            // Dropping here would free memory in the audio thread; leak instead.
+            self.shared.leaked.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn reject(&self) {
+        self.shared
+            .rejected_commands
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn find(&self, id: u64) -> Option<usize> {
+        self.voices
+            .iter()
+            .position(|v| v.as_ref().is_some_and(|v| v.id == id))
+    }
+
+    fn remove_voice(&mut self, i: usize) {
+        if let Some(voice) = self.voices[i].take() {
+            self.discard(Garbage::Cue(voice.cue));
+        }
+    }
+
+    /// Apply one command for the block that starts at index `start`.
+    pub fn apply(&mut self, command: Command, start: u64) {
+        match command {
+            Command::SetOutput { slot, output } => {
+                if slot >= MAX_OUTPUTS {
+                    return self.reject();
+                }
+                if let Some(old) = std::mem::replace(&mut self.outputs[slot], output) {
+                    self.discard(Garbage::Output(old));
+                }
+            }
+            Command::Play { id, cue, start_pos } => {
+                if let Some(i) = self.find(id) {
+                    self.remove_voice(i);
+                }
+                let Some(free) = self.voices.iter().position(Option::is_none) else {
+                    self.discard(Garbage::Cue(cue));
+                    return self.reject();
+                };
+                let len = cue.len() as u64;
+                self.voices[free] = Some(Voice {
+                    id,
+                    cue,
+                    len,
+                    base: start as i64 - start_pos as i64,
+                    transport: Transport::Playing,
+                });
+            }
+            Command::Stop { id } => {
+                if let Some(i) = self.find(id) {
+                    self.remove_voice(i);
+                }
+            }
+            Command::StopAll => {
+                for i in 0..self.voices.len() {
+                    self.remove_voice(i);
+                }
+            }
+            Command::Pause { id } => {
+                if let Some(i) = self.find(id) {
+                    if let Some(v) = self.voices[i].as_mut() {
+                        if let Transport::Playing = v.transport {
+                            let pos = (start as i64 - v.base).max(0) as u64;
+                            v.transport = Transport::Paused(pos);
+                        }
+                    }
+                }
+            }
+            Command::Resume { id } => {
+                if let Some(i) = self.find(id) {
+                    if let Some(v) = self.voices[i].as_mut() {
+                        if let Transport::Paused(pos) = v.transport {
+                            v.base = start as i64 - pos as i64;
+                            v.transport = Transport::Playing;
+                        }
+                    }
+                }
+            }
+            Command::Seek { id, pos } => {
+                if let Some(i) = self.find(id) {
+                    if let Some(v) = self.voices[i].as_mut() {
+                        match v.transport {
+                            Transport::Playing => v.base = start as i64 - pos as i64,
+                            Transport::Paused(_) => v.transport = Transport::Paused(pos),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Render and write the block `[start, start + commit)`.
+    pub fn render(&mut self, start: u64) {
+        let commit = self.commit;
+        for out in self.outputs.iter_mut().flatten() {
+            out.buf.fill(0.0);
+        }
+        for voice in self.voices.iter().flatten() {
+            if !matches!(voice.transport, Transport::Playing) {
+                continue;
+            }
+            let pos0 = start as i64 - voice.base;
+            for layer in &voice.cue.layers {
+                let gain = if layer.mute { 0.0 } else { layer.gain };
+                let Some(Some(out)) = self.outputs.get_mut(layer.output) else {
+                    continue;
+                };
+                let len = layer.len() as i64;
+                let k0 = (-pos0).max(0);
+                let k1 = (commit as i64).min(len - pos0);
+                if gain == 0.0 || k1 <= k0 {
+                    continue;
+                }
+                let clip_ch = layer.clip.channels;
+                for c in 0..clip_ch.min(out.channels) {
+                    let dst = &mut out.buf[c * commit..(c + 1) * commit];
+                    for k in k0..k1 {
+                        let frame = layer.in_frame + (pos0 + k) as usize;
+                        dst[k as usize] += layer.clip.data[frame * clip_ch + c] * gain;
+                    }
+                }
+            }
+        }
+        for (slot, out) in self.outputs.iter_mut().enumerate() {
+            let Some(out) = out else { continue };
+            for c in 0..out.channels {
+                let peak = out.buf[c * commit..(c + 1) * commit]
+                    .iter()
+                    .fold(0.0f32, |m, s| m.max(s.abs()));
+                self.shared.peaks[slot * MAX_CHANNELS + c]
+                    .fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+            if out.sink.write(start, commit, &out.buf).is_err() {
+                self.shared.write_errors.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        // Voices that played to their end leave.
+        let next = (start + commit as u64) as i64;
+        for i in 0..self.voices.len() {
+            let done = self.voices[i].as_ref().is_some_and(|v| {
+                matches!(v.transport, Transport::Playing) && v.base + v.len as i64 <= next
+            });
+            if done {
+                self.remove_voice(i);
+            }
+        }
+        let active = self.voices.iter().flatten().count() as u32;
+        self.shared.voices.store(active, Ordering::Relaxed);
+        self.shared.blocks.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Settings of the audio thread.
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    /// Commit size in samples (48 to 240 recommended).
+    pub commit_samples: usize,
+    /// SCHED_FIFO priority (1 to 49), or `None` for normal scheduling.
+    pub rt_priority: Option<u8>,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            commit_samples: 240,
+            rt_priority: None,
+        }
+    }
+}
+
+/// Control-side handle of the running engine.
+pub struct Engine {
+    commands: rtrb::Producer<Command>,
+    garbage: rtrb::Consumer<Garbage>,
+    shared: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    commit: usize,
+}
+
+impl Engine {
+    pub fn start(config: EngineConfig) -> Result<Self, String> {
+        if config.commit_samples == 0 || config.commit_samples > 4800 {
+            return Err("commit size must be 1 to 4800 samples".into());
+        }
+        if config.rt_priority.is_some_and(|p| p == 0 || p > 49) {
+            return Err("real-time priority must be 1 to 49".into());
+        }
+        let (commands, command_rx) = rtrb::RingBuffer::new(COMMAND_RING);
+        let (garbage_tx, garbage) = rtrb::RingBuffer::new(GARBAGE_RING);
+        let shared = Arc::new(Shared::new());
+        let stop = Arc::new(AtomicBool::new(false));
+        let core = Core::new(config.commit_samples, garbage_tx, shared.clone());
+        let thread = {
+            let stop = stop.clone();
+            let config = config.clone();
+            std::thread::Builder::new()
+                .name("audio".into())
+                .spawn(move || run(core, command_rx, stop, config))
+                .map_err(|e| format!("cannot start the audio thread: {e}"))?
+        };
+        Ok(Self {
+            commands,
+            garbage,
+            shared,
+            stop,
+            thread: Some(thread),
+            commit: config.commit_samples,
+        })
+    }
+
+    pub fn commit_samples(&self) -> usize {
+        self.commit
+    }
+
+    pub fn shared(&self) -> &Arc<Shared> {
+        &self.shared
+    }
+
+    /// Queue a command. Fails when the ring is full.
+    pub fn send(&mut self, command: Command) -> Result<(), String> {
+        self.commands
+            .push(command)
+            .map_err(|_| "command ring full".to_string())
+    }
+
+    /// Drop what the audio thread has handed back. Returns how many items.
+    /// Call this regularly from the control side.
+    pub fn drain_garbage(&mut self) -> usize {
+        let mut n = 0;
+        while let Ok(item) = self.garbage.pop() {
+            drop(item);
+            n += 1;
+        }
+        n
+    }
+
+    /// Stop the thread and wait for it.
+    pub fn shutdown(mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        self.drain_garbage();
+    }
+}
+
+fn set_realtime(priority: u8) -> bool {
+    let param = libc::sched_param {
+        sched_priority: i32::from(priority),
+    };
+    // SAFETY: valid sched_param; pid 0 is the calling thread.
+    unsafe { libc::sched_setscheduler(0, libc::SCHED_FIFO, &param) == 0 }
+}
+
+fn run(
+    mut core: Core,
+    mut commands: rtrb::Consumer<Command>,
+    stop: Arc<AtomicBool>,
+    config: EngineConfig,
+) {
+    if let Some(priority) = config.rt_priority {
+        let ok = set_realtime(priority);
+        core.shared.realtime.store(ok, Ordering::Relaxed);
+    }
+    let commit = config.commit_samples as u64;
+    // The first block starts one commit ahead of now.
+    let mut start = timing::index_at(timing::tai_ns()) + commit;
+    // Late by more than this (a block and a half) means resynchronising.
+    let tolerance = commit * 3 / 2;
+    while !stop.load(Ordering::Relaxed) {
+        timing::sleep_until_tai(timing::time_of(start + commit));
+        let now = timing::index_at(timing::tai_ns());
+        if now > start + commit + tolerance {
+            core.shared.late_blocks.fetch_add(1, Ordering::Relaxed);
+            start = now.saturating_sub(commit);
+        }
+        while let Ok(command) = commands.pop() {
+            core.apply(command, start);
+        }
+        core.render(start);
+        start += commit;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Clip, LayerSpec};
+    use std::sync::Mutex;
+
+    type Blocks = Arc<Mutex<Vec<(u64, Vec<f32>)>>>;
+
+    struct VecSink(Blocks);
+
+    impl Sink for VecSink {
+        fn write(&mut self, start: u64, _count: usize, planar: &[f32]) -> Result<(), String> {
+            self.0.lock().unwrap().push((start, planar.to_vec()));
+            Ok(())
+        }
+    }
+
+    const COMMIT: usize = 8;
+
+    fn core() -> (Core, rtrb::Consumer<Garbage>) {
+        let (tx, rx) = rtrb::RingBuffer::new(16);
+        (Core::new(COMMIT, tx, Arc::new(Shared::new())), rx)
+    }
+
+    fn output(core: &mut Core, slot: usize, channels: usize) -> Blocks {
+        let blocks: Blocks = Arc::default();
+        let out = Output::new(Box::new(VecSink(blocks.clone())), channels, COMMIT).unwrap();
+        core.apply(
+            Command::SetOutput {
+                slot,
+                output: Some(Box::new(out)),
+            },
+            0,
+        );
+        blocks
+    }
+
+    /// A click of 1.0 at frame `at` in a clip of `frames` frames.
+    fn click(channels: usize, frames: usize, at: usize) -> Arc<Clip> {
+        let mut data = vec![0.0; channels * frames];
+        for c in 0..channels {
+            data[at * channels + c] = 1.0;
+        }
+        Arc::new(Clip::new(channels, data).unwrap())
+    }
+
+    /// The indices where channel `c` of the written blocks is non-zero.
+    fn hits(blocks: &Blocks, channels: usize, c: usize) -> Vec<u64> {
+        let mut found = Vec::new();
+        for (start, planar) in blocks.lock().unwrap().iter() {
+            for k in 0..COMMIT {
+                if planar[c * COMMIT + k] != 0.0 {
+                    found.push(start + k as u64);
+                }
+            }
+            assert_eq!(planar.len(), channels * COMMIT);
+        }
+        found
+    }
+
+    #[test]
+    fn layers_in_different_outputs_start_at_the_same_index() {
+        let (mut core, _g) = core();
+        let a = output(&mut core, 0, 6);
+        let b = output(&mut core, 1, 2);
+        let c = output(&mut core, 2, 1);
+        let cue = Cue {
+            layers: vec![
+                LayerSpec::new(click(6, 20, 3), 0),
+                LayerSpec::new(click(2, 20, 3), 1),
+                LayerSpec::new(click(1, 20, 3), 2),
+            ],
+        };
+        core.render(1000);
+        let start = 1000 + COMMIT as u64;
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(cue),
+                start_pos: 0,
+            },
+            start,
+        );
+        for n in 0..4 {
+            core.render(start + n * COMMIT as u64);
+        }
+        let expect = vec![start + 3];
+        assert_eq!(hits(&a, 6, 0), expect);
+        assert_eq!(hits(&a, 6, 5), expect);
+        assert_eq!(hits(&b, 2, 1), expect);
+        assert_eq!(hits(&c, 1, 0), expect);
+    }
+
+    #[test]
+    fn gain_mute_and_in_out_apply() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        let clip = Arc::new(Clip::new(1, (0..16).map(|i| i as f32 / 16.0).collect()).unwrap());
+        let mut layer = LayerSpec::new(clip.clone(), 0);
+        layer.in_frame = 4;
+        layer.out_frame = 10;
+        layer.gain = 0.5;
+        let mut muted = LayerSpec::new(clip, 0);
+        muted.mute = true;
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer, muted],
+                }),
+                start_pos: 0,
+            },
+            0,
+        );
+        core.render(0);
+        core.render(COMMIT as u64);
+        let blocks = out.lock().unwrap();
+        let samples: Vec<f32> = blocks.iter().flat_map(|(_, p)| p.clone()).collect();
+        let expect: Vec<f32> = (4..10).map(|i| i as f32 / 16.0 * 0.5).collect();
+        assert_eq!(&samples[..6], &expect[..]);
+        assert!(samples[6..].iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn pause_resume_and_seek_move_all_layers_together() {
+        let (mut core, _g) = core();
+        let a = output(&mut core, 0, 1);
+        let b = output(&mut core, 1, 1);
+        // Clicks at frame 12 in both layers.
+        let cue = Cue {
+            layers: vec![
+                LayerSpec::new(click(1, 24, 12), 0),
+                LayerSpec::new(click(1, 24, 12), 1),
+            ],
+        };
+        core.apply(
+            Command::Play {
+                id: 7,
+                cue: Box::new(cue),
+                start_pos: 0,
+            },
+            0,
+        );
+        core.render(0); // position 0..8
+        core.apply(Command::Pause { id: 7 }, 8);
+        core.render(8);
+        core.render(16);
+        core.apply(Command::Resume { id: 7 }, 24);
+        core.render(24); // position 8..16: click at position 12 = index 28
+        core.apply(Command::Seek { id: 7, pos: 0 }, 32);
+        core.render(32); // position 0..8
+        core.render(40); // position 8..16: click again, index 44
+        assert_eq!(hits(&a, 1, 0), vec![28, 44]);
+        assert_eq!(hits(&b, 1, 0), vec![28, 44]);
+    }
+
+    #[test]
+    fn finished_voices_leave_and_go_to_garbage() {
+        let (mut core, mut garbage) = core();
+        output(&mut core, 0, 1);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(click(1, 4, 0), 0)],
+                }),
+                start_pos: 0,
+            },
+            0,
+        );
+        core.render(0);
+        assert_eq!(core.shared.voices.load(Ordering::Relaxed), 0);
+        assert!(matches!(garbage.pop(), Ok(Garbage::Cue(_))));
+    }
+
+    #[test]
+    fn a_full_voice_table_rejects_and_keeps_running() {
+        let (mut core, _g) = {
+            let (tx, rx) = rtrb::RingBuffer::new(MAX_VOICES * 2 + 8);
+            (Core::new(COMMIT, tx, Arc::new(Shared::new())), rx)
+        };
+        output(&mut core, 0, 1);
+        for id in 0..=MAX_VOICES as u64 {
+            core.apply(
+                Command::Play {
+                    id,
+                    cue: Box::new(Cue {
+                        layers: vec![LayerSpec::new(click(1, 1000, 0), 0)],
+                    }),
+                    start_pos: 0,
+                },
+                0,
+            );
+        }
+        assert_eq!(core.shared.rejected_commands.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn peak_is_reported_per_channel() {
+        let (mut core, _g) = core();
+        output(&mut core, 0, 2);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![{
+                        let mut l = LayerSpec::new(click(1, 4, 0), 0);
+                        l.gain = 0.25;
+                        l
+                    }],
+                }),
+                start_pos: 0,
+            },
+            0,
+        );
+        core.render(0);
+        assert_eq!(core.shared.take_peak(0, 0), 0.25);
+        assert_eq!(core.shared.take_peak(0, 1), 0.0);
+        assert_eq!(core.shared.take_peak(0, 0), 0.0);
+    }
+}
