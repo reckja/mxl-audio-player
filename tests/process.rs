@@ -69,6 +69,8 @@ impl Setup {
             .env("NMOS_PORT", self.nmos.to_string())
             .env("NMOS_HOST_ADDRESS", "192.0.2.10")
             .env("MXL_CLEANUP_ON_EXIT", "true")
+            // no built-in MediaMTX in these tests (its ports are fixed)
+            .env("PREVIEW_PUBLISH_URL", "rtsp://127.0.0.1:1")
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         for (k, v) in extra {
