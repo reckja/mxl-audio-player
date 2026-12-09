@@ -1,0 +1,49 @@
+# Implementation plan
+
+Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone ends with measured acceptance criteria and a report to the owner.
+
+| Step | Content | Status |
+| --- | --- | --- |
+| 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | In progress |
+| 1 | Engine core with MXL output, output assignment, cues with layers | Open |
+| 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | Open |
+| 3 | API and WebSocket (transport, meter, panic) | Open |
+| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Open |
+| 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Open |
+| 6 | Cartwall | Open |
+| 7 | Editing functions | Open |
+| 8 | Browser preview and PFL (WebRTC) | Open |
+| 9 | Timecode and LTC | Open |
+| 10 | MIDI and keyboard learn | Open |
+| 11 | Widgets | Open |
+| 12 | Fader Start and panel control (after agreement with the mixer) | Open |
+| 13 | Acceptance V1 to V14, then v1.0.0 | Open |
+
+## Platform contract V1 to V14
+
+Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
+
+| Rule | Summary | Status | Evidence |
+| --- | --- | --- | --- |
+| V1 | Configuration via env and JSON file, exit code 78, one settings table, STATE_DIR / LIBRARY_DIR, no secrets in log or export | Gap | – |
+| V2 | MXL domains and flows, history duration, float32 48 kHz, flows created and removed on Apply, TAI check | Gap | – |
+| V3 | Stable NMOS IDs from NMOS_SEED and stable output keys, labels, NMOS_LABEL, NMOS_TAGS | Gap | – |
+| V4 | Registry without DNS-SD | Gap | – |
+| V5 | IP literals only in announced addresses | Gap | – |
+| V6 | All ports configurable, exit code 75 on bind failure | Gap | – |
+| V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Gap | – |
+| V8 | Clean shutdown on SIGTERM, exit code 143 | Gap | – |
+| V9 | IS-05 (BCP-007-03), routing display via Query API | Gap | – |
+| V10 | Config export and import (JSON), package export (ZIP) | Gap | – |
+| V11 | State and library separated, SQLite online backup, chunked uploads | Gap | – |
+| V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
+| V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
+| V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Deviations from the specification
+
+None yet. Number each deviation here (D1, D2, ...).
+
+## Open values (`TODO_`)
+
+Ports, `NMOS_SEED`, `NMOS_LABEL`, `MXL_OUTPUT_DOMAIN_DIR`, MediaMTX ports, config file name, endpoints for panic, mode, show and package export, `GET /api/v1/outputs`, DMF details. These are asked from the owner before step 1 and 2 start. The example manifests in `deploy/` follow once the ports are decided.
