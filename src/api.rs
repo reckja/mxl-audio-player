@@ -154,7 +154,15 @@ struct OutputsBody {
 /// Apply: replaces the set of outputs. New outputs get a flow and an NMOS sender,
 /// removed ones lose both.
 async fn put_outputs(State(app): Shared, Json(b): Json<OutputsBody>) -> Reply {
-    let report = with_session(&app, |s| s.apply_outputs(&b.outputs))?;
+    let wanted = b.outputs.clone();
+    let worker = app.clone();
+    // Apply sleeps while the engine hands writers back: keep it off the async workers.
+    let report =
+        tokio::task::spawn_blocking(move || with_session(&worker, |s| s.apply_outputs(&wanted)))
+            .await
+            .map_err(|e| Error::Engine(e.to_string()))??;
+    app.outputs
+        .store(b.outputs.len(), std::sync::atomic::Ordering::Relaxed);
     if let Some(dir) = &app.state_dir {
         if let Err(e) = crate::state::save_outputs(dir, &b.outputs) {
             tracing::error!("saving the outputs failed: {e}");

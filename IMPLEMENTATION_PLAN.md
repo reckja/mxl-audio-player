@@ -50,6 +50,7 @@ Decisions and limits:
 - Show mode locks structure (players, cues, Apply); transport, level and mute stay usable.
 - Apply is refused while a layer uses a removed output or while something plays.
 - Token: calls that change something need it; reading (state, WebSocket, OpenAPI) is open. Revisit if the platform wants reads protected.
+- Review findings fixed: Apply waits for fade tails, voice limit answers 409, resume shows the intended state. Known: a parallel `PUT cues` on another player can evict freshly loaded files (retry works).
 - Not yet: timecode per player (step 9), show load/export (step 5), WebRTC (step 8).
 
 ## Step 2 status

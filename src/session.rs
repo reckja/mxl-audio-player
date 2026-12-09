@@ -297,10 +297,17 @@ impl Session {
                 }
             }
         }
-        for p in self.players.values() {
-            if !p.active.is_empty() {
-                return Err(Error::Conflict("stop all players before Apply".into()));
-            }
+        // Nothing may play, not even a fade tail: a new output can reuse the slot of
+        // a removed one. This also means a Panic never waits behind an Apply.
+        let playing = self.players.values().any(|p| !p.active.is_empty())
+            || self
+                .engine
+                .shared()
+                .voices
+                .load(std::sync::atomic::Ordering::Relaxed)
+                > 0;
+        if playing {
+            return Err(Error::Conflict("stop all players before Apply".into()));
         }
         self.backend
             .apply(&mut self.engine, wanted)
@@ -443,6 +450,18 @@ impl Session {
             .ok_or_else(|| Error::NotFound(format!("cue {index}")))?
             .clone();
         let (cue, length) = self.build_cue(&def)?;
+        let running = self
+            .engine
+            .shared()
+            .voices
+            .load(std::sync::atomic::Ordering::Relaxed) as usize;
+        let known: usize = self.players.values().map(|p| p.active.len()).sum();
+        if running.max(known) >= crate::engine::MAX_VOICES {
+            return Err(Error::Conflict(format!(
+                "{} cues are already running, the limit is reached",
+                crate::engine::MAX_VOICES
+            )));
+        }
         let voice = self.next_voice;
         self.next_voice += 1;
         self.send(Command::Play {
@@ -629,10 +648,13 @@ impl Session {
                         ActiveState {
                             voice: a.voice,
                             cue: a.cue,
+                            // Right after a command the intended state counts; the
+                            // engine needs a block to follow.
                             state: match info {
+                                _ if a.since.elapsed() < SETTLE => a.intent,
                                 Some(i) if i.paused => Transport::Paused,
-                                Some(_) if a.since.elapsed() >= SETTLE => Transport::Playing,
-                                _ => a.intent,
+                                Some(_) => Transport::Playing,
+                                None => a.intent,
                             },
                             position: info.map_or(0, |i| i.pos),
                             length: a.length,
@@ -1007,6 +1029,31 @@ pub(crate) mod tests {
         wait(|| s.meters()["main"][0] > -7.0);
         let m = s.meters();
         assert_eq!(m["aux"], vec![-120.0]);
+    }
+
+    #[test]
+    fn a_fade_tail_blocks_apply_and_the_voice_limit_is_enforced() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        s.start("p1", None, false).unwrap();
+        wait(|| s.engine.shared().voices.load(Ordering::Relaxed) == 1);
+        s.panic().unwrap();
+        assert!(matches!(
+            s.apply_outputs(&[out("main", 2)]),
+            Err(Error::Conflict(_))
+        ));
+        wait(|| s.engine.shared().voices.load(Ordering::Relaxed) == 0);
+        s.apply_outputs(&[out("main", 2), out("x", 2)]).unwrap();
+        for _ in 0..crate::engine::MAX_VOICES {
+            s.start("p1", None, false).unwrap();
+        }
+        assert!(matches!(
+            s.start("p1", None, false),
+            Err(Error::Conflict(_))
+        ));
     }
 
     #[test]
