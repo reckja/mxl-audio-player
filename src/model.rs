@@ -62,6 +62,31 @@ impl Clip {
     }
 }
 
+/// Shape of a fade. Written for this project from the usual definitions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Curve {
+    /// Gain rises in a straight line.
+    #[default]
+    Linear,
+    /// Straight in dB: equal steps in loudness (60 dB range).
+    Log,
+    /// Smooth start and end (smoothstep).
+    Scurve,
+}
+
+impl Curve {
+    /// Gain for the fade position `x` in 0..=1 (0 silent, 1 full).
+    pub fn shape(self, x: f32) -> f32 {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => x,
+            Self::Log => (10f32.powf(-3.0 * (1.0 - x)) - 0.001) / 0.999,
+            Self::Scurve => x * x * (3.0 - 2.0 * x),
+        }
+    }
+}
+
 /// One layer of a cue: a clip routed to one output slot of the player.
 #[derive(Debug, Clone)]
 pub struct LayerSpec {
@@ -73,6 +98,10 @@ pub struct LayerSpec {
     /// Played range of the clip in frames, `in_frame..out_frame` (non-destructive).
     pub in_frame: usize,
     pub out_frame: usize,
+    /// Fades inside the played range, in samples (0: none).
+    pub fade_in: u32,
+    pub fade_out: u32,
+    pub curve: Curve,
 }
 
 impl LayerSpec {
@@ -86,6 +115,9 @@ impl LayerSpec {
             mute: false,
             in_frame: 0,
             out_frame,
+            fade_in: 0,
+            fade_out: 0,
+            curve: Curve::Linear,
         }
     }
 

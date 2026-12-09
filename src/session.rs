@@ -148,6 +148,13 @@ pub struct LayerDef {
     pub in_frame: Option<usize>,
     #[serde(default)]
     pub out_frame: Option<usize>,
+    /// Fades at the ends of the played range.
+    #[serde(default)]
+    pub fade_in_ms: u32,
+    #[serde(default)]
+    pub fade_out_ms: u32,
+    #[serde(default)]
+    pub curve: crate::model::Curve,
 }
 
 fn one() -> f32 {
@@ -555,6 +562,11 @@ impl Session {
                         l.file, clip.channels, out.key, out.channels
                     )));
                 }
+                if l.fade_in_ms > MAX_FADE_MS || l.fade_out_ms > MAX_FADE_MS {
+                    return Err(Error::Invalid(format!(
+                        "fades are at most {MAX_FADE_MS} ms"
+                    )));
+                }
                 let (a, b) = (l.in_frame.unwrap_or(0), l.out_frame.unwrap_or(clip.frames));
                 if a >= b || b > clip.frames {
                     return Err(Error::Invalid(format!(
@@ -714,6 +726,9 @@ impl Session {
             spec.mute = l.mute;
             spec.in_frame = l.in_frame.unwrap_or(0);
             spec.out_frame = l.out_frame.unwrap_or(spec.out_frame);
+            spec.fade_in = l.fade_in_ms.saturating_mul(48);
+            spec.fade_out = l.fade_out_ms.saturating_mul(48);
+            spec.curve = l.curve;
             layers.push(spec);
         }
         let cue = Cue { layers };
@@ -1297,6 +1312,9 @@ pub(crate) mod tests {
                 mute: false,
                 in_frame: None,
                 out_frame: None,
+                fade_in_ms: 0,
+                fade_out_ms: 0,
+                curve: Default::default(),
             }],
         }
     }

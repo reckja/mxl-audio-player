@@ -49,6 +49,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/openapi.json", get(openapi))
         .route("/ws", get(ws))
         .route("/show", get(get_show).put(put_show))
+        .route("/analysis", get(get_analysis))
         .route("/library", get(get_library))
         .route(
             "/library/{*name}",
@@ -400,6 +401,61 @@ async fn put_show(State(app): Shared, Json(show): Json<crate::session::ShowFile>
     })))
 }
 
+// ---- Analysis for the editor -------------------------------------------------------
+
+#[derive(Deserialize)]
+struct AnalysisQuery {
+    file: String,
+    /// First frame of the envelope (default 0).
+    from: Option<usize>,
+    /// End frame of the envelope (default: the end of the file).
+    to: Option<usize>,
+    /// Number of envelope buckets (default 1000, at most 20000).
+    buckets: Option<usize>,
+    /// `1`: also peak and loudness (needs a pass over the whole file).
+    stats: Option<u8>,
+}
+
+/// Waveform envelope of a library file (min and max per bucket, all channels
+/// together) and, on request, peak and integrated loudness (LUFS).
+async fn get_analysis(
+    State(app): Shared,
+    axum::extract::Query(q): axum::extract::Query<AnalysisQuery>,
+) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let clip = clips.load(&q.file)?;
+        let from = q.from.unwrap_or(0);
+        let to = q.to.unwrap_or(clip.frames);
+        let mut v = json!({
+            "file": q.file,
+            "channels": clip.channels,
+            "frames": clip.frames,
+            "duration": clip.frames as f64 / 48_000.0,
+            "from": from.min(clip.frames),
+            "to": to.min(clip.frames),
+            "envelope": crate::analysis::envelope(&clip, from, to, q.buckets.unwrap_or(1000)),
+        });
+        if q.stats == Some(1) {
+            let st = crate::analysis::analyze(&clip);
+            v["peak"] = json!(st.peak);
+            v["peak_db"] = json!(if st.peak > 0.0 {
+                Some(20.0 * f64::from(st.peak).log10())
+            } else {
+                None
+            });
+            v["lufs"] = json!(st.lufs);
+        }
+        Ok(v)
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
 // ---- Library (files; the full media library follows in step 5) --------------------
 
 fn is_wav(path: &std::path::Path) -> bool {
@@ -651,6 +707,7 @@ async fn openapi() -> Json<Value> {
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
+            "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
@@ -811,6 +868,42 @@ mod tests {
         assert_eq!(st, StatusCode::NOT_FOUND);
         let (st, _) = call(&app, "POST", "/api/v1/players/w/go", json!({}), None).await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn the_analysis_returns_an_envelope_and_stats() {
+        let (app, _d) = app(None);
+        let (st, b) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=long.wav&buckets=50&stats=1",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["envelope"].as_array().unwrap().len(), 50);
+        assert_eq!(b["channels"], 2);
+        assert!((b["peak"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+        assert!(b["lufs"].is_null() || b["lufs"].is_number());
+        let (st, _) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=../x.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=nope.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
