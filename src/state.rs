@@ -38,6 +38,23 @@ pub fn load_connections(dir: &Path) -> Vec<SavedConnection> {
         .unwrap_or_default()
 }
 
+/// The show: outputs, players, cues, mode. Written after every change.
+pub fn save_show(dir: &Path, show: &crate::session::ShowFile) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(show).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("show.json"), &json)
+}
+
+/// `Ok(None)` when there is no show yet.
+pub fn load_show(dir: &Path) -> Result<Option<crate::session::ShowFile>, String> {
+    match std::fs::read(dir.join("show.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| format!("show.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("show.json: {e}")),
+    }
+}
+
 /// The outputs of the player. Until the show is stored (step 5) this file is the
 /// only place that keeps them (deviation D3 in IMPLEMENTATION_PLAN.md).
 pub fn save_outputs(dir: &Path, outputs: &[OutputDef]) -> Result<(), String> {

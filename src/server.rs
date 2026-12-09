@@ -43,6 +43,21 @@ impl AppState {
         serde_json::to_value(s.snapshot()).unwrap_or_default()
     }
 
+    /// Write the show to `STATE_DIR` (after every change).
+    pub fn save_show(&self) {
+        let Some(dir) = &self.state_dir else {
+            return;
+        };
+        let show = self
+            .session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .export_show();
+        if let Err(e) = crate::state::save_show(dir, &show) {
+            tracing::error!("saving the show failed: {e}");
+        }
+    }
+
     /// Tell the WebSocket clients that something changed.
     pub fn publish_state(&self) {
         if self.events.receiver_count() > 0 {

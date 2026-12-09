@@ -19,7 +19,7 @@ LD_LIBRARY_PATH=/opt/mxl/lib HOST_ID=dev MXL_DOMAIN_SCAN_PATH=/tmp/p/scan STATE_
 # then open http://localhost:8200
 ```
 
-Players and cues are kept in memory until the show storage (step 5) exists; outputs persist.
+The show (outputs, players, cues, mode) is saved to `STATE_DIR/show.json` after every change and restored at start. `GET /api/v1/show` exports it, `PUT` loads it (the web UI has buttons). Audio files are not part of the JSON; the ZIP package with audio follows.
 
 Outputs come from `STATE_DIR/outputs.json` until the show exists, for example:
 

@@ -281,3 +281,58 @@ fn the_api_plays_a_cue_into_the_flows_and_panic_stops_it() {
     term(&child);
     assert_eq!(wait_code(&mut child), 143);
 }
+
+#[test]
+#[ignore = "needs libmxl; run with --ignored"]
+fn the_show_survives_a_restart() {
+    let setup = Setup::new();
+    let library = tempfile::tempdir().unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(library.path().join("a.wav"), spec).unwrap();
+    for _ in 0..48_000 {
+        w.write_sample(100i16).unwrap();
+    }
+    w.finalize().unwrap();
+    let lib = library.path().to_str().unwrap();
+
+    let mut child = setup.spawn(&[("LIBRARY_DIR", lib)]);
+    setup.wait_ready();
+    let web = setup.web;
+    assert_eq!(
+        request(
+            web,
+            "POST",
+            "/api/v1/players",
+            r#"{"id":"p1","name":"One"}"#
+        )
+        .0,
+        200
+    );
+    let cues = r#"{"cues":[{"name":"a","layers":[{"file":"a.wav","output":"player-1/click"}]},{"name":"b","layers":[{"file":"a.wav","output":"player-1/click","gain":0.5}]}]}"#;
+    assert_eq!(request(web, "PUT", "/api/v1/players/p1/cues", cues).0, 200);
+    assert_eq!(
+        request(web, "POST", "/api/v1/players/p1/select", r#"{"cue":1}"#).0,
+        200
+    );
+    let (_, before) = request(web, "GET", "/api/v1/show", "");
+    term(&child);
+    assert_eq!(wait_code(&mut child), 143);
+
+    let mut child = setup.spawn(&[("LIBRARY_DIR", lib)]);
+    setup.wait_ready();
+    let (_, after) = request(web, "GET", "/api/v1/show", "");
+    assert_eq!(before, after);
+    assert!(
+        after.contains("\"standby\": 1") || after.contains("\"standby\":1"),
+        "{after}"
+    );
+    // and it plays
+    assert_eq!(request(web, "POST", "/api/v1/players/p1/go", "{}").0, 200);
+    term(&child);
+    assert_eq!(wait_code(&mut child), 143);
+}

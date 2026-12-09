@@ -54,9 +54,17 @@ async fn main() -> ExitCode {
     if let Err(e) = domain::check_scan_path(&config.scan_path) {
         return fail(EX_CONFIG, e);
     }
-    let wanted_outputs = match state::load_outputs(&config.state_dir) {
-        Ok(o) => o,
+    let stored_show = match state::load_show(&config.state_dir) {
+        Ok(s) => s,
         Err(e) => return fail(EX_CONFIG, e),
+    };
+    // The show keeps the outputs; `outputs.json` is only the seed before a show exists.
+    let wanted_outputs = match &stored_show {
+        Some(show) => show.outputs.clone(),
+        None => match state::load_outputs(&config.state_dir) {
+            Ok(o) => o,
+            Err(e) => return fail(EX_CONFIG, e),
+        },
     };
 
     // Every port is checked before the output domain is created, so a busy port
@@ -169,6 +177,16 @@ async fn main() -> ExitCode {
         Box::new(NmosBackend::new(outputs, node.clone())),
         Arc::new(ClipCache::new(config.library_dir.clone())),
     )));
+    if let Some(show) = &stored_show {
+        let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
+        for file in show.files() {
+            if let Err(e) = s.clips().load(&file) {
+                tracing::warn!("show file not available: {e}");
+            }
+        }
+        s.restore_players(show);
+        tracing::info!(players = show.players.len(), "show restored");
+    }
     node.restore(state::load_connections(&config.state_dir))
         .await;
     let nmos_server = match node.bind(nmos_addr).await {

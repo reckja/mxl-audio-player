@@ -220,7 +220,7 @@ Alles, was das Web UI kann, läuft über eine offene API. Das Web UI ist ein Cli
 
 **Befehle pro Kachel:** Trigger, Stop, Fade-out.
 
-**Globale Befehle:** Panic, Show laden und exportieren, Mode-Wechsel (Endpunkte: `POST /api/v1/panic`, `GET`/`PUT /api/v1/mode` mit `{"mode":"edit"|"show"}`; Show laden und exportieren: `TODO_`, Schritt 5).
+**Globale Befehle:** Panic, Show laden und exportieren, Mode-Wechsel (Endpunkte: `POST /api/v1/panic`, `GET`/`PUT /api/v1/mode` mit `{"mode":"edit"|"show"}`; Show laden und exportieren: `GET`/`PUT /api/v1/show`, JSON; ZIP-Paket mit Audio: `TODO_`).
 
 **Zustand per WebSocket:** Transportstatus, Position, aktiver Cue, Restzeit, Timecode (Wert, Framerate, Modus, Zustand), Meter, Show- oder Edit-Mode, Fehlermeldungen.
 
