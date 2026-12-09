@@ -1,0 +1,31 @@
+# Service block for the mxl-stack single-host compose file (LeeO86/mxl-stack).
+# Copy it under `services:` and add `player-config:` and `player-library:` under
+# `volumes:`. It uses the anchors of that file (*nmos, *preview, *mxl-root).
+#
+# PLAYER_IMAGE: the released image, pinned by digest, for example
+#   ghcr.io/<owner>/mxl-audio-player@sha256:<digest>
+# Ports: web 8200, NMOS 3352 (the next free pair in the stack's port plan).
+
+  audio-player:
+    image: ${PLAYER_IMAGE:?set PLAYER_IMAGE to a released, digest-pinned image}
+    network_mode: host
+    user: "1000:1000"
+    depends_on: [registry, mediamtx]
+    cap_add: [SYS_NICE]              # SCHED_FIFO for the audio thread (PLAYER_RT_PRIORITY)
+    environment:
+      <<: [*nmos, *preview]
+      NMOS_SEED: ${STACK_ID:-stack}-player
+      NMOS_LABEL: Audio player
+      MXL_OUTPUT_DOMAIN_DIR: /Volumes/mxl/audio-player
+      STATE_DIR: /config
+      LIBRARY_DIR: /data/library
+      PLAYER_RT_PRIORITY: "49"       # keep below 50 (kernel IRQ threads)
+      PREVIEW_PATH_PREFIX: stack/audio-player
+      WEB_PORT: "8200"
+      NMOS_PORT: "3352"
+    volumes:
+      - *mxl-root
+      - player-config:/config
+      - player-library:/data/library
+    # cpuset: "12-13"                # whole cores; the audio thread gets one
+    restart: unless-stopped

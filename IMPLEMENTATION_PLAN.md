@@ -50,6 +50,10 @@ Not tested: registration against a real registry (none in the sandbox; the crate
 
 None yet. Number each deviation here (D1, D2, ...).
 
+## Platform facts (mxl-stack, 9 December 2026)
+
+Port pair 8200 and 3352 is free in the stack's port plan. Preview uses the stack's shared MediaMTX (`PREVIEW_*`, prefix `stack/audio-player`); the built-in MediaMTX is for standalone use. Registry (nmos-cpp, 3210 to 3212) and crosspoint (8099) are the routing tools: every output, including the LTC output, appears there as a sender. Compose example: `deploy/compose/audio-player.yaml`. To do at release: a README entry and a compose block in `LeeO86/mxl-stack` (a request to its maintainer).
+
 ## Open values (`TODO_`)
 
 Ports, `NMOS_SEED`, `NMOS_LABEL`, `MXL_OUTPUT_DOMAIN_DIR`, MediaMTX ports, config file name, endpoints for panic, mode, show and package export, `GET /api/v1/outputs`, DMF details. These are asked from the owner before step 1 and 2 start. The example manifests in `deploy/` follow once the ports are decided.
