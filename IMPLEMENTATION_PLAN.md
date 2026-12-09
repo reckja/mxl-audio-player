@@ -8,7 +8,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 1 | Engine core with MXL output, output assignment, cues with layers | In progress (engine, MXL writer, sync test done; see below) |
 | 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | In progress (done, see below) |
 | 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
-| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Open |
+| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Open |
 | 6 | Cartwall | Open |
 | 7 | Editing functions | Open |
@@ -39,6 +39,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
+
+## Step 4 status
+
+First version of `web/index.html` (one file, no CDN, German): header with Edit/Show and double-tap Panic, outputs dialog with templates and Apply, cue-list players (Go, transport, seek, standby, layers with level/mute, reorder), meters, library with search, upload and delete, token dialog, WebSocket with reconnect. Also `GET/PUT/DELETE /api/v1/library`.
+
+Not yet: free layout with drag and resize, cartwall, waveform, cue fades and follow-on behaviour, per-player Panic/timecode settings, routing display, keyboard shortcuts, touch drag and drop (up/down buttons and "+ Cue" work). Gain slider is -60..+12 dB (left end = off). Tested with Playwright at 1440x900 and 1024x768, not on a real touch device.
 
 ## Step 3 status
 
