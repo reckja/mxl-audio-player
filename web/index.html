@@ -145,6 +145,13 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .tc.run .v{color:var(--run)}
 .chead .tc{padding:2px 8px;display:flex;gap:8px;align-items:center}
 .chead .tc .v{font-size:14px}
+.learning [data-learnable]{cursor:crosshair}
+body.learning #learnBar{display:flex}
+#learnBar{display:none;position:sticky;top:0;z-index:30;gap:12px;align-items:center;padding:8px 16px;background:#3b2f0a;border-bottom:1px solid #8a6d1a;color:#ffd666;font-size:13px}
+.learn-sel{outline:2px solid #ffd666!important;outline-offset:2px}
+.learn-hover{outline:1px dashed #ffd666;outline-offset:2px}
+.mlist{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto;margin:8px 0}
+.mrow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:13px}
 .chk{flex-direction:row!important;display:flex;gap:8px;align-items:center}
 .tcbig{font:600 clamp(26px,6.6vw,110px) var(--mono);text-align:center;white-space:nowrap;padding:.1em 0}
 .dialog.tcdlg{width:min(96vw,1200px);max-width:none}
@@ -389,6 +396,7 @@ body.cwfull #lib{z-index:5}
 <body class="edit">
 
 <!-- ========== Kopfleiste ========== -->
+<div id="learnBar"><b>Learn-Modus</b><span id="learnMsg">Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).</span><button id="learnEnd">Beenden (Esc)</button></div>
 <header id="top">
   <div class="brand"><b>MXL Audio Player</b><span id="modeNote"></span></div>
   <div class="seg" id="modeSwitch" role="group" aria-label="Betriebsart">
@@ -397,6 +405,8 @@ body.cwfull #lib{z-index:5}
   </div>
   <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
   <div class="spacer"></div>
+  <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)">Learn</button>
+  <button id="btnControls" title="Zuordnungen von MIDI und Tastatur">Steuerung</button>
   <button id="btnWf" class="show-only" aria-pressed="false" title="Wellenformen in den geöffneten Cues anzeigen oder ausblenden">Wellenform</button>
   <button id="btnLib" aria-pressed="true">Mediathek</button>
   <button id="btnShowExport" title="Show als JSON-Datei speichern">Show exportieren</button>
@@ -628,6 +638,7 @@ function applyMode() {
   document.body.classList.toggle('edit', !show);
   $$('#modeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
   txt($('#modeNote'), show ? 'Show-Mode: Struktur gesperrt' : '');
+  if (window.mxlControls) window.mxlControls.syncMode();
   const wfOn = wfPref();
   document.body.classList.toggle('nowf', show && !wfOn);
   $('#btnWf').setAttribute('aria-pressed', String(wfOn));
@@ -2741,6 +2752,297 @@ function paintMeters(data) {
   }
 }
 function zeroMeters() { paintMeters({}); for (const m of meters.values()) m.bars.forEach(b => { b.lvl = b.peak = -120; }); paintMeters({}); }
+
+
+/* =====================================================================
+ * 9b. Controls: MIDI and keyboard in this browser, with learn mode (spec: "MIDI und Tastaturkürzel")
+ *     The browser turns inputs into API calls; the server knows nothing about it. The mappings live
+ *     in this browser profile, not in the show.
+ * ===================================================================== */
+const Controls = (() => {
+  const KEY = 'mxl-audio-player-controls', FORMAT = 'mxl-audio-player-controls';
+  let mappings = [], learn = false, pending = null, access = null, midiState = 'aus';
+  const outs = new Map();                     // device name -> MIDIOutput
+  const held = new Set();                     // controls currently held (key repeat, pads)
+
+  /* ---- storage ---- */
+  const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); mappings = check(v).ok; } catch (e) { mappings = []; } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mappings)); } catch (e) { toast('Zuordnungen konnten im Browser nicht gespeichert werden', 'err'); } };
+
+  /* ---- controls ---- */
+  const ctlKey = c => c.type === 'key' ? `key:${c.code}:${c.ctrl ? 'c' : ''}${c.alt ? 'a' : ''}${c.shift ? 's' : ''}${c.meta ? 'm' : ''}` : `${c.type}:${c.channel}:${c.type === 'pb' ? 0 : c.number}`;
+  const KEYNAMES = { Space: 'Leertaste', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Backspace: '⌫', Tab: 'Tab', Escape: 'Esc' };
+  const keyLabel = code => KEYNAMES[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+  const ctlText = c => c.type === 'key'
+    ? `Taste ${c.ctrl ? 'Strg+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Umschalt+' : ''}${c.meta ? 'Cmd+' : ''}${keyLabel(c.code)}`
+    : `${{ cc: 'CC', note: 'Note', pb: 'Pitch Bend' }[c.type]}${c.type === 'pb' ? '' : ' ' + c.number} · Kanal ${c.channel + 1}`;
+  function parseMidi(d) {
+    const [st, a = 0, b = 0] = d, t = st & 0xf0, ch = st & 0x0f;
+    if (t === 0xb0) return { control: { type: 'cc', channel: ch, number: a }, value: b / 127, press: b > 0 };
+    if (t === 0x90 || t === 0x80) { const press = t === 0x90 && b > 0; return { control: { type: 'note', channel: ch, number: a }, value: press ? 1 : 0, press }; }
+    if (t === 0xe0) return { control: { type: 'pb', channel: ch, number: 0 }, value: (a | (b << 7)) / 16383, press: true };
+    return null;
+  }
+
+  /* ---- targets: what a control does ---- */
+  const ACTS = { go: 'Go', play: 'Play', pause: 'Pause', resume: 'Weiter', stop: 'Stopp', next: 'Nächster Cue', prev: 'Voriger Cue' };
+  const pname = id => (player(id) || {}).name || id;
+  function targetText(t) {
+    switch (t.kind) {
+      case 'panic': return 'Panic';
+      case 'mode': return t.value === 'show' ? 'Show-Mode' : t.value === 'edit' ? 'Edit-Mode' : 'Mode umschalten';
+      case 'player': return `${pname(t.player)}: ${ACTS[t.act] || t.act}`;
+      case 'cue': return `${pname(t.player)}: Cue ${t.cue + 1} ${t.act === 'select' ? 'wählen' : 'abspielen'}`;
+      case 'pad': { const p = player(t.player), pad = p && padAt(bankOf(p, t.bank), t.pad); return `${pname(t.player)}: Kachel «${pad ? pad.label : `Bank ${t.bank + 1} / ${t.pad + 1}`}»`; }
+      case 'layer': return `${pname(t.player)}: Cue ${t.cue + 1} Layer ${t.layer + 1} ${t.param === 'level' ? 'Pegel' : 'Mute'}`;
+    }
+    return '?';
+  }
+  const isLevel = t => t.kind === 'layer' && t.param === 'level';
+
+  /** The target of a clicked element in learn mode, or null. */
+  function targetOf(el) {
+    if (el.closest('#panic')) return { kind: 'panic' };
+    const sw = el.closest('#modeSwitch button');
+    if (sw) return { kind: 'mode', value: sw.dataset.mode };
+    const card = el.closest('.card');
+    const p = card && player(card.dataset.pid);
+    if (!p) return null;
+    const tile = el.closest('.card.cw .tile.has');
+    if (tile) return { kind: 'pad', player: p.id, bank: curBank(p), pad: +tile.dataset.i };
+    const wrap = el.closest('.cuewrap'), i = wrap ? +wrap.dataset.i : -1;
+    const lay = el.closest('.layer');
+    if (wrap && lay && el.closest('[data-f=gain]')) return { kind: 'layer', player: p.id, cue: i, layer: +lay.dataset.l, param: 'level' };
+    if (wrap && lay && el.closest('[data-act=mute]')) return { kind: 'layer', player: p.id, cue: i, layer: +lay.dataset.l, param: 'mute' };
+    const b = el.closest('[data-act]');
+    if (!b) return null;
+    const act = b.dataset.act;
+    if (act === 'playcue' && wrap) return { kind: 'cue', player: p.id, cue: i, act: 'play' };
+    if (act === 'select' && wrap) return { kind: 'cue', player: p.id, cue: i, act: 'select' };
+    if (ACTS[act]) return { kind: 'player', player: p.id, act };
+    return null;
+  }
+
+  /** Run a target for an input. `v` = { press, value }. */
+  async function run(t, v) {
+    const base = t.player ? `/players/${t.player}` : '';
+    const done = async pr => { if (await pr) refreshState(); };
+    switch (t.kind) {
+      case 'panic': if (v.press) call('POST', '/panic'); return;
+      case 'mode':
+        if (!v.press) return;
+        return done(call('PUT', '/mode', { mode: t.value === 'toggle' ? (isEdit() ? 'show' : 'edit') : t.value }));
+      case 'player': if (v.press) return done(call('POST', `${base}/${t.act}`, t.act === 'play' ? {} : undefined)); return;
+      case 'cue': if (v.press) return done(call('POST', `${base}/${t.act}`, { cue: t.cue })); return;
+      case 'pad': padCall(t.player, t.bank, t.pad, v.press ? 'press' : 'release'); return;
+      case 'layer': {
+        const p = player(t.player), l = p && p.cues[t.cue] && p.cues[t.cue].layers[t.layer];
+        if (!l) return;
+        if (t.param === 'mute') { if (v.press) putLayer(p, t.cue, t.layer, l.gain, !l.mute); return; }
+        // level: the controller position 0…1 as -60…+12 dB like the slider; the bottom is silence
+        const db = v.value <= 0.004 ? -60 : -60 + v.value * 72, g = dbToGain(Math.round(db * 2) / 2);
+        l.gain = g;
+        putLayer(p, t.cue, t.layer, g, l.mute, true);
+        const sl = $(`.card[data-pid="${p.id}"] .cuewrap[data-i="${t.cue}"] .layer[data-l="${t.layer}"] [data-f=gain]`);
+        if (sl) { sl.value = Math.round(db * 2) / 2; txt($('.db', sl.closest('.layer')), fmtDb(db)); }
+      }
+    }
+  }
+
+  /* ---- input arrives (MIDI or key) ---- */
+  function input(device, control, v) {
+    const k = ctlKey(control);
+    if (learn && pending) { if (v.press) bind(device, control); return; }
+    if (learn) return;
+    for (const m of mappings) {
+      if (ctlKey(m.control) !== k) continue;
+      if (isLevel(m.target) && control.type === 'note') continue;
+      // a CC button (127 on, 0 off) works as press and release for pads
+      run(m.target, control.type === 'cc' && m.target.kind === 'pad' ? { press: v.value >= 0.5, value: v.value } : v);
+    }
+  }
+
+  function bind(device, control) {
+    const k = ctlKey(control);
+    const same = mappings.findIndex(m => ctlKey(m.control) === k && (m.device || '') === (control.type === 'key' ? '' : device));
+    const clash = mappings.filter(m => ctlKey(m.control) === k && JSON.stringify(m.target) !== JSON.stringify(pending.target));
+    if (isLevel(pending.target) && control.type === 'note') { say('Ein Pegel braucht einen Regler oder Fader (CC oder Pitch Bend), keine Taste.'); return; }
+    const t = pending.target;
+    clearPending();
+    const apply = () => {
+      mappings = mappings.filter(m => !(ctlKey(m.control) === k) && JSON.stringify(m.target) !== JSON.stringify(t));
+      mappings.push({ device: control.type === 'key' ? '' : device, control, target: t });
+      save(); render(); toast(`${targetText(t)} ← ${ctlText(control)}`, 'ok');
+    };
+    if (clash.length) {
+      // "Doppelbelegungen werden gemeldet": say what the control did and ask
+      ask('Schon belegt', `${ctlText(control)} steuert bisher «${targetText(clash[0].target)}». Die neue Zuordnung ersetzt sie.`, 'Ersetzen', 'primary').then(ok => ok && apply());
+    } else apply();
+    void same;
+  }
+
+  /* ---- learn mode ---- */
+  const say = msg => { $('#learnMsg').textContent = msg; };
+  function clearPending() { $$('.learn-sel').forEach(e => e.classList.remove('learn-sel')); pending = null; say('Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).'); }
+  function setLearn(on) {
+    if (on && !isEdit()) { toast('Lernen ist im Show-Mode gesperrt', 'err'); return; }
+    learn = on; clearPending();
+    document.body.classList.toggle('learning', on);
+    $('#btnLearn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) startMidi();
+  }
+  // navigation stays usable while learning: opening cues, switching banks
+  const allowed = el => el.closest('#learnBar, #btnLearn, #btnControls, .overlay, #toasts, [data-act=expand], [data-cw=bank]');
+  function learnPick(e) {
+    if (!learn || allowed(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.type !== 'click') return;
+    const t = targetOf(e.target);
+    if (!t) { say('Dieses Element lässt sich nicht zuordnen. Go, Play, Kachel, Panic, Pegel, Mute oder Mode wählen.'); return; }
+    $$('.learn-sel').forEach(x => x.classList.remove('learn-sel'));
+    const el = e.target.closest('.tile, [data-act], #panic, #modeSwitch button, [data-f=gain]');
+    if (el) el.classList.add('learn-sel');
+    pending = { target: t };
+    say(`«${targetText(t)}»: jetzt die Taste oder den Regler drücken (Esc bricht ab).`);
+  }
+  for (const ev of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick']) window.addEventListener(ev, learnPick, true);
+
+  /* ---- keyboard ---- */
+  const typing = e => { const t = e.target; return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !(t.type === 'range' || t.type === 'checkbox')); };
+  const keyControl = e => ({ type: 'key', code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+  const MODKEYS = /^(Control|Shift|Alt|Meta|AltGraph|CapsLock)(Left|Right)?$/;
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Escape' && learn && !$$('.overlay').length) { pending ? clearPending() : setLearn(false); e.preventDefault(); return; }
+    if (MODKEYS.test(e.code) || typing(e) || e.isComposing) return;
+    if ($$('.overlay').length) return;
+    const c = keyControl(e), k = ctlKey(c);
+    if (learn) { if (pending) { e.preventDefault(); input('', c, { press: true, value: 1 }); } return; }
+    if (!mappings.some(m => ctlKey(m.control) === k)) return;
+    e.preventDefault();
+    if (e.repeat || held.has(k)) return;
+    held.add(k);
+    input('', c, { press: true, value: 1 });
+  }, true);
+  window.addEventListener('keyup', e => {
+    const c = keyControl(e), k = ctlKey(c);
+    // a key released after its modifier: release every held key with the same code
+    for (const h of [...held]) if (h === k || h.startsWith(`key:${e.code}:`)) { held.delete(h); if (!learn) { const m = mappings.find(x => ctlKey(x.control) === h); if (m) input('', m.control, { press: false, value: 0 }); } }
+  }, true);
+  window.addEventListener('blur', () => {
+    for (const h of [...held]) { held.delete(h); const m = mappings.find(x => ctlKey(x.control) === h); if (m) input('', m.control, { press: false, value: 0 }); }
+  });
+
+  /* ---- Web MIDI ---- */
+  function wire(port) {
+    if (port.type === 'input') port.onmidimessage = e => { const m = parseMidi(e.data); if (m) input(port.name, m.control, m); };
+  }
+  async function startMidi() {
+    if (access || !navigator.requestMIDIAccess) { if (!navigator.requestMIDIAccess) midiState = 'nicht unterstützt (Chrome oder Edge, https oder localhost)'; return; }
+    try {
+      access = await navigator.requestMIDIAccess({ sysex: false });
+      const sync = () => {
+        outs.clear();
+        let n = 0;
+        for (const i of access.inputs.values()) { wire(i); n++; }
+        for (const o of access.outputs.values()) outs.set(o.name, o);
+        midiState = n ? `${n} Gerät${n > 1 ? 'e' : ''} verbunden` : 'kein Gerät gefunden';
+        const el = $('#ctlMidi'); if (el) el.textContent = midiState;
+      };
+      access.onstatechange = sync; sync();
+    } catch (e) { midiState = 'Zugriff verweigert: ' + e.message; }
+  }
+
+  /* ---- feedback: pads and toggles light up on devices that listen (note out on the same port) ---- */
+  const lastSent = new Map();
+  function stateOf(t) {
+    const p = player(t.player);
+    if (t.kind === 'pad') return !!(p && p.active.some(a => a.pad && a.pad[0] === t.bank && a.pad[1] === t.pad));
+    if (t.kind === 'player') return !!(p && (t.act === 'play' || t.act === 'go') && p.state === 'playing');
+    if (t.kind === 'cue') return !!(p && p.active.some(a => a.cue === t.cue && !a.pad));
+    if (t.kind === 'layer' && t.param === 'mute') { const l = p && p.cues[t.cue] && p.cues[t.cue].layers[t.layer]; return !!(l && l.mute); }
+    if (t.kind === 'mode') return S.mode === t.value;
+    return null;
+  }
+  setInterval(() => {
+    if (!outs.size) return;
+    for (const m of mappings) {
+      const out = outs.get(m.device); if (!out || m.control.type === 'key' || m.control.type === 'pb') continue;
+      const on = stateOf(m.target); if (on == null) continue;
+      const k = ctlKey(m.control);
+      if (lastSent.get(k) === on) continue;
+      lastSent.set(k, on);
+      try { out.send(m.control.type === 'note' ? [0x90 | m.control.channel, m.control.number, on ? 127 : 0] : [0xb0 | m.control.channel, m.control.number, on ? 127 : 0]); } catch (e) { /* port gone */ }
+    }
+  }, 200);
+
+  /* ---- import / export ---- */
+  function check(list) {
+    const ok = [], dropped = [], int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    (Array.isArray(list) ? list : []).forEach((m, i) => {
+      const c = m && m.control, t = m && m.target;
+      const cOk = c && (c.type === 'key' ? typeof c.code === 'string' && c.code : ['cc', 'note', 'pb'].includes(c.type) && int(c.channel, 0, 15) && (c.type === 'pb' || int(c.number, 0, 127)));
+      const tOk = t && ({ panic: () => true, mode: () => ['show', 'edit', 'toggle'].includes(t.value), player: () => typeof t.player === 'string' && !!ACTS[t.act],
+        cue: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && ['play', 'select'].includes(t.act), pad: () => typeof t.player === 'string' && int(t.bank, 0, 99) && int(t.pad, 0, 999),
+        layer: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && int(t.layer, 0, 99) && ['level', 'mute'].includes(t.param) }[t.kind] || (() => false))();
+      if (!cOk) dropped.push(`Zuordnung ${i + 1}: Steuerelement ungültig`);
+      else if (!tOk) dropped.push(`Zuordnung ${i + 1}: Ziel ungültig`);
+      else ok.push({ device: typeof m.device === 'string' ? m.device : '',
+        control: c.type === 'key' ? { type: 'key', code: c.code, ctrl: !!c.ctrl, alt: !!c.alt, shift: !!c.shift, meta: !!c.meta } : { type: c.type, channel: c.channel, number: c.type === 'pb' ? 0 : c.number },
+        target: t });
+    });
+    return { ok, dropped };
+  }
+  const exportJson = () => JSON.stringify({ format: FORMAT, version: 1, mappings }, null, 2);
+
+  /* ---- dialog ---- */
+  function render() {
+    const list = $('#ctlList'); if (!list) return;
+    list.innerHTML = mappings.length ? mappings.map((m, i) => `<div class="mrow"><span>${esc(targetText(m.target))}</span><span class="mono">${esc(ctlText(m.control))}${m.device ? ` <span class="small">(${esc(m.device)})</span>` : ''}</span><button class="lock" data-del="${i}" title="Zuordnung löschen" aria-label="Zuordnung löschen">${ic('x')}</button></div>`).join('')
+      : '<p class="small">Noch keine Zuordnungen. Mit «Learn» ein Bedienelement anklicken und dann eine Taste oder einen Regler drücken.</p>';
+    applyLocks(list);
+  }
+  function dialog() {
+    startMidi();
+    const m = modal({ title: 'Steuerung: MIDI und Tastatur', cls: 'wide',
+      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Mode funktionieren sie, nur Lernen und Ändern sind gesperrt.</p><div class="mlist" id="ctlList"></div>`,
+      buttons: [{ label: 'Importieren', onclick: () => $('#ctlFile').click() }, { label: 'Exportieren', onclick: () => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
+        { label: 'Alle löschen', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Im Show-Mode gesperrt', 'err'); if (mappings.length && await ask('Alle Zuordnungen löschen?', `${mappings.length} Zuordnung(en) werden entfernt.`, 'Löschen', 'danger')) { mappings = []; save(); render(); } } },
+        { label: 'Schliessen', cls: 'primary', value: null }] });
+    $('#ctlList', m.root).addEventListener('click', e => {
+      const b = e.target.closest('[data-del]'); if (!b || !isEdit()) return;
+      mappings.splice(+b.dataset.del, 1); save(); render();
+    });
+    render(); applyLocks(m.root);
+  }
+  $('#btnControls').addEventListener('click', dialog);
+  $('#btnLearn').addEventListener('click', () => setLearn(!learn));
+  $('#learnEnd').addEventListener('click', () => setLearn(false));
+  const file = Object.assign(document.createElement('input'), { type: 'file', id: 'ctlFile', accept: 'application/json,.json', hidden: true });
+  document.body.appendChild(file);
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    if (!isEdit()) { toast('Import ist im Show-Mode gesperrt', 'err'); return; }
+    try {
+      const d = JSON.parse(await f.text()), list = Array.isArray(d) ? d : d && d.mappings;
+      if (!Array.isArray(list)) throw new Error('keine Zuordnungen in der Datei');
+      const r = check(list);
+      if (list.length && !r.ok.length) throw new Error(r.dropped[0]);
+      const keys = new Set(r.ok.map(m => ctlKey(m.control) + '|' + (m.device || '')));
+      mappings = mappings.filter(m => !keys.has(ctlKey(m.control) + '|' + (m.device || ''))).concat(r.ok);
+      save(); render();
+      toast(`${r.ok.length} Zuordnung(en) importiert${r.dropped.length ? `, ${r.dropped.length} verworfen: ${r.dropped[0]}` : ''}`, r.dropped.length ? 'err' : 'ok');
+    } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 'err'); }
+  });
+  /** Learn needs edit mode: leave it when the mode changes. */
+  const syncMode = () => { if (learn && !isEdit()) setLearn(false); $('#btnLearn').disabled = !isEdit(); };
+
+  load();
+  if (mappings.some(m => m.control.type !== 'key')) startMidi();
+  return { input, parseMidi, check, get mappings() { return mappings; }, get learning() { return learn; }, syncMode, setLearn };
+})();
+window.mxlControls = Controls;      // for tests and the console
 
 /* =====================================================================
  * 10. Boot

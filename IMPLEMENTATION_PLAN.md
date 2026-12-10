@@ -55,6 +55,12 @@ A small click-through dialog when adding a player, replacing the plain name prom
 - MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
 Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
+## Step 10 status
+
+Done: controls module in `web/index.html` (parse, learn, bind, run, key and MIDI input, feedback, import and export with checks, dialog). Tested in a headless browser with injected MIDI and real key presses (learn, run, level, mute, pad, panic); not tested with a physical controller or the Web MIDI permission flow (the headless browser refuses MIDI).
+
+Open: PFL targets (the PFL buttons on cues and tiles are still missing); a file format name agreed with the mixer (ours is `mxl-audio-player-controls`, version 1; the control part is the mixer's, plus `type: "key"`); motor-fader feedback for layer levels; per-device channel filter.
+
 ## Step 9 status
 
 Done: `ltc` module (frame counting incl. drop-frame, label conversion, 80-bit word with polarity correction, biphase-mark signal; tested by decoding the signal back at all five rates, rendered in odd block sizes), generators in the engine (`Output::ltc`, commands TcRun/TcStop/TcReset/TcUnlink, voices that drive a generator), session (config per player, follow and free-run, panic behaviour, checks against outputs and players, Apply keeps the LTC output), API, UI (display, large display, settings, wizard).
