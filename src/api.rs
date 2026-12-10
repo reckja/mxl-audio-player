@@ -770,9 +770,12 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
                 } else {
                     Vec::new()
                 };
+                let bext = crate::decode::bext(&path);
                 out.push(json!({
                     "name": name,
                     "channels": info.channels,
+                    // Broadcast WAV `bext` chunk (description, originator, date, time reference), or null
+                    "bext": bext,
                     // iXML track names (index = file channel), only for files with more than 2 channels
                     "tracks": tracks,
                     // the file's own rate; frames and duration are those of the 48 kHz clip

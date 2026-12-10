@@ -49,39 +49,254 @@ type InfoCache =
     std::collections::HashMap<(std::path::PathBuf, u64, Option<std::time::SystemTime>), Info>;
 
 /// Channels, rate and length without decoding when the container says so.
-/// Track names from the iXML chunk of a (Broadcast) WAV, indexed by channel (empty string when a
-/// channel has no name). Best effort: any problem gives an empty list.
-pub fn track_names(path: &Path) -> Vec<String> {
+/// A RIFF, RF64 or BW64 file: the chunks in order. `visit` gets the id, the offset of the chunk
+/// body and its size (64 bit; for RF64 the `ds64` chunk gives the real size of `data`) and
+/// returns `true` to stop. Returns the `ds64` data size when there was one.
+fn scan_chunks(
+    f: &mut std::fs::File,
+    mut visit: impl FnMut(&mut std::fs::File, [u8; 4], u64, u64) -> bool,
+) -> Option<()> {
     use std::io::{Read, Seek, SeekFrom};
+    let len = f.metadata().ok()?.len();
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).ok()?;
+    let big = match &head[0..4] {
+        b"RIFF" => false,
+        b"RF64" | b"BW64" => true,
+        _ => return None,
+    };
+    if &head[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut ds64_data: Option<u64> = None;
+    let mut table: Vec<([u8; 4], u64)> = Vec::new();
+    let mut pos = 12u64;
+    while pos + 8 <= len {
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h).ok()?;
+        let id = [h[0], h[1], h[2], h[3]];
+        let mut size = u64::from(u32::from_le_bytes([h[4], h[5], h[6], h[7]]));
+        let body = pos + 8;
+        if &id == b"ds64" && big {
+            let mut d = vec![0u8; size.min(4096) as usize];
+            f.read_exact(&mut d).ok()?;
+            if d.len() >= 28 {
+                ds64_data = Some(u64::from_le_bytes(d[8..16].try_into().ok()?));
+                let n = u32::from_le_bytes(d[24..28].try_into().ok()?) as usize;
+                for i in 0..n.min(64) {
+                    let o = 28 + i * 12;
+                    if d.len() >= o + 12 {
+                        table.push((
+                            [d[o], d[o + 1], d[o + 2], d[o + 3]],
+                            u64::from_le_bytes(d[o + 4..o + 12].try_into().ok()?),
+                        ));
+                    }
+                }
+            }
+        } else if big && size == 0xFFFF_FFFF {
+            if let Some((_, real)) = table.iter().find(|(i, _)| *i == id) {
+                size = *real;
+            } else if &id == b"data" {
+                size = ds64_data.unwrap_or(len.saturating_sub(body));
+            }
+        }
+        // a recorder that did not finish the file: the data chunk ends where the file ends
+        if &id == b"data" {
+            size = size.min(len.saturating_sub(body));
+        }
+        if visit(f, id, body, size) {
+            return Some(());
+        }
+        pos = body.checked_add(size)?.checked_add(size & 1)?;
+    }
+    Some(())
+}
+
+fn is_rf64(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && (&head == b"RF64" || &head == b"BW64")
+}
+
+/// Track names from the iXML chunk of a (Broadcast) WAV, indexed by channel (empty string when a
+/// channel has no name). Best effort: any problem gives an empty list. Works for RIFF, RF64
+/// and BW64.
+pub fn track_names(path: &Path) -> Vec<String> {
+    use std::io::Read;
     let Ok(mut f) = std::fs::File::open(path) else {
         return Vec::new();
     };
-    let mut head = [0u8; 12];
-    if f.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
-        return Vec::new();
-    }
-    loop {
-        let mut h = [0u8; 8];
-        if f.read_exact(&mut h).is_err() {
-            return Vec::new();
+    let mut names = Vec::new();
+    scan_chunks(&mut f, |f, id, _, size| {
+        if &id != b"iXML" {
+            return false;
         }
-        let size = u64::from(u32::from_le_bytes([h[4], h[5], h[6], h[7]]));
-        if &h[0..4] == b"iXML" {
-            if size > 4 << 20 {
-                return Vec::new();
-            }
+        if size <= 4 << 20 {
             let mut buf = vec![0u8; size as usize];
-            if f.read_exact(&mut buf).is_err() {
-                return Vec::new();
+            if f.read_exact(&mut buf).is_ok() {
+                names = ixml_track_names(&String::from_utf8_lossy(&buf));
             }
-            return ixml_track_names(&String::from_utf8_lossy(&buf));
         }
-        if f.seek(SeekFrom::Current((size + (size & 1)) as i64))
-            .is_err()
-        {
-            return Vec::new();
+        true
+    });
+    names
+}
+
+/// The Broadcast WAV `bext` chunk (EBU Tech 3285).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Bext {
+    pub description: String,
+    pub originator: String,
+    pub originator_reference: String,
+    /// `YYYY-MM-DD`
+    pub origination_date: String,
+    /// `HH:MM:SS`
+    pub origination_time: String,
+    /// Samples since midnight at the file's own rate (the time code of the first sample).
+    pub time_reference: u64,
+    pub version: u16,
+}
+
+/// The `bext` chunk of a WAV, RF64 or BW64 file, when there is one.
+pub fn bext(path: &Path) -> Option<Bext> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut out = None;
+    scan_chunks(&mut f, |f, id, _, size| {
+        if &id != b"bext" {
+            return false;
         }
+        if (348..=1 << 20).contains(&size) {
+            let mut d = vec![0u8; size as usize];
+            if f.read_exact(&mut d).is_ok() {
+                let text = |a: usize, b: usize| {
+                    let s = &d[a..b];
+                    let end = s.iter().position(|c| *c == 0).unwrap_or(s.len());
+                    String::from_utf8_lossy(&s[..end]).trim().to_string()
+                };
+                let lo = u32::from_le_bytes([d[338], d[339], d[340], d[341]]);
+                let hi = u32::from_le_bytes([d[342], d[343], d[344], d[345]]);
+                out = Some(Bext {
+                    description: text(0, 256),
+                    originator: text(256, 288),
+                    originator_reference: text(288, 320),
+                    origination_date: text(320, 330),
+                    origination_time: text(330, 338),
+                    time_reference: (u64::from(hi) << 32) | u64::from(lo),
+                    version: u16::from_le_bytes([d[346], d[347]]),
+                });
+            }
+        }
+        true
+    });
+    out
+}
+
+/// A WAV that `hound` cannot open: RF64 or BW64 (data over 4 GB, or a 64-bit header).
+struct Rf64 {
+    channels: usize,
+    rate: u32,
+    format: u16,
+    bits: u16,
+    data_offset: u64,
+    data_size: u64,
+}
+
+fn rf64_format(path: &Path) -> Result<Rf64, String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut fmt: Option<(u16, u16, u32, u16)> = None;
+    let mut data: Option<(u64, u64)> = None;
+    scan_chunks(&mut f, |f, id, body, size| {
+        if &id == b"fmt " && size >= 16 {
+            let mut d = vec![0u8; size.min(64) as usize];
+            if f.read_exact(&mut d).is_ok() {
+                let mut tag = u16::from_le_bytes([d[0], d[1]]);
+                if tag == 0xFFFE && d.len() >= 26 {
+                    tag = u16::from_le_bytes([d[24], d[25]]);
+                }
+                fmt = Some((
+                    tag,
+                    u16::from_le_bytes([d[2], d[3]]),
+                    u32::from_le_bytes([d[4], d[5], d[6], d[7]]),
+                    u16::from_le_bytes([d[14], d[15]]),
+                ));
+            }
+        } else if &id == b"data" {
+            data = Some((body, size));
+            return true;
+        }
+        false
+    })
+    .ok_or("not a RIFF, RF64 or BW64 WAV file")?;
+    let (format, channels, rate, bits) = fmt.ok_or("the WAV file has no fmt chunk")?;
+    let (data_offset, data_size) = data.ok_or("the WAV file has no data chunk")?;
+    if channels == 0 {
+        return Err("the WAV file has no channels".into());
     }
+    Ok(Rf64 {
+        channels: usize::from(channels),
+        rate,
+        format,
+        bits,
+        data_offset,
+        data_size,
+    })
+}
+
+fn rf64_info(path: &Path) -> Result<Info, String> {
+    let r = rf64_format(path)?;
+    let frame = (usize::from(r.bits) / 8).max(1) * r.channels;
+    Ok(Info {
+        channels: r.channels,
+        sample_rate: r.rate,
+        frames: r.data_size / frame as u64,
+    })
+}
+
+fn rf64_decode(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let r = rf64_format(path)?;
+    let bytes = usize::from(r.bits) / 8;
+    let ok = matches!((r.format, r.bits), (1, 16 | 24 | 32) | (3, 32 | 64));
+    if !ok {
+        return Err(format!(
+            "WAV format {}/{} bit not supported",
+            r.format, r.bits
+        ));
+    }
+    let frames = r.data_size / (bytes * r.channels) as u64;
+    let total = (frames as usize)
+        .checked_mul(r.channels)
+        .ok_or("the file is too large")?;
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    f.seek(SeekFrom::Start(r.data_offset))
+        .map_err(|e| e.to_string())?;
+    let mut data: Vec<f32> = Vec::with_capacity(total);
+    let mut buf = vec![0u8; (1 << 20) - (1 << 20) % (bytes * r.channels).max(1)];
+    let mut left = total * bytes;
+    while left > 0 {
+        let n = left.min(buf.len());
+        f.read_exact(&mut buf[..n]).map_err(|e| e.to_string())?;
+        for c in buf[..n].chunks_exact(bytes) {
+            data.push(match (r.format, r.bits) {
+                (1, 16) => f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0,
+                (1, 24) => (i32::from_le_bytes([0, c[0], c[1], c[2]]) >> 8) as f32 / 8_388_608.0,
+                (1, _) => i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32 / 2_147_483_648.0,
+                (_, 32) => f32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+                _ => f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32,
+            });
+        }
+        left -= n;
+    }
+    if data.is_empty() {
+        return Err("the file holds no audio".into());
+    }
+    Ok((r.channels, r.rate, data))
 }
 
 fn ixml_track_names(xml: &str) -> Vec<String> {
@@ -113,6 +328,9 @@ fn ixml_track_names(xml: &str) -> Vec<String> {
 }
 
 pub fn info(path: &Path) -> Result<Info, String> {
+    if is_wav(path) && is_rf64(path) {
+        return rf64_info(path);
+    }
     if is_wav(path) {
         let r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
         let spec = r.spec();
@@ -228,6 +446,9 @@ fn decode_native(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
 }
 
 fn wav(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
+    if is_rf64(path) {
+        return rf64_decode(path);
+    }
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let data: Vec<f32> = match (spec.sample_format, spec.bits_per_sample) {
@@ -347,5 +568,105 @@ mod tests {
     fn ixml_track_names_are_read_by_interleave_index() {
         let xml = "<BWFXML><TRACK_LIST><TRACK_COUNT>2</TRACK_COUNT><TRACK><CHANNEL_INDEX>1</CHANNEL_INDEX><INTERLEAVE_INDEX>1</INTERLEAVE_INDEX><NAME>L</NAME></TRACK><TRACK><CHANNEL_INDEX>2</CHANNEL_INDEX><INTERLEAVE_INDEX>3</INTERLEAVE_INDEX><NAME>Click</NAME></TRACK></TRACK_LIST></BWFXML>";
         assert_eq!(ixml_track_names(xml), vec!["L", "", "Click"]);
+    }
+
+    /// A 16-bit mono RF64 (or BW64) file with `n` frames and an optional `bext` chunk.
+    fn write_rf64(path: &Path, magic: &[u8; 4], rate: u32, ch: u16, frames: u32, with_bext: bool) {
+        let mut data = Vec::new();
+        for i in 0..frames {
+            for c in 0..ch {
+                data.extend_from_slice(&(((i as i16) % 1000) * (c as i16 + 1)).to_le_bytes());
+            }
+        }
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&1u16.to_le_bytes());
+        fmt.extend_from_slice(&ch.to_le_bytes());
+        fmt.extend_from_slice(&rate.to_le_bytes());
+        fmt.extend_from_slice(&(rate * u32::from(ch) * 2).to_le_bytes());
+        fmt.extend_from_slice(&(ch * 2).to_le_bytes());
+        fmt.extend_from_slice(&16u16.to_le_bytes());
+        let mut ds64 = Vec::new();
+        ds64.extend_from_slice(&0u64.to_le_bytes());
+        ds64.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        ds64.extend_from_slice(&u64::from(frames).to_le_bytes());
+        ds64.extend_from_slice(&0u32.to_le_bytes());
+        let mut bext = vec![0u8; 602];
+        bext[..9].copy_from_slice(b"Test take");
+        bext[256..264].copy_from_slice(b"Test rig");
+        bext[320..330].copy_from_slice(b"2026-12-10");
+        bext[330..338].copy_from_slice(b"14:30:00");
+        bext[338..342].copy_from_slice(&(48_000u32 * 3600).to_le_bytes());
+        bext[346..348].copy_from_slice(&1u16.to_le_bytes());
+        let chunk = |id: &[u8; 4], body: &[u8], size: u32| {
+            let mut v = id.to_vec();
+            v.extend_from_slice(&size.to_le_bytes());
+            v.extend_from_slice(body);
+            if body.len() % 2 == 1 {
+                v.push(0);
+            }
+            v
+        };
+        let mut body = b"WAVE".to_vec();
+        body.extend(chunk(b"ds64", &ds64, ds64.len() as u32));
+        body.extend(chunk(b"fmt ", &fmt, 16));
+        if with_bext {
+            body.extend(chunk(b"bext", &bext, 602));
+        }
+        body.extend(chunk(b"data", &data, 0xFFFF_FFFF));
+        let mut file = magic.to_vec();
+        file.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        file.extend(body);
+        std::fs::write(path, file).unwrap();
+    }
+
+    #[test]
+    fn rf64_and_bw64_are_read_with_the_size_from_ds64() {
+        let dir = tempfile::tempdir().unwrap();
+        for magic in [b"RF64", b"BW64"] {
+            let p = dir.path().join("a.wav");
+            write_rf64(&p, magic, 48_000, 2, 4800, false);
+            let i = info(&p).unwrap();
+            assert_eq!((i.channels, i.sample_rate, i.frames), (2, 48_000, 4800));
+            let (ch, data) = decode(&p).unwrap();
+            assert_eq!((ch, data.len()), (2, 9600));
+            assert!(
+                (data[2] - 1.0 / 32768.0).abs() < 1e-9 && (data[3] - 2.0 / 32768.0).abs() < 1e-9
+            );
+        }
+    }
+
+    #[test]
+    fn rf64_at_another_rate_is_converted_and_a_cut_file_is_clamped() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.wav");
+        write_rf64(&p, b"RF64", 44_100, 1, 44_100, false);
+        assert_eq!(info(&p).unwrap().frames_48k(), 48_000);
+        // the recorder died: the file ends before the data chunk says
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes.truncate(bytes.len() - 10_000);
+        std::fs::write(&p, bytes).unwrap();
+        let i = info(&p).unwrap();
+        assert!(i.frames < 44_100 && i.frames > 30_000);
+        assert!(decode(&p).is_ok());
+    }
+
+    #[test]
+    fn bext_is_read_from_rf64_and_plain_wav_and_ixml_still_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.wav");
+        write_rf64(&p, b"RF64", 48_000, 1, 100, true);
+        let b = bext(&p).unwrap();
+        assert_eq!(b.description, "Test take");
+        assert_eq!(b.originator, "Test rig");
+        assert_eq!(
+            (b.origination_date.as_str(), b.origination_time.as_str()),
+            ("2026-12-10", "14:30:00")
+        );
+        assert_eq!(b.time_reference, 48_000 * 3600);
+        assert_eq!(b.version, 1);
+        assert!(track_names(&p).is_empty());
+        write_rf64(&p, b"RF64", 48_000, 1, 100, false);
+        assert!(bext(&p).is_none());
+        assert!(bext(&fixture("none.wav")).is_none());
     }
 }
