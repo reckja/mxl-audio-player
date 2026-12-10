@@ -134,6 +134,28 @@ impl ClipCache {
     }
 }
 
+/// Whether the layers of a player may be placed between the speaker pairs of their output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanMode {
+    /// Layers sit on their channels one to one.
+    #[default]
+    Off,
+    /// One fixed position per layer.
+    Static,
+    /// The position moves over the clip along key points.
+    Timed,
+}
+
+/// A key point of the position: `frame` into the played range, `pos` 0 (front) to 1 (back).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PanKey {
+    pub frame: u32,
+    pub pos: f32,
+}
+
+pub const MAX_PAN_KEYS: usize = 64;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LayerDef {
     /// File in the library.
@@ -161,6 +183,10 @@ pub struct LayerDef {
     /// both sides). Default: all channels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<Vec<u8>>,
+    /// Position between the front and back pairs of the output (needs a player with
+    /// panning, a mono or stereo layer and an output with 4, 6, 8 or 12 channels).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<Vec<PanKey>>,
 }
 
 fn one() -> f32 {
@@ -338,6 +364,7 @@ struct Player {
     standby: usize,
     active: Vec<Active>,
     timecode: Option<TimecodeCfg>,
+    panning: PanMode,
     /// Monitor group of the engine (listening in the browser); not stored in the show.
     group: u8,
     /// «Live stumm»: stays off the outputs, still monitored. Always off after a start.
@@ -367,6 +394,7 @@ pub struct PlayerState {
     pub state: Transport,
     pub active: Vec<ActiveState>,
     pub timecode: Option<TimecodeState>,
+    pub panning: PanMode,
     /// Monitor group slot (engine side) and «Live stumm».
     pub group: u8,
     pub live_mute: bool,
@@ -403,6 +431,12 @@ pub struct ShowPlayer {
     pub standby: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timecode: Option<TimecodeCfg>,
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub panning: PanMode,
+}
+
+fn is_off(m: &PanMode) -> bool {
+    *m == PanMode::Off
 }
 
 pub const SHOW_VERSION: u32 = 1;
@@ -616,6 +650,7 @@ impl Session {
                 standby: 0,
                 active: Vec::new(),
                 timecode: None,
+                panning: PanMode::Off,
             },
         );
         Ok(())
@@ -664,7 +699,12 @@ impl Session {
     }
 
     /// Check a cue list against the loaded clips and the given outputs.
-    fn validate_cues(&self, cues: &[CueDef], outputs: &[OutputDef]) -> Result<(), Error> {
+    fn validate_cues(
+        &self,
+        cues: &[CueDef],
+        outputs: &[OutputDef],
+        panning: PanMode,
+    ) -> Result<(), Error> {
         for cue in cues {
             if cue.layers.is_empty() {
                 return Err(Error::Invalid(format!("cue {:?} has no layer", cue.name)));
@@ -723,6 +763,9 @@ impl Session {
                         "fades are at most {MAX_FADE_MS} ms"
                     )));
                 }
+                if let Some(keys) = &l.pan {
+                    Self::check_pan(keys, panning, width, out)?;
+                }
                 let (a, b) = (l.in_frame.unwrap_or(0), l.out_frame.unwrap_or(clip.frames));
                 if a >= b || b > clip.frames {
                     return Err(Error::Invalid(format!(
@@ -732,6 +775,63 @@ impl Session {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn check_pan(
+        keys: &[PanKey],
+        panning: PanMode,
+        width: usize,
+        out: &OutputDef,
+    ) -> Result<(), Error> {
+        let bad = |m: String| Err(Error::Invalid(m));
+        match panning {
+            PanMode::Off => {
+                return bad("this player has no panning (turn it on for the player)".into())
+            }
+            PanMode::Static if keys.len() != 1 => {
+                return bad("static panning takes exactly one position".into())
+            }
+            PanMode::Timed if keys.is_empty() || keys.len() > MAX_PAN_KEYS => {
+                return bad(format!(
+                    "panning over time takes 1 to {MAX_PAN_KEYS} key points"
+                ))
+            }
+            _ => {}
+        }
+        if keys
+            .iter()
+            .any(|k| !k.pos.is_finite() || !(0.0..=1.0).contains(&k.pos))
+        {
+            return bad("pan position is 0 (front) to 1 (back)".into());
+        }
+        if keys.windows(2).any(|w| w[0].frame >= w[1].frame) {
+            return bad("pan key points must be in time order".into());
+        }
+        if width > 2 {
+            return bad("only mono and stereo layers can be panned".into());
+        }
+        if crate::model::pan_pairs(out.channels).is_none() {
+            return bad(format!(
+                "output {} has {} channels: panning needs 4, 6, 8 or 12",
+                out.key, out.channels
+            ));
+        }
+        Ok(())
+    }
+
+    /// Switch panning of a player on or off; the cues must still fit.
+    pub fn set_panning(&mut self, id: &str, mode: PanMode) -> Result<(), Error> {
+        self.need_edit()?;
+        let p = self.player(id)?;
+        let mut cues = p.cues.clone();
+        cues.extend(
+            p.banks
+                .iter()
+                .flat_map(|b| b.pads.iter().map(|d| d.cue.clone())),
+        );
+        self.validate_cues(&cues, &self.backend.defs(), mode)?;
+        self.player_mut(id)?.panning = mode;
         Ok(())
     }
 
@@ -750,7 +850,7 @@ impl Session {
                 "stop the player before changing its cues".into(),
             ));
         }
-        self.validate_cues(&cues, &self.backend.defs())?;
+        self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         let p = self.player_mut(id)?;
         p.cues = cues;
         p.standby = p.standby.min(p.cues.len().saturating_sub(1));
@@ -777,6 +877,7 @@ impl Session {
                     cues: p.cues.clone(),
                     standby: p.standby,
                     timecode: p.timecode.clone(),
+                    panning: p.panning,
                 })
                 .collect(),
         }
@@ -819,7 +920,7 @@ impl Session {
         Self::check_show_shape(&show)?;
         for p in &show.players {
             let cues: Vec<CueDef> = p.all_cues().cloned().collect();
-            self.validate_cues(&cues, &show.outputs)?;
+            self.validate_cues(&cues, &show.outputs, p.panning)?;
             Self::check_banks(&p.banks)?;
         }
         if self.is_playing() {
@@ -868,6 +969,7 @@ impl Session {
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         active: Vec::new(),
                         timecode: p.timecode.clone(),
+                        panning: p.panning,
                         group: (n % MAX_PLAYERS) as u8,
                         live_mute: false,
                     },
@@ -898,6 +1000,18 @@ impl Session {
             spec.fade_out = l.fade_out_ms.saturating_mul(48);
             spec.curve = l.curve;
             spec.channels = l.channels.clone();
+            if let Some(keys) = &l.pan {
+                let channels = self
+                    .backend
+                    .defs()
+                    .iter()
+                    .find(|d| d.key == l.output)
+                    .map_or(0, |d| d.channels);
+                spec.pan = crate::model::pan_pairs(channels).map(|pairs| crate::model::Pan {
+                    pairs,
+                    keys: keys.iter().map(|k| (k.frame, k.pos)).collect(),
+                });
+            }
             layers.push(spec);
         }
         let cue = Cue { layers };
@@ -1141,7 +1255,7 @@ impl Session {
             .iter()
             .flat_map(|b| b.pads.iter().map(|p| p.cue.clone()))
             .collect();
-        self.validate_cues(&cues, &self.backend.defs())?;
+        self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         self.player_mut(id)?.banks = banks;
         let keep = self.files_in_use();
         self.clips.retain(&keep);
@@ -1467,6 +1581,7 @@ impl Session {
                     state,
                     active,
                     group: p.group,
+                    panning: p.panning,
                     live_mute: p.live_mute,
                     timecode: p.timecode.as_ref().map(|cfg| {
                         let (value, running) = self.tc_value(cfg);
@@ -1654,6 +1769,7 @@ pub(crate) mod tests {
                 fade_out_ms: 0,
                 curve: Default::default(),
                 channels: None,
+                pan: None,
             }],
         }
     }
@@ -1921,6 +2037,7 @@ mod show_tests {
         show.outputs = vec![out("main", 2), out("aux", 1), out("extra", 6)];
         show.players[0].name = "Renamed".into();
         show.players.push(ShowPlayer {
+            panning: PanMode::Off,
             id: "p2".into(),
             name: "Two".into(),
             kind: PlayerKind::Cuelist,
@@ -2436,5 +2553,66 @@ mod channel_tests {
             assert!(Instant::now() < until, "no audio");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+#[cfg(test)]
+mod pan_tests {
+    use super::tests::*;
+    use super::*;
+
+    fn panned(keys: Vec<PanKey>) -> CueDef {
+        let mut c = cue("x", "short.wav", "main");
+        c.layers[0].pan = Some(keys);
+        c
+    }
+
+    #[test]
+    fn panning_needs_the_player_option_a_fitting_output_and_sane_keys() {
+        let (mut s, _d, _rec) = session();
+        s.clips().load("short.wav").unwrap();
+        s.create_player("p1", "P").unwrap();
+        let one = vec![PanKey { frame: 0, pos: 0.5 }];
+        // off by default
+        assert!(matches!(
+            s.set_cues("p1", vec![panned(one.clone())]),
+            Err(Error::Invalid(_))
+        ));
+        s.set_panning("p1", PanMode::Static).unwrap();
+        // the test output has two channels: no front and back
+        assert!(matches!(
+            s.set_cues("p1", vec![panned(one.clone())]),
+            Err(Error::Invalid(_))
+        ));
+        // static: one key only; out of range and unordered keys
+        let two = vec![
+            PanKey { frame: 0, pos: 0.0 },
+            PanKey {
+                frame: 10,
+                pos: 1.0,
+            },
+        ];
+        assert!(matches!(
+            s.set_cues("p1", vec![panned(two)]),
+            Err(Error::Invalid(_))
+        ));
+        s.set_panning("p1", PanMode::Timed).unwrap();
+        let wrong = [
+            vec![PanKey { frame: 0, pos: 1.5 }],
+            vec![PanKey { frame: 5, pos: 0.0 }, PanKey { frame: 5, pos: 1.0 }],
+            vec![],
+        ];
+        for k in wrong {
+            assert!(matches!(
+                s.set_cues("p1", vec![panned(k)]),
+                Err(Error::Invalid(_))
+            ));
+        }
+        // switching it off is refused while cues use it; here none does
+        s.set_panning("p1", PanMode::Off).unwrap();
+        assert!(matches!(
+            s.set_panning("nope", PanMode::Off),
+            Err(Error::NotFound(_))
+        ));
     }
 }

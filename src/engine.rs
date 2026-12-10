@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use crate::model::{Cue, MAX_CHANNELS};
+use crate::model::{Cue, LayerSpec, MAX_CHANNELS};
 use crate::timing;
 
 pub const MAX_OUTPUTS: usize = 128;
@@ -720,29 +720,58 @@ impl Core {
                     let mon_at = group.map_or(0, |g| g * 2 * commit);
                     let (mon_l, mon_r) =
                         self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
+                    if let Some(pan) = &layer.pan {
+                        // between the pairs of the output: one or two source channels
+                        let width = layer.width().min(2);
+                        for k in k0..k1 {
+                            let off = pos + k - done;
+                            let frame = layer.in_frame + off as usize;
+                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                            let (i, wi, j, wj) = pan.weights(pan.position(off as u32));
+                            for (pair, w) in [(i, wi), (j, wj)] {
+                                if w == 0.0 {
+                                    continue;
+                                }
+                                let [l, r] = pan.pairs[pair];
+                                for s in 0..width {
+                                    let src =
+                                        layer.channels.as_ref().map_or(s, |m| usize::from(m[s]));
+                                    let v = layer.clip.data[frame * clip_ch + src] * g * w;
+                                    // a mono source feeds both channels of the pair at -3 dB
+                                    let (a, b) = if width == 1 {
+                                        (usize::from(l), Some(usize::from(r)))
+                                    } else {
+                                        (usize::from([l, r][s]), None)
+                                    };
+                                    let v = if b.is_some() {
+                                        v * std::f32::consts::FRAC_1_SQRT_2
+                                    } else {
+                                        v
+                                    };
+                                    for c in std::iter::once(a).chain(b) {
+                                        if c >= out.channels {
+                                            continue;
+                                        }
+                                        if !live_muted {
+                                            out.buf[c * commit + k as usize] += v;
+                                        }
+                                        if monitored {
+                                            mon_l[k as usize] += v * dml[c];
+                                            mon_r[k as usize] += v * dmr[c];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     for c in 0..layer.width().min(out.channels) {
                         let src = layer.channels.as_ref().map_or(c, |m| usize::from(m[c]));
                         let dst = &mut out.buf[c * commit..(c + 1) * commit];
                         for k in k0..k1 {
-                            let frame = layer.in_frame + (pos + k - done) as usize;
-                            let mut g = gain;
-                            let at = start as i64 + k;
-                            if let Some(f) = voice.fade {
-                                g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
-                            }
-                            if layer.fade_in > 0 || layer.fade_out > 0 {
-                                let off = (pos + k - done) as f32;
-                                if layer.fade_in > 0 && off < layer.fade_in as f32 {
-                                    g *= layer.curve.shape((off + 1.0) / layer.fade_in as f32);
-                                }
-                                let left = len as f32 - off;
-                                if layer.fade_out > 0 && left <= layer.fade_out as f32 {
-                                    g *= layer.curve.shape(left / layer.fade_out as f32);
-                                }
-                            }
-                            if let Some(f) = voice.fade_in {
-                                g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
-                            }
+                            let off = pos + k - done;
+                            let frame = layer.in_frame + off as usize;
+                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
                             let v = layer.clip.data[frame * clip_ch + src] * g;
                             if !live_muted {
                                 dst[k as usize] += v;
@@ -836,6 +865,29 @@ impl Core {
         self.shared.voices.store(active, Ordering::Relaxed);
         self.shared.blocks.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Gain of a layer at the position `off` of its played range (`at` is the block clock index):
+/// layer level, fade-out of the voice, the layer's own fades and the fade-in of the voice.
+fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, at: i64) -> f32 {
+    let mut g = gain;
+    if let Some(f) = voice.fade {
+        g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
+    }
+    if layer.fade_in > 0 || layer.fade_out > 0 {
+        let off = off as f32;
+        if layer.fade_in > 0 && off < layer.fade_in as f32 {
+            g *= layer.curve.shape((off + 1.0) / layer.fade_in as f32);
+        }
+        let left = len as f32 - off;
+        if layer.fade_out > 0 && left <= layer.fade_out as f32 {
+            g *= layer.curve.shape(left / layer.fade_out as f32);
+        }
+    }
+    if let Some(f) = voice.fade_in {
+        g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
+    }
+    g
 }
 
 /// Settings of the audio thread.
@@ -1142,6 +1194,49 @@ mod tests {
         core.shared.mon_on[3].store(false, Ordering::Relaxed);
         core.render(2 * COMMIT as u64);
         assert!(ring.pop().is_err());
+    }
+
+    #[test]
+    fn a_panned_stereo_layer_moves_from_the_front_pair_to_the_rear_pair() {
+        use crate::model::Pan;
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 6);
+        let mut data = Vec::new();
+        for _ in 0..64 {
+            data.extend_from_slice(&[1.0f32, 0.5]);
+        }
+        let mut layer = LayerSpec::new(Arc::new(Clip::new(2, data).unwrap()), 0);
+        // front at frame 0, rear at frame 16
+        layer.pan = Some(Pan {
+            pairs: vec![[0, 1], [4, 5]],
+            keys: vec![(0, 0.0), (16, 1.0)],
+        });
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        for n in 0..3 {
+            core.render(n * COMMIT as u64);
+        }
+        let b = out.lock().unwrap();
+        let at = |blk: usize, c: usize, k: usize| b[blk].1[c * COMMIT + k];
+        // first frame: all front
+        assert!((at(0, 0, 0) - 1.0).abs() < 1e-6 && (at(0, 1, 0) - 0.5).abs() < 1e-6);
+        assert_eq!((at(0, 4, 0), at(0, 5, 0)), (0.0, 0.0));
+        // halfway (frame 8): equal power in both pairs, centre untouched
+        let (f, r) = (at(1, 0, 0), at(1, 4, 0));
+        assert!((f - r).abs() < 1e-5 && (f - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        assert_eq!((at(1, 2, 0), at(1, 3, 0)), (0.0, 0.0));
+        // from frame 16 on: all rear
+        assert_eq!((at(2, 0, 0), at(2, 1, 0)), (0.0, 0.0));
+        assert!((at(2, 4, 0) - 1.0).abs() < 1e-6 && (at(2, 5, 0) - 0.5).abs() < 1e-6);
     }
 
     #[test]

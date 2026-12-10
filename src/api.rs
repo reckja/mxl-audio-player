@@ -62,6 +62,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
+        .route("/players/{id}/panning", put(put_panning))
         .route(
             "/downmix",
             get(get_downmix).put(put_downmix).delete(delete_downmix),
@@ -590,6 +591,21 @@ async fn monitor_put(
 }
 
 #[derive(Deserialize)]
+struct PanningBody {
+    mode: crate::session::PanMode,
+}
+
+/// Panning of a player: `off`, `static` or `timed` (edit mode).
+async fn put_panning(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<PanningBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_panning(&id, b.mode))?;
+    ok()
+}
+
+#[derive(Deserialize)]
 struct LiveMuteBody {
     on: bool,
 }
@@ -996,6 +1012,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
+            "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, pos 0 front .. 1 back}) and sit between the front and back pairs of a 4, 6, 8 or 12 channel output (constant power)", true), "parameters": id },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix {format: mxl-audio-player-downmix, version: 1, layouts: {\"6\": {left: [..], right: [..]}}}", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },

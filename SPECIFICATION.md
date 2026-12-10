@@ -101,6 +101,14 @@ Die Bearbeitung ist nicht destruktiv: Die Originaldatei bleibt unverändert, die
 
 Später denkbar: Marker und Cue-Punkte in der Datei, Loop-Bereiche, Crossfade zwischen Clips.
 
+## Panning (Position zwischen Lautsprecherpaaren)
+
+- Panning wird **pro Player** beim Anlegen gewählt (Assistent) und lässt sich in der Player-Kopfzeile ändern: **aus** (Standard), **fest** (eine Position pro Layer) oder **über die Zeit** (Stützpunkte). Ist es aus, liegen Layer wie bisher Kanal für Kanal auf ihrem Ausgang. API: `PUT /api/v1/players/{id}/panning {mode}`.
+- Ein Layer mit `pan` (Liste von `{frame, pos}`, `frame` in Frames des gespielten Bereichs, `pos` 0 = vorne bis 1 = hinten) wird zwischen den **Paaren** seines Ausgangs positioniert, von vorne nach hinten: 4 Kanäle (Quad) vorne 1/2, hinten 3/4; 6 Kanäle (5.1) vorne L/R, hinten Ls/Rs; 8 Kanäle (7.1) vorne, Seite, hinten; 12 Kanäle (7.1.4) wie 7.1, die Höhenkanäle bleiben unberührt. Mitte und LFE bleiben stumm. Andere Kanalzahlen haben kein Panning.
+- Zwischen zwei Paaren gilt **konstante Leistung** (cos/sin), die Lautstärke bleibt über den ganzen Weg gleich. Zwischen Stützpunkten wandert die Position linear, vor dem ersten und nach dem letzten bleibt sie stehen. Mono-Layer speisen beide Kanäle des Paares mit -3 dB. Nur Mono- und Stereo-Layer (nach der Kanalwahl) lassen sich positionieren.
+- Fest: genau ein Stützpunkt. Über die Zeit: 1 bis 64 Stützpunkte mit streng steigender Zeit. Die Prüfung liegt im Server (Fehler 400), Panning wirkt sample-genau im selben Block wie der Layer.
+- Das Panning sitzt vor dem Monitor-Downmix: Der Monitor hört, was auf den Ausgängen liegt.
+
 ## Cartwall (Instant-Buttons)
 
 Eine Cartwall ist ein Raster aus grossen Touch-Kacheln. Ein Tipp startet den Clip sofort, in der Art von Radio-Cartwalls und Live-Soundboards.
