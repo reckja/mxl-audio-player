@@ -4,20 +4,20 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 
 | Step | Content | Status |
 | --- | --- | --- |
-| 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | In progress |
-| 1 | Engine core with MXL output, output assignment, cues with layers | In progress (engine, MXL writer, sync test done; see below) |
-| 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | In progress (done, see below) |
+| 0 | Scaffold: licence, README, specification, agent rules, CI, release workflow, container image | Done (image build runs in CI; release workflow not run, no tag yet) |
+| 1 | Engine core with MXL output, output assignment, cues with layers | Done (engine, MXL writer, sync test; see below) |
+| 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | Done here; real registry waits for hardware (V4, V9) |
 | 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
-| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | In progress (first version) |
-| 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | In progress (show storage done, see below) |
-| 6 | Cartwall | In progress (first version, see below) |
-| 7 | Editing functions | In progress (first version, see below) |
-| 8 | Browser preview and PFL (WebRTC) | Open |
-| 9 | Timecode and LTC | Open |
-| 10 | MIDI and keyboard learn | Open |
+| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Done except the routing display (V9) and free window layout |
+| 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Done (V10, V11, V12) |
+| 6 | Cartwall | Done |
+| 7 | Editing functions | Done |
+| 8 | Browser preview and PFL (WebRTC) | Done here; audio over WHEP with real MediaMTX and a browser on another host waits for hardware. PFL buttons on single cues and tiles open |
+| 9 | Timecode and LTC | Done here (generator, LTC output, display); LTC against a real decoder waits for hardware; timecode track from a file open |
+| 10 | MIDI and keyboard learn | Done here with the keyboard and synthetic events; real MIDI devices wait for hardware |
 | 11 | Widgets | Done |
-| 12 | Fader Start and panel control (after agreement with the mixer) | Open |
-| 13 | Acceptance V1 to V14, then v1.0.0 | Open |
+| 12 | Fader Start and panel control (after agreement with the mixer) | Control: open API and `docs/api.md` (the owner's bridge does the panel). Fader Start: waits for the agreement with the mixer maintainer |
+| 13 | Acceptance V1 to V14, then v1.0.0 | Acceptance table below; the tag waits for the owner's OK |
 
 ## Platform contract V1 to V14
 
@@ -25,20 +25,45 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 
 | Rule | Summary | Status | Evidence |
 | --- | --- | --- | --- |
-| V1 | Configuration via env and JSON file, exit code 78, one settings table, STATE_DIR / LIBRARY_DIR, no secrets in log or export | Partly | `src/config.rs:108` (env, file, defaults, exit 78, secret hidden); `src/state.rs:21`. Gap: export without secrets (step 5), settings table in README |
-| V2 | MXL domains and flows, history duration, float32 48 kHz, flows created and removed on Apply, TAI check | Partly | `src/mxlio/domain.rs:123`, `src/outputs.rs:136`, `src/main.rs:82`; `tests/apply.rs`. Gap: TAI warning only in log and `/readyz`, not yet in the UI |
+| V1 | Configuration via env and JSON file, exit code 78, one settings table, STATE_DIR / LIBRARY_DIR, no secrets in log or export | Fulfilled | `src/config.rs:108` (env, file, defaults, exit 78, secret hidden); `src/state.rs:21`. Export without secrets: `GET /config/export` carries no token (`src/api.rs` test `the_export_lists_files…` checks the JSON for `token`); `Config` Debug hides `API_TOKEN` (`src/config.rs`). All settings in one table in README (checked against the code: every name in the table is read by `src/config.rs` or by `mxl-nmos` `apply_env`, every name read in `src/config.rs` is in the table) |
+| V2 | MXL domains and flows, history duration, float32 48 kHz, flows created and removed on Apply, TAI check | Fulfilled | `src/mxlio/domain.rs:123`, `src/outputs.rs:136`, `src/main.rs:82`; `tests/apply.rs`. TAI warning: log, `/readyz` (`timing_trusted`), metric `timing_trusted` and a banner in the web UI (`web/index.html` `#timingWarn`, EN/DE; the UI reads `/readyz` at every connect). Not tested with a host whose TAI offset is wrong (the banner path was checked in the browser by faking the `/readyz` answer) |
 | V3 | Stable NMOS IDs from NMOS_SEED and stable output keys, labels, NMOS_LABEL, NMOS_TAGS | Fulfilled | `src/mxlio/mod.rs:51`, `src/outputs.rs:51,136`; `tests/apply.rs` (same key keeps its id, other count needs a new key) |
 | V4 | Registry without DNS-SD | Partly | `mxl-nmos` crate via `Config::nmos_settings` (`src/config.rs`). Not yet tested against a real registry |
 | V5 | IP literals only in announced addresses | Partly | `mxl-nmos` rejects loopback and names for `NMOS_HOST_ADDRESS` (`src/config.rs` test). Not yet tested on a multi-homed host |
 | V6 | All ports configurable, exit code 75 on bind failure | Fulfilled | `src/main.rs:17-19,55-65`; `tests/process.rs` (busy port exits 75, no domain left) |
 | V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Partly | `src/server.rs` (`render_metrics`); unit tests in `src/api.rs` (`metrics_show_mode_players_memory_and_pinning`, label escaping, `preload_refused`); `tests/process.rs`. Now exported: state per player, show/edit mode, preload bytes, memory limit, errors by cause incl. `preload_refused`, `sender_enabled`, `audio_cpu`, `cpu_pinned`. Gap: buffer fill is not available (the audio thread has no queue to measure; `audio_late_blocks_total` is the underrun signal), so the rule is not fully met; the owner decides whether late blocks are enough (O2). `/readyz` unchanged (outputs and registration) |
 | V8 | Clean shutdown on SIGTERM, exit code 143 | Fulfilled (registry DELETE untested, see V4) | `src/main.rs` (runtime ends with `shutdown_timeout`, web drain capped at 2 s); `tests/process.rs`: SIGTERM exits 143 and removes the domain, `a_stalled_upload_does_not_delay_the_exit`, `the_built_in_mediamtx_is_terminated_with_the_player`; `src/rt.rs` unit test: a running blocking job does not hold the runtime. Limit: a job that holds the session lock is waited for until `SHUTDOWN_TIMEOUT_S` (none is long today) |
-| V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | `master_enable` false is applied as "reported inactive": the `mxl-nmos` node keeps it and reports it in IS-04 `subscription.active` and IS-05 `/active`; the activation hook logs it; metric `sender_enabled`. The audio engine and the flow are not stopped by design (a player must not stop for a routing change; owner may revise, O3). Test: `tests/process.rs` `master_enable_false_reports_the_sender_inactive_and_the_engine_keeps_running`. Gap: routing display via the Query API (step 4), real registry untested |
+| V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | `master_enable` false is applied as "reported inactive": the `mxl-nmos` node keeps it and reports it in IS-04 `subscription.active` and IS-05 `/active`; the activation hook logs it; metric `sender_enabled`. The audio engine and the flow are not stopped by design (a player must not stop for a routing change; owner may revise, O3). Test: `tests/process.rs` `master_enable_false_reports_the_sender_inactive_and_the_engine_keeps_running`. Gap, not built: routing display via the registry Query API. `mxl-nmos` v0.1.1 has no Query client and the player has no HTTP client dependency; it would need one (for example `hyper-util`) plus a poll of `GET <query>/receivers?subscription.sender_id=<id>` per sender, which cannot be tested without a registry. Waits for a registry (V4) and the owner's OK for the new dependency. Real registry untested |
 | V10 | Config export and import (JSON), package export (ZIP) | Fulfilled | `src/config_io.rs`, `src/api.rs` (`/config/export`, `/config/import`, `/config/package`); tests in `src/api.rs` (`the_export_lists_files…`, `import_reports_missing…`, `a_package_round_trips…`, `bad_packages_are_refused`). Package endpoints are the owner's open `TODO_` in the spec: `GET`/`POST /api/v1/config/package`, owner to confirm. Not tested: a package of many GB |
 | V11 | State and library separated, SQLite online backup, chunked uploads | Fulfilled (D5) | `docs/state.md`; `src/api.rs` (`put_library`, `.uploads`); test `uploads_in_chunks_resume_and_leave_nothing_behind`, `stale_uploads_are_removed_at_start`. D5: JSON files instead of SQLite |
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Partly | Done and tested here: affinity choice (`src/rt.rs`: SMT pairs, no SMT, one CPU, empty mask, sysfs fixture), capability raise logic (`raise_in`) and the real `capget`/`capset` call, SCHED_FIFO with warning and `realtime` 0 as fallback (`src/engine.rs`), cgroup v2/v1/meminfo parsing with fixture files, preload estimate and refusal, `409` bodies, `GET /preload` (`src/preload.rs`, `src/api.rs` tests), `PRELOAD_RESERVE_MB` (`src/config.rs`). Image: uid/gid 1000, `setcap cap_sys_nice+p` (checked by reading, `docker build` not run here). `deploy/compose` with `read_only` and `tmpfs`, `deploy/k8s/audio-player.yaml`. Waits for hardware: real SCHED_FIFO under load and with CPU isolation, real cgroup limits and Guaranteed QoS in Kubernetes, an image build with the file capability as uid 1000 |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Done (automated tests + headless render; embedding test in a real panel open) | – |
-| V14 | Acceptance table and v1.0.0 | Gap | – |
+| V14 | Acceptance table and v1.0.0 | Table written (section "Acceptance V1 to V14"); v1.0.0 not tagged, waits for the owner's OK | see below |
+
+## Acceptance V1 to V14
+
+State of 10 December 2026. "Here" means shown by tests or by running the program in the build environment (no audio hardware, no real registry, no real MXL network). "Waits for hardware" means it can only be shown on a real target. Nothing below is a claim for a real show.
+
+| Rule | Done and shown here | Waits for hardware or for a decision |
+| --- | --- | --- |
+| V1 | Settings from env and file, exit 78 with the setting named, one table in README, no token in log, export or `GET` | – |
+| V2 | Domains and flows created and removed on Apply (`tests/apply.rs`, 12 libmxl tests with `--ignored`), TAI warning in log, `/readyz`, metric and UI banner | A host with a wrong TAI offset in the field |
+| V3 | Stable IDs and keys (`tests/apply.rs`) | – |
+| V4 | `NMOS_DNS_SD=false` path, settings passed to `mxl-nmos` | A real registry without DNS-SD (nmos-cpp) |
+| V5 | IP literals only, loopback and names refused | A multi-homed host |
+| V6 | Ports from settings, exit 75 on a busy port (`tests/process.rs`) | – |
+| V7 | `/livez`, `/readyz`, `/metrics` with the prefix, labels escaped | `buffer_fill` (O2, decision) |
+| V8 | SIGTERM exit 143, domain removed, stalled upload and MediaMTX child tests | Registry DELETE (with V4) |
+| V9 | `master_enable` reported (O3), IS-05 staged/active through `mxl-nmos` | Routing display via the Query API (needs a registry and an HTTP client dependency); AMWA `nmos-testing` run |
+| V10 | Export, import, package round trip, bad packages refused | A package of many GB |
+| V11 | Chunked, resumable uploads, nothing left after an abort, atomic state files (D5) | – |
+| V12 | Affinity choice, capability raise, cgroup parsing, preload refusal and `409` bodies, compose and Kubernetes examples | Real SCHED_FIFO under load, CPU isolation, Guaranteed QoS, `docker build` with the file capability run on a cluster |
+| V13 | Five widgets, CSP `frame-ancestors`, CORS, `postMessage`, headless render | Embedding in a running panel |
+| V14 | This table | The tag `v1.0.0` waits for the owner |
+
+Also waiting for hardware or a real counterpart (not tied to one rule): real MIDI devices, LTC against a hardware decoder, the Companion module in a running Companion, listening tests of panner and monitor, comparison of the pan law with the mixer's, real iOS and Android browsers, an RF64 file over 4 GB, WHEP audio through the platform's MediaMTX.
+
+Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free window layout, PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
 
 ## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 
