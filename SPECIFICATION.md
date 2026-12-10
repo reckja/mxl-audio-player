@@ -101,13 +101,15 @@ Die Bearbeitung ist nicht destruktiv: Die Originaldatei bleibt unverändert, die
 
 Später denkbar: Marker und Cue-Punkte in der Datei, Loop-Bereiche, Crossfade zwischen Clips.
 
-## Panning (Position zwischen Lautsprecherpaaren)
+## Panning (Surround-Pan wie im Audio-Mixer)
 
 - Panning wird **pro Player** beim Anlegen gewählt (Assistent) und lässt sich in der Player-Kopfzeile ändern: **aus** (Standard), **fest** (eine Position pro Layer) oder **über die Zeit** (Stützpunkte). Ist es aus, liegen Layer wie bisher Kanal für Kanal auf ihrem Ausgang. API: `PUT /api/v1/players/{id}/panning {mode}`.
-- Ein Layer mit `pan` (Liste von `{frame, pos}`, `frame` in Frames des gespielten Bereichs, `pos` 0 = vorne bis 1 = hinten) wird zwischen den **Paaren** seines Ausgangs positioniert, von vorne nach hinten: 4 Kanäle (Quad) vorne 1/2, hinten 3/4; 6 Kanäle (5.1) vorne L/R, hinten Ls/Rs; 8 Kanäle (7.1) vorne, Seite, hinten; 12 Kanäle (7.1.4) wie 7.1, die Höhenkanäle bleiben unberührt. Mitte und LFE bleiben stumm. Andere Kanalzahlen haben kein Panning.
-- Zwischen zwei Paaren gilt **konstante Leistung** (cos/sin), die Lautstärke bleibt über den ganzen Weg gleich. Zwischen Stützpunkten wandert die Position linear, vor dem ersten und nach dem letzten bleibt sie stehen. Mono-Layer speisen beide Kanäle des Paares mit -3 dB. Nur Mono- und Stereo-Layer (nach der Kanalwahl) lassen sich positionieren.
-- Fest: genau ein Stützpunkt. Über die Zeit: 1 bis 64 Stützpunkte mit streng steigender Zeit. Die Prüfung liegt im Server (Fehler 400), Panning wirkt sample-genau im selben Block wie der Layer.
-- Das Panning sitzt vor dem Monitor-Downmix: Der Monitor hört, was auf den Ausgängen liegt.
+- Ein Layer mit `pan` (Liste von Stützpunkten) wird im Lautsprecherring seines Ausgangs positioniert. Die Werte sind die des Surround-Panners des Mixers: `azimuth_deg` (-180 bis 180, C = 0, L = -30, Ls = -110, im Uhrzeigersinn positiv Richtung R), `elevation_deg` (0 bis 90, nur bei Ausgängen mit Höhenlautsprechern), `spread_pct` und `divergence_pct` (0 bis 100), `lfe_db` (-100 = aus bis +10) und `lfe_only`. Jeder Stützpunkt trägt `frame` (Frames im gespielten Bereich).
+- Ausgänge: 3 Kanäle (L R C), 6 (5.1: L R C LFE Ls Rs), 8 (7.1: L R C LFE Lss Rss Lrs Rrs), 10 (5.1.4: 5.1 plus Ltf Rtf Ltr Rtr), 12 (7.1.4: 7.1 plus Ltf Rtf Ltr Rtr). Winkel: Lss/Rss ±90, Lrs/Rrs ±135, Höhenlautsprecher ±45 vorne und ±135 hinten. Andere Kanalzahlen haben kein Panning. Mitte-LFE: der LFE-Kanal bekommt nur das Signal des `lfe_db`.
+- Rechnung (für dieses Projekt geschrieben, bis zur Abstimmung mit dem Mixer eine Annäherung): konstante Leistung zwischen den zwei Lautsprechern neben der Quelle; Spread als Fächer von neun Quellen um den Azimut (bis ±90° bei 100 %); Divergence als Mischung der Leistung Richtung Gleichverteilung auf alle Lautsprecher des Rings; Höhe als Leistungsaufteilung zwischen Ohrhöhen- und Höhenring. Ein Stereo-Layer wird als zwei Quellen bei ±30° um den Azimut gelegt und behält links und rechts, wenn er nach hinten wandert; am Rand (90°) wird das Bild zum Punkt und öffnet sich gespiegelt. Mono-Layer sind eine Quelle.
+- Über die Zeit wandern alle Werte linear zwischen den Stützpunkten (Azimut im Wertebereich -180 bis 180, den Weg bestimmen die Zwischenpunkte), davor und danach bleiben sie stehen. Fest: genau ein Stützpunkt. Über die Zeit: 1 bis 64 Stützpunkte mit streng steigender Zeit. Die Prüfung liegt im Server (Fehler 400), Panning wirkt sample-genau im selben Block wie der Layer; innerhalb eines Blocks (5 ms) werden die Gains linear überblendet.
+- Nur Mono- und Stereo-Layer (nach der Kanalwahl) lassen sich positionieren. Das Panning sitzt vor dem Monitor-Downmix.
+- Bedienung wie im Dialog «Surround Pan» des Mixers: Ring mit den Lautsprechern, ziehbarer Punkt (Grösse = Spread), Höhenregler, Divergence, LFE, «Nur LFE»; über die Zeit eine Zeitachse mit Start links und Ende rechts und beliebig vielen Punkten dazwischen, jeder Punkt mit eigener Position.
 
 ## Cartwall (Instant-Buttons)
 

@@ -147,11 +147,30 @@ pub enum PanMode {
     Timed,
 }
 
-/// A key point of the position: `frame` into the played range, `pos` 0 (front) to 1 (back).
+/// A key point of the surround panner of a layer (the values of the mixer's surround panner):
+/// `frame` into the played range; `azimuth_deg` -180..180 (C = 0, L = -30, clockwise towards R);
+/// `elevation_deg` 0..90 (only outputs with height speakers); `spread_pct`, `divergence_pct`
+/// 0..100; `lfe_db` -100 (off) to +10; `lfe_only` sends the layer to the LFE only.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PanKey {
+    #[serde(default)]
     pub frame: u32,
-    pub pos: f32,
+    #[serde(default)]
+    pub azimuth_deg: f32,
+    #[serde(default)]
+    pub elevation_deg: f32,
+    #[serde(default)]
+    pub spread_pct: f32,
+    #[serde(default)]
+    pub divergence_pct: f32,
+    #[serde(default = "lfe_off")]
+    pub lfe_db: f32,
+    #[serde(default)]
+    pub lfe_only: bool,
+}
+
+fn lfe_off() -> f32 {
+    -100.0
 }
 
 pub const MAX_PAN_KEYS: usize = 64;
@@ -799,11 +818,15 @@ impl Session {
             }
             _ => {}
         }
-        if keys
-            .iter()
-            .any(|k| !k.pos.is_finite() || !(0.0..=1.0).contains(&k.pos))
-        {
-            return bad("pan position is 0 (front) to 1 (back)".into());
+        let in_range = |v: f32, a: f32, b: f32| v.is_finite() && (a..=b).contains(&v);
+        if keys.iter().any(|k| {
+            !in_range(k.azimuth_deg, -180.0, 180.0)
+                || !in_range(k.elevation_deg, 0.0, 90.0)
+                || !in_range(k.spread_pct, 0.0, 100.0)
+                || !in_range(k.divergence_pct, 0.0, 100.0)
+                || !in_range(k.lfe_db, -100.0, 10.0)
+        }) {
+            return bad("pan: azimuth -180 to 180, elevation 0 to 90, spread and divergence 0 to 100, lfe -100 to 10".into());
         }
         if keys.windows(2).any(|w| w[0].frame >= w[1].frame) {
             return bad("pan key points must be in time order".into());
@@ -811,9 +834,9 @@ impl Session {
         if width > 2 {
             return bad("only mono and stereo layers can be panned".into());
         }
-        if crate::model::pan_pairs(out.channels).is_none() {
+        if crate::panner::layout(out.channels).is_none() {
             return bad(format!(
-                "output {} has {} channels: panning needs 4, 6, 8 or 12",
+                "output {} has {} channels: panning needs 3, 6, 8, 10 or 12",
                 out.key, out.channels
             ));
         }
@@ -1007,9 +1030,20 @@ impl Session {
                     .iter()
                     .find(|d| d.key == l.output)
                     .map_or(0, |d| d.channels);
-                spec.pan = crate::model::pan_pairs(channels).map(|pairs| crate::model::Pan {
-                    pairs,
-                    keys: keys.iter().map(|k| (k.frame, k.pos)).collect(),
+                spec.pan = crate::panner::layout(channels).map(|layout| crate::panner::Pan {
+                    layout,
+                    keys: keys
+                        .iter()
+                        .map(|k| crate::panner::PanKey {
+                            frame: k.frame,
+                            azimuth: k.azimuth_deg,
+                            elevation: k.elevation_deg,
+                            spread: k.spread_pct,
+                            divergence: k.divergence_pct,
+                            lfe_db: k.lfe_db,
+                            lfe_only: k.lfe_only,
+                        })
+                        .collect(),
                 });
             }
             layers.push(spec);
@@ -2561,6 +2595,18 @@ mod pan_tests {
     use super::tests::*;
     use super::*;
 
+    fn pk(frame: u32, pos: f32) -> PanKey {
+        PanKey {
+            frame,
+            azimuth_deg: pos * 180.0,
+            elevation_deg: 0.0,
+            spread_pct: 0.0,
+            divergence_pct: 0.0,
+            lfe_db: -100.0,
+            lfe_only: false,
+        }
+    }
+
     fn panned(keys: Vec<PanKey>) -> CueDef {
         let mut c = cue("x", "short.wav", "main");
         c.layers[0].pan = Some(keys);
@@ -2572,36 +2618,26 @@ mod pan_tests {
         let (mut s, _d, _rec) = session();
         s.clips().load("short.wav").unwrap();
         s.create_player("p1", "P").unwrap();
-        let one = vec![PanKey { frame: 0, pos: 0.5 }];
+        let one = vec![pk(0, 0.0)];
         // off by default
         assert!(matches!(
             s.set_cues("p1", vec![panned(one.clone())]),
             Err(Error::Invalid(_))
         ));
         s.set_panning("p1", PanMode::Static).unwrap();
-        // the test output has two channels: no front and back
+        // the test output has two channels: no speaker ring
         assert!(matches!(
             s.set_cues("p1", vec![panned(one.clone())]),
             Err(Error::Invalid(_))
         ));
         // static: one key only; out of range and unordered keys
-        let two = vec![
-            PanKey { frame: 0, pos: 0.0 },
-            PanKey {
-                frame: 10,
-                pos: 1.0,
-            },
-        ];
+        let two = vec![pk(0, 0.0), pk(10, 1.0)];
         assert!(matches!(
             s.set_cues("p1", vec![panned(two)]),
             Err(Error::Invalid(_))
         ));
         s.set_panning("p1", PanMode::Timed).unwrap();
-        let wrong = [
-            vec![PanKey { frame: 0, pos: 1.5 }],
-            vec![PanKey { frame: 5, pos: 0.0 }, PanKey { frame: 5, pos: 1.0 }],
-            vec![],
-        ];
+        let wrong = [vec![pk(0, 3.0)], vec![pk(5, 0.0), pk(5, 1.0)], vec![]];
         for k in wrong {
             assert!(matches!(
                 s.set_cues("p1", vec![panned(k)]),
