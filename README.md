@@ -40,6 +40,14 @@ docker build -f docker/Dockerfile -t mxl-audio-player .
 
 All settings are listed in one table in [SPECIFICATION.md](SPECIFICATION.md), section "Einstellungen". The table moves here once the defaults are decided.
 
+## Real time and resources
+
+- **User and file system.** The image runs as uid/gid 1000 with a read-only root file system. Writable: `STATE_DIR` (`/config`, also the configuration of the built-in MediaMTX), `LIBRARY_DIR` (`/data/library`, uploads), the MXL root and `/tmp`. The examples in `deploy/compose/` and `deploy/k8s/` set this up.
+- **Real time (opt-in).** `PLAYER_RT_PRIORITY=1..49` puts the audio thread on SCHED_FIFO (never above 49; the kernel IRQ threads run at 50). The image carries `cap_sys_nice+p` as a file capability; the player raises `CAP_SYS_NICE` to effective before it starts the audio thread. Without the capability the thread stays on SCHED_OTHER, the log has one warning and `mxl_audio_player_realtime` is 0. Do not set `no-new-privileges` / `allowPrivilegeEscalation: false`: they disable file capabilities.
+- **CPU.** The audio thread is pinned to a CPU from the process's own affinity mask (never a fixed number), preferably to a whole core (all SMT siblings in the mask). All other threads (analysis, meters, Opus encoding, MediaMTX child) are kept on the other CPUs of the mask. With one CPU in the mask nothing is pinned. Metrics: `mxl_audio_player_audio_cpu` (-1: not pinned) and `mxl_audio_player_cpu_pinned`. Use Kubernetes Guaranteed QoS with whole CPUs (even number, 4 preferred, at least 2); a CPU limit without it is throttled.
+- **Memory and the Show mode.** Switching to Show decodes all files of the cues and pads into RAM. The preload check first reports missing and unsupported files, then compares the decoded size (48 kHz, float32) with the container memory limit (cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes`, else `MemTotal`) minus `PRELOAD_RESERVE_MB` (default 512, in MiB; name and default are proposed, see IMPLEMENTATION_PLAN.md, open decision O1). If it does not fit, `PUT /api/v1/mode` answers `409` and the web UI shows a dialog with the numbers and the largest files. `GET /api/v1/preload` gives the same estimate at any time. Rule of thumb: one hour of stereo is about 1.4 GB.
+- **Metrics.** `mxl_audio_player_preload_bytes`, `..._memory_limit_bytes`, `..._show_mode`, `..._player_state{player,state}`, `..._sender_enabled{output}`, `errors_total{cause="preload_refused"}`. There is no `buffer_fill`: the audio thread has no queue to measure; `audio_late_blocks_total` is the underrun signal.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

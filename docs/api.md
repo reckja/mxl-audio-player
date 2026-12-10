@@ -24,6 +24,20 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://player:8200/api/v1/players
 
 In show mode every configuration call returns `409` (outputs, cues, banks, panning, creating or deleting players, changing the library, loading a show, setting up timecode). Change the mode with `PUT /mode` and `{"mode":"edit"|"show"}`, read it with `GET /mode`.
 
+Switching to show mode runs the preload check first and decodes every file of the cues and pads into RAM. If the check fails, the mode stays `edit` and `PUT /mode` answers `409`:
+
+```json
+{ "error": "not enough memory for the preload",
+  "needed_bytes": 31680000, "to_load_bytes": 0, "loaded_bytes": 31680000, "other_bytes": 0,
+  "available_bytes": 23683072, "limit_bytes": 8413474816, "reserve_bytes": 8388608000,
+  "files": [ { "name": "bed.wav", "bytes": 23040000, "loaded": true } ],
+  "files_total": 3, "missing": [], "unsupported": [] }
+```
+
+`error` is `files are missing or not supported` when `missing` or `unsupported` is not empty (these are reported before memory), else `not enough memory for the preload`. `files` lists the 10 largest files. `available_bytes` is the container memory limit minus the reserve (`PRELOAD_RESERVE_MB`); the show fits when `needed_bytes + other_bytes <= available_bytes`. With an unknown limit, `limit_bytes` and `available_bytes` are `null` and memory is not checked.
+
+`GET /preload` returns the same estimate for the current cues and pads, read-only, in edit and show mode: `{needed_bytes, to_load_bytes, loaded_bytes, other_bytes, available_bytes, limit_bytes, reserve_bytes, files (the 50 largest, with name, bytes, loaded), files_total, missing, unsupported, ok}`. `ok` is `true` when switching to show mode would be accepted.
+
 ## Reading the state
 
 `GET /state` returns the whole state:

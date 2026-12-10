@@ -63,5 +63,8 @@ COPY --from=build /usr/local/share/doc/libopus/COPYING /usr/share/doc/libopus/CO
 RUN ldconfig && ldd /usr/local/lib/libmxl.so.1 | (! grep -q "not found") \
     && ldd /usr/local/bin/mxl-audio-player | (! grep -q "not found") \
     && setcap cap_sys_nice+p /usr/local/bin/mxl-audio-player
+# Runs as uid/gid 1000 with a read-only root file system. Writable: /config (STATE_DIR,
+# also the built-in MediaMTX configuration), /data (LIBRARY_DIR, uploads), the MXL
+# root and /tmp, all mounted by the deployment.
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/mxl-audio-player"]

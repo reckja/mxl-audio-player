@@ -65,6 +65,7 @@ pub trait OutputBackend: Send {
 pub struct ClipCache {
     dir: PathBuf,
     clips: Mutex<HashMap<String, Arc<Clip>>>,
+    limits: Mutex<crate::preload::Limits>,
 }
 
 impl ClipCache {
@@ -72,7 +73,32 @@ impl ClipCache {
         Self {
             dir,
             clips: Mutex::new(HashMap::new()),
+            limits: Mutex::new(crate::preload::Limits::NONE),
         }
+    }
+
+    /// Set the memory budget the preload check uses.
+    pub fn with_limits(self, limits: crate::preload::Limits) -> Self {
+        self.set_limits(limits);
+        self
+    }
+
+    pub fn set_limits(&self, limits: crate::preload::Limits) {
+        *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = limits;
+    }
+
+    pub fn limits(&self) -> crate::preload::Limits {
+        *self.limits.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// RAM held by the decoded clips.
+    pub fn loaded_bytes(&self) -> u64 {
+        self.clips
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|c| crate::preload::decoded_bytes(c.frames as u64, c.channels))
+            .sum()
     }
 
     /// A file name inside the library: relative, no `..`.
@@ -580,6 +606,15 @@ impl Session {
 
     pub fn outputs(&self) -> Vec<OutputDef> {
         self.backend.defs()
+    }
+
+    /// Transport state per player, for the metrics.
+    pub fn player_states(&self) -> Vec<(String, Transport)> {
+        self.snapshot()
+            .players
+            .into_iter()
+            .map(|p| (p.id, p.state))
+            .collect()
     }
 
     /// Files of all cues, for the clip cache.

@@ -1,0 +1,111 @@
+# Example Deployment for the MXL Audio Player (SPECIFICATION.md, V12).
+# Placeholders only: replace image, addresses, storage classes and node labels.
+#
+# Real time: the image carries `cap_sys_nice+p` as a file capability. Kubernetes puts
+# SYS_NICE only in the bounding set of a non-root process, so the player raises it
+# itself at start. This needs `allowPrivilegeEscalation: true`: with `false` the
+# kernel ignores file capabilities (no_new_privs) and the audio thread stays on
+# SCHED_OTHER (metric `mxl_audio_player_realtime 0`).
+#
+# CPU: requests = limits with whole CPUs (even number, 4 preferred, at least 2) give
+# Guaranteed QoS. With the static CPU manager policy the pod gets exclusive cores and
+# the audio thread is pinned to one of them. A CPU limit without Guaranteed QoS is
+# throttled (CFS), which breaks real time.
+#
+# Memory: requests = limits. The show mode preload check uses this limit minus
+# PRELOAD_RESERVE_MB (see the README, "Real time and resources"). Size it for the
+# decoded audio of the show: 1 hour of stereo is about 1.4 GB.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audio-player-config
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audio-player-library
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audio-player
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # one writer per volume and per MXL domain
+  selector:
+    matchLabels:
+      app: audio-player
+  template:
+    metadata:
+      labels:
+        app: audio-player
+    spec:
+      # Above SHUTDOWN_TIMEOUT_S (10 s default) plus the time to leave the registry.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: audio-player
+          image: ghcr.io/example/mxl-audio-player@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports:
+            - {name: web, containerPort: 8200}
+            - {name: nmos, containerPort: 3352}
+          env:
+            - {name: HOST_ID, value: audio-player}
+            - {name: STATE_DIR, value: /config}
+            - {name: LIBRARY_DIR, value: /data/library}
+            - {name: MXL_DOMAIN_SCAN_PATH, value: /Volumes/mxl}
+            - {name: MXL_OUTPUT_DOMAIN_DIR, value: /Volumes/mxl/audio-player}
+            - {name: NMOS_HOST_ADDRESS, value: "192.0.2.20"}
+            - {name: NMOS_REGISTRY_ADDRESS, value: "192.0.2.10"}
+            - {name: NMOS_REGISTRY_PORT, value: "3210"}
+            - {name: PLAYER_RT_PRIORITY, value: "49"}     # below the kernel IRQ threads (50)
+            - {name: PRELOAD_RESERVE_MB, value: "512"}
+            - {name: SHUTDOWN_TIMEOUT_S, value: "10"}
+            - {name: PREVIEW_PUBLISH_URL, value: "rtsp://mediamtx.example.com:8554"}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: true   # needed for the file capability, see above
+            capabilities:
+              drop: [ALL]
+              add: [SYS_NICE]
+          resources:
+            requests: {cpu: "4", memory: 8Gi}
+            limits:   {cpu: "4", memory: 8Gi}
+          livenessProbe:
+            httpGet: {path: /livez, port: web}
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: web}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: library, mountPath: /data/library}
+            - {name: mxl-root, mountPath: /Volumes/mxl}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          persistentVolumeClaim: {claimName: audio-player-config}
+        - name: library
+          persistentVolumeClaim: {claimName: audio-player-library}
+        - name: mxl-root
+          hostPath: {path: /var/lib/mxl, type: Directory}   # the MXL domains of this node
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}

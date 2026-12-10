@@ -11,7 +11,7 @@
 //! not allocate, lock or touch files; objects it is done with go back to the
 //! control side through the garbage ring and are dropped there.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -188,6 +188,10 @@ pub struct Shared {
     pub leaked: AtomicU64,
     pub voices: AtomicU32,
     pub realtime: AtomicBool,
+    /// First CPU the audio thread is pinned to, -1 when it is not pinned.
+    pub audio_cpu: AtomicI32,
+    /// Preload checks that refused the show mode (metric `errors_total`).
+    pub preload_refused: AtomicU64,
     /// Peak of the last blocks per output slot and channel, f32 bits. Reset by
     /// `take_peak`.
     peaks: Vec<AtomicU32>,
@@ -234,6 +238,8 @@ impl Shared {
             leaked: AtomicU64::new(0),
             voices: AtomicU32::new(0),
             realtime: AtomicBool::new(false),
+            audio_cpu: AtomicI32::new(-1),
+            preload_refused: AtomicU64::new(0),
             peaks: (0..MAX_OUTPUTS * MAX_CHANNELS)
                 .map(|_| AtomicU32::new(0))
                 .collect(),
@@ -885,6 +891,8 @@ pub struct EngineConfig {
     pub commit_samples: usize,
     /// SCHED_FIFO priority (1 to 49), or `None` for normal scheduling.
     pub rt_priority: Option<u8>,
+    /// CPUs to pin the audio thread to (see `rt::CpuPlan`); empty: no pinning.
+    pub audio_cpus: Vec<usize>,
 }
 
 impl Default for EngineConfig {
@@ -892,6 +900,7 @@ impl Default for EngineConfig {
         Self {
             commit_samples: 240,
             rt_priority: None,
+            audio_cpus: Vec::new(),
         }
     }
 }
@@ -927,6 +936,28 @@ impl Engine {
                 .spawn(move || run(core, command_rx, stop, config))
                 .map_err(|e| format!("cannot start the audio thread: {e}"))?
         };
+        // Real time and CPU are set from this side, so a failure can be logged
+        // (never in the audio thread). The caller holds CAP_SYS_NICE (`rt::raise_sys_nice`).
+        let handle = std::os::unix::thread::JoinHandleExt::as_pthread_t(&thread);
+        if let Some(priority) = config.rt_priority {
+            match crate::rt::set_thread_fifo(handle, priority) {
+                Ok(()) => shared.realtime.store(true, Ordering::Relaxed),
+                Err(e) => tracing::warn!(
+                    "SCHED_FIFO {priority} not available ({e}); the audio thread runs with SCHED_OTHER"
+                ),
+            }
+        }
+        if !config.audio_cpus.is_empty() {
+            match crate::rt::set_thread_cpus(handle, &config.audio_cpus) {
+                Ok(()) => shared
+                    .audio_cpu
+                    .store(config.audio_cpus[0] as i32, Ordering::Relaxed),
+                Err(e) => tracing::warn!(
+                    "cannot pin the audio thread to CPU {:?}: {e}",
+                    config.audio_cpus
+                ),
+            }
+        }
         Ok(Self {
             commands,
             garbage,
@@ -976,24 +1007,12 @@ impl Engine {
     }
 }
 
-fn set_realtime(priority: u8) -> bool {
-    let param = libc::sched_param {
-        sched_priority: i32::from(priority),
-    };
-    // SAFETY: valid sched_param; pid 0 is the calling thread.
-    unsafe { libc::sched_setscheduler(0, libc::SCHED_FIFO, &param) == 0 }
-}
-
 fn run(
     mut core: Core,
     mut commands: rtrb::Consumer<Command>,
     stop: Arc<AtomicBool>,
     config: EngineConfig,
 ) {
-    if let Some(priority) = config.rt_priority {
-        let ok = set_realtime(priority);
-        core.shared.realtime.store(ok, Ordering::Relaxed);
-    }
     let commit = config.commit_samples as u64;
     // The first block starts one commit ahead of now.
     let mut start = timing::index_at(timing::tai_ns()) + commit;

@@ -438,6 +438,13 @@ body.cwfull #lib{z-index:5}
 .dialog h2{margin:0;padding:16px 18px 8px;font-size:18px;flex:none}
 .dbody{padding:4px 18px 8px;overflow:auto;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
 .dbody p{margin:0;color:var(--dim);line-height:1.5}
+.pl-t{border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pl-t td{padding:3px 0}
+.pl-t td:last-child{text-align:right;padding-left:24px;font-weight:600}
+.dbody h3.pl-h{margin:4px 0 0;font-size:13px;color:var(--dim);font-weight:600}
+.dbody ul.pl-l{margin:0;padding:0;list-style:none;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.dbody ul.pl-l li{display:flex;justify-content:space-between;gap:16px}
+.dbody ul.pl-l li span:first-child{overflow-wrap:anywhere}
 .dbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
 .derr{flex:none;margin:6px 18px 0;padding:10px 12px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 18px 16px;flex:none}
@@ -742,7 +749,7 @@ async function api(method, path, body) {
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* empty body */ }
-    if (!res.ok) throw new Error((data && data.error) || `Error ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error((data && data.error) || `Error ${res.status}`), { status: res.status, data });
     return data;
   }
 }
@@ -750,6 +757,39 @@ async function api(method, path, body) {
 async function call(method, path, body) {
   try { return await api(method, path, body); }
   catch (e) { toast(e.message, 'err'); return null; }
+}
+
+/** Megabytes with one decimal below 100, as text ("12.3 MB"; German decimal comma by the translator). */
+const mbText = n => { const v = n / 1048576; return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + ' MB'; };
+
+/** The preload check refused the Show mode: say why, with numbers and files. */
+function preloadDialog(d) {
+  const list = (head, items) => items.length ? `<h3 class="pl-h">${head}</h3><ul class="pl-l">${items.join('')}</ul>` : '';
+  const names = a => a.map(n => `<li><span translate="no">${esc(n)}</span></li>`);
+  const mem = d.limit_bytes != null && !d.missing.length && !d.unsupported.length;
+  const rows = [['Needed', d.needed_bytes], ['Other clips in memory', d.other_bytes || null], ['Available', d.available_bytes],
+    ['Container memory limit', d.limit_bytes], ['Reserve', d.reserve_bytes]]
+    .filter(r => r[1] != null && mem)
+    .map(r => `<tr><td>${r[0]}</td><td>${mbText(r[1])}</td></tr>`).join('');
+  modal({ title: 'Show mode not released', cls: 'preload',
+    html: `<p>${esc(d.error.charAt(0).toUpperCase() + d.error.slice(1))}</p>`
+      + (rows ? `<table class="pl-t">${rows}</table>` : '')
+      + list('Missing files', names(d.missing || []))
+      + list('Not supported', names(d.unsupported || []))
+      + list(mem ? 'Largest files' : 'Largest files in the show',
+        (d.files || []).map(f => `<li><span translate="no">${esc(f.name)}</span><span>${mbText(f.bytes)}</span></li>`))
+      + `<p>${mem ? 'Use shorter or fewer files, or give the container more memory.' : 'Fix the files in the library or remove them from the cues, then try again.'}</p>`,
+    buttons: [{ label: 'OK', value: true, cls: 'primary' }] });
+}
+
+/** Switch the mode; a refused Show mode opens the preload dialog. Returns true on success. */
+async function putMode(mode) {
+  try { await api('PUT', '/mode', { mode }); return true; }
+  catch (e) {
+    if (e.status === 409 && e.data && Array.isArray(e.data.files)) preloadDialog(e.data);
+    else toast(e.message, 'err');
+    return false;
+  }
 }
 
 function toast(msg, kind = 'info') {
@@ -897,7 +937,7 @@ $('#modeSwitch').addEventListener('click', async e => {
   if (!b || b.dataset.mode === S.mode) return;
   if (b.dataset.mode === 'edit' &&
       !await ask('Back to Edit mode?', 'In Edit mode, cues, outputs and players can be changed. This should not happen during a show.', 'Edit mode', 'primary')) return;
-  if (await call('PUT', '/mode', { mode: b.dataset.mode })) refreshState();
+  if (await putMode(b.dataset.mode)) refreshState();
 });
 
 // Panic: two taps / clicks within 450 ms, no confirm dialog.
@@ -3546,7 +3586,7 @@ const Controls = (() => {
       case 'panic': if (v.press) call('POST', '/panic'); return;
       case 'mode':
         if (!v.press) return;
-        return done(call('PUT', '/mode', { mode: t.value === 'toggle' ? (isEdit() ? 'show' : 'edit') : t.value }));
+        return done(putMode(t.value === 'toggle' ? (isEdit() ? 'show' : 'edit') : t.value));
       case 'player': if (v.press) return done(call('POST', `${base}/${t.act}`, t.act === 'play' ? {} : undefined)); return;
       case 'cue': if (v.press) return done(call('POST', `${base}/${t.act}`, { cue: t.cue })); return;
       case 'pad': padCall(t.player, t.bank, t.pad, v.press ? 'press' : 'release'); return;
@@ -3772,6 +3812,20 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Show mode not released": "Show-Mode nicht freigegeben",
+  "Not enough memory for the preload": "Nicht genug Speicher für das Preload",
+  "Files are missing or not supported": "Dateien fehlen oder werden nicht unterstützt",
+  "Needed": "Benötigt",
+  "Available": "Verfügbar",
+  "Container memory limit": "Speicherlimit des Containers",
+  "Reserve": "Reserve",
+  "Other clips in memory": "Weitere Clips im Speicher",
+  "Missing files": "Fehlende Dateien",
+  "Not supported": "Nicht unterstützt",
+  "Largest files": "Größte Dateien",
+  "Largest files in the show": "Größte Dateien der Show",
+  "Use shorter or fewer files, or give the container more memory.": "Kürzere oder weniger Dateien verwenden oder dem Container mehr Speicher geben.",
+  "Fix the files in the library or remove them from the cues, then try again.": "Die Dateien in der Mediathek korrigieren oder aus den Cues entfernen, dann erneut versuchen.",
   "Auto": "Auto",
   "Dark": "Dunkel",
   "Light": "Hell",
@@ -4200,6 +4254,7 @@ const DE_ACT = { Resume: 'Weiter', Stop: 'Stopp', 'Next cue': 'Nächster Cue', '
 const DE_TC = { 'Free-run': 'Free-Run', locked: 'gekoppelt', 'follows playback': 'folgt der Wiedergabe', running: 'läuft', stopped: 'gestoppt' };
 /** Patterns that need code: decimal commas, plurals, parts that are translated on their own. */
 const DE_MANUAL = [
+  [/^(\d+(?:\.\d+)?) MB$/, m => `${m[1].replace('.', ',')} MB`],
   [/^(\S+(?: DF)?) fps · (Free-run|locked|follows playback) · (running|stopped)$/, m => `${m[1].replace('.', ',')} fps · ${DE_TC[m[2]]} · ${DE_TC[m[3]]}`],
   [/^(.*) \(maximum \+12 dB\)$/s, m => `${trDe(m[1])} (Maximum +12 dB)`],
   [/^Apply: (.+)$/s, m => 'Apply: ' + m[1].split(', ').map(trDe).join(', ')],

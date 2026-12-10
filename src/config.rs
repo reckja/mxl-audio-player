@@ -15,6 +15,8 @@ use crate::mxlio::domain;
 
 pub const DEFAULT_WEB_PORT: u16 = 8200;
 pub const DEFAULT_NMOS_PORT: u16 = 3352;
+/// Default of `PRELOAD_RESERVE_MB`: proposed, to be confirmed by the owner.
+pub const DEFAULT_PRELOAD_RESERVE_MB: u64 = 512;
 pub const MXL_REVISION: &str = "218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7";
 
 #[derive(Clone)]
@@ -38,6 +40,8 @@ pub struct Config {
     pub cleanup_on_exit: bool,
     pub shutdown_timeout: Duration,
     pub rt_priority: Option<u8>,
+    /// Memory in MiB the preload check leaves free (`PRELOAD_RESERVE_MB`, V12).
+    pub preload_reserve_mb: u64,
     /// A secret: never logged, never exported (see the `Debug` impl).
     pub api_token: Option<String>,
     pub widget_frame_ancestors: String,
@@ -71,6 +75,7 @@ impl std::fmt::Debug for Config {
             .field("output_domain_dir", &self.output_domain_dir)
             .field("output_domain_id", &self.output_domain_id)
             .field("rt_priority", &self.rt_priority)
+            .field("preload_reserve_mb", &self.preload_reserve_mb)
             .field("api_token", &self.api_token.as_ref().map(|_| "<set>"))
             .finish_non_exhaustive()
     }
@@ -197,6 +202,13 @@ impl Config {
                 _ => return Err(format!("PLAYER_RT_PRIORITY: {v:?} is not 1 to 49")),
             },
         };
+        // Name and default are proposed (the specification says `TODO_`): see the plan, open decision O1.
+        let preload_reserve_mb = match get("PRELOAD_RESERVE_MB") {
+            None => DEFAULT_PRELOAD_RESERVE_MB,
+            Some(v) => v.trim().parse::<u64>().map_err(|_| {
+                format!("PRELOAD_RESERVE_MB: {v:?} is not a number of MiB (0 or more)")
+            })?,
+        };
         let widget_frame_ancestors = get("WIDGET_FRAME_ANCESTORS")
             .map_or_else(|| "'self'".to_string(), |s| s.trim().to_string());
         if widget_frame_ancestors
@@ -264,6 +276,7 @@ impl Config {
             cleanup_on_exit: boolean("MXL_CLEANUP_ON_EXIT", false)?,
             shutdown_timeout: Duration::from_secs(number("SHUTDOWN_TIMEOUT_S", 10)?),
             rt_priority,
+            preload_reserve_mb,
             api_token: get("API_TOKEN").map(|s| s.trim().to_string()),
             widget_frame_ancestors,
             nmos_seed,
@@ -312,6 +325,7 @@ mod tests {
         assert_eq!(c.shutdown_timeout, Duration::from_secs(10));
         assert!(c.rt_priority.is_none() && c.api_token.is_none() && !c.cleanup_on_exit);
         assert_eq!(c.widget_frame_ancestors, "'self'");
+        assert_eq!(c.preload_reserve_mb, 512);
         let name = c
             .output_domain_dir
             .file_name()
@@ -336,6 +350,8 @@ mod tests {
             ("WIDGET_FRAME_ANCESTORS", "https://a.example; script-src *"),
             ("NMOS_HOST_ADDRESS", "127.0.0.1"),
             ("NMOS_TAGS", "[1]"),
+            ("PRELOAD_RESERVE_MB", "-1"),
+            ("PRELOAD_RESERVE_MB", "lots"),
         ] {
             assert!(cfg(&[(k, v)]).is_err(), "{k}={v} must be rejected");
         }
@@ -375,6 +391,28 @@ mod tests {
         assert!(c.cleanup_on_exit);
         assert_eq!(c.nmos_tags["production"], vec!["a".to_string()]);
         assert!(cfg(&[("PLAYER_CONFIG_FILE", "/nonexistent/x.json")]).is_err());
+    }
+
+    #[test]
+    fn the_preload_reserve_comes_from_env_or_file() {
+        assert_eq!(
+            cfg(&[("PRELOAD_RESERVE_MB", "0")])
+                .unwrap()
+                .preload_reserve_mb,
+            0
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("c.json");
+        std::fs::write(&file, r#"{"PRELOAD_RESERVE_MB": 1024}"#).unwrap();
+        let f = file.to_str().unwrap();
+        assert_eq!(
+            cfg(&[("PLAYER_CONFIG_FILE", f)])
+                .unwrap()
+                .preload_reserve_mb,
+            1024
+        );
+        let c = cfg(&[("PLAYER_CONFIG_FILE", f), ("PRELOAD_RESERVE_MB", "256")]).unwrap();
+        assert_eq!(c.preload_reserve_mb, 256);
     }
 
     #[test]
