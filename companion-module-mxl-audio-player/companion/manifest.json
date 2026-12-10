@@ -1,0 +1,22 @@
+{
+  "type": "connection",
+  "id": "mxl-audio-player",
+  "name": "MXL Audio Player",
+  "shortname": "mxl-audio",
+  "description": "Control the open-source multi-track MXL Audio Player: cue lists, cartwall pads, live mute and panic",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "git+https://github.com/reckja/mxl-audio-player.git",
+  "bugs": "https://github.com/reckja/mxl-audio-player/issues",
+  "maintainers": [{ "name": "Jan", "email": "noreply@example.com" }],
+  "legacyIds": [],
+  "runtime": {
+    "type": "node22",
+    "api": "nodejs-ipc",
+    "apiVersion": "0.0.0",
+    "entrypoint": "../main.js"
+  },
+  "manufacturer": "MXL",
+  "products": ["Audio Player"],
+  "keywords": ["Audio", "Playout", "Cartwall", "MXL", "Broadcast"]
+}

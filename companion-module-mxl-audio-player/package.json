@@ -1,0 +1,11 @@
+{
+  "name": "companion-module-mxl-audio-player",
+  "version": "1.0.0",
+  "main": "main.js",
+  "license": "MIT",
+  "private": true,
+  "description": "Bitfocus Companion module for the MXL Audio Player",
+  "engines": { "node": "^22.14" },
+  "scripts": { "test": "node --test \"test/*.test.js\"" },
+  "dependencies": { "@companion-module/base": "~1.12.1" }
+}
