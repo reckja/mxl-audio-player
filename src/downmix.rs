@@ -1,119 +1,229 @@
-//! Stereo downmix for monitoring in the browser: one gain per channel for the left and the right
-//! ear, per channel count of the output. Defaults follow ITU-R BS.775 (centre and surrounds at
-//! -3 dB, LFE left out); a JSON file or `PUT /api/v1/downmix` replaces any layout.
-
-use std::collections::BTreeMap;
+//! Stereo downmix for monitoring in the browser, in the format of the platform's audio mixer (AMX):
+//! one preset with a matrix per pair of formats, `gains_db[output channel][input channel]`, muted
+//! cells as the string `"-inf"`. The monitor needs the matrices into `stereo`; for formats the
+//! preset does not list, the ITU-R BS.775 reference applies (centre and surrounds at -3 dB, LFE
+//! left out). A preset exported from the mixer can be loaded as it is.
 
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Shared, DOWNMIX_CHANNELS};
 
-pub const FORMAT: &str = "mxl-audio-player-downmix";
 const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Layout {
-    /// Gain of each channel on the left ear.
-    pub left: Vec<f32>,
-    /// Gain of each channel on the right ear.
-    pub right: Vec<f32>,
-}
+/// A gain in dB: a number, or the string `"-inf"` for muted.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Db(pub f64);
 
-/// `{"format":"mxl-audio-player-downmix","version":1,"layouts":{"6":{"left":[..],"right":[..]}}}`
-/// The keys of `layouts` are channel counts (1 to 16); counts that are not listed use the
-/// defaults.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Downmix {
-    pub format: String,
-    pub version: u32,
-    pub layouts: BTreeMap<String, Layout>,
-}
+impl Db {
+    pub fn linear(self) -> f32 {
+        if self.0 == f64::NEG_INFINITY {
+            0.0
+        } else {
+            10f64.powf(self.0 / 20.0) as f32
+        }
+    }
 
-fn layout(l: &[f32], r: &[f32]) -> Layout {
-    Layout {
-        left: l.to_vec(),
-        right: r.to_vec(),
+    fn of(lin: f32) -> Self {
+        if lin <= 0.0 {
+            Self(f64::NEG_INFINITY)
+        } else {
+            Self(20.0 * f64::from(lin).log10())
+        }
     }
 }
 
-/// Built-in layouts: 1 mono, 2 stereo, 6 (5.1: L R C LFE Ls Rs), 8 (7.1: L R C LFE Ls Rs Lb Rb),
-/// 12 (7.1.4: L R C LFE Lss Rss Lrs Rrs Ltf Rtf Ltr Rtr). Any other count alternates left and
-/// right at -3 dB.
-pub fn defaults() -> Downmix {
+impl Serialize for Db {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.0 == f64::NEG_INFINITY {
+            s.serialize_str("-inf")
+        } else {
+            s.serialize_f64(self.0)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Db {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum V {
+            N(f64),
+            S(String),
+        }
+        match V::deserialize(d)? {
+            V::N(n) => Ok(Self(n)),
+            V::S(s) if s.eq_ignore_ascii_case("-inf") => Ok(Self(f64::NEG_INFINITY)),
+            V::S(s) => Err(serde::de::Error::custom(format!(
+                "gain {s:?}: a number in dB or \"-inf\""
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Matrix {
+    pub from: String,
+    pub to: String,
+    /// `[output channel (to)][input channel (from)]`
+    pub gains_db: Vec<Vec<Db>>,
+}
+
+/// A downmix preset as the mixer exports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Downmix {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Kept for the round trip; the monitor does not normalise.
+    #[serde(default)]
+    pub normalise: bool,
+    #[serde(default = "reference")]
+    pub rules: String,
+    #[serde(default)]
+    pub matrices: Vec<Matrix>,
+}
+
+fn reference() -> String {
+    "reference".into()
+}
+
+/// Channel count of a format name (`mono`, `stereo`, `3.0`, `5.1`, `7.1`, `5.1.4`, `7.1.4`).
+pub fn channels_of(format: &str) -> Option<usize> {
+    Some(match format {
+        "mono" => 1,
+        "stereo" => 2,
+        "3.0" => 3,
+        "5.1" => 6,
+        "7.1" => 8,
+        "5.1.4" => 10,
+        "7.1.4" => 12,
+        _ => return None,
+    })
+}
+
+/// Reference gains (linear) of a format into left and right.
+/// Orders: 5.1 `L R C LFE Ls Rs`; 7.1 adds `Lb Rb`; 5.1.4 `L R C LFE Ls Rs Ltf Rtf Ltr Rtr`;
+/// 7.1.4 `L R C LFE Lss Rss Lrs Rrs Ltf Rtf Ltr Rtr`.
+fn reference_rows(n: usize) -> (Vec<f32>, Vec<f32>) {
     let h = 0.5;
-    let mut layouts = BTreeMap::new();
-    layouts.insert("1".into(), layout(&[1.0], &[1.0]));
-    layouts.insert("2".into(), layout(&[1.0, 0.0], &[0.0, 1.0]));
-    layouts.insert(
-        "6".into(),
-        layout(&[1.0, 0.0, K, 0.0, K, 0.0], &[0.0, 1.0, K, 0.0, 0.0, K]),
-    );
-    layouts.insert(
-        "8".into(),
-        layout(
+    let (l, r): (&[f32], &[f32]) = match n {
+        1 => (&[1.0], &[1.0]),
+        2 => (&[1.0, 0.0], &[0.0, 1.0]),
+        3 => (&[1.0, 0.0, K], &[0.0, 1.0, K]),
+        6 => (&[1.0, 0.0, K, 0.0, K, 0.0], &[0.0, 1.0, K, 0.0, 0.0, K]),
+        8 => (
             &[1.0, 0.0, K, 0.0, K, 0.0, K, 0.0],
             &[0.0, 1.0, K, 0.0, 0.0, K, 0.0, K],
         ),
-    );
-    layouts.insert(
-        "12".into(),
-        layout(
+        10 => (
+            &[1.0, 0.0, K, 0.0, K, 0.0, h, 0.0, h, 0.0],
+            &[0.0, 1.0, K, 0.0, 0.0, K, 0.0, h, 0.0, h],
+        ),
+        12 => (
             &[1.0, 0.0, K, 0.0, K, 0.0, K, 0.0, h, 0.0, h, 0.0],
             &[0.0, 1.0, K, 0.0, 0.0, K, 0.0, K, 0.0, h, 0.0, h],
         ),
-    );
+        // unknown layouts alternate left and right
+        _ => {
+            let l: Vec<f32> = (0..n).map(|c| if c % 2 == 0 { K } else { 0.0 }).collect();
+            let r: Vec<f32> = (0..n).map(|c| if c % 2 == 1 { K } else { 0.0 }).collect();
+            return (l, r);
+        }
+    };
+    (l.to_vec(), r.to_vec())
+}
+
+/// The reference preset (what applies where a preset has no matrix).
+pub fn defaults() -> Downmix {
+    let formats = ["mono", "stereo", "3.0", "5.1", "7.1", "5.1.4", "7.1.4"];
+    let matrices = formats
+        .iter()
+        .map(|f| {
+            let (l, r) = reference_rows(channels_of(f).unwrap_or(2));
+            Matrix {
+                from: (*f).into(),
+                to: "stereo".into(),
+                gains_db: vec![
+                    l.into_iter().map(Db::of).collect(),
+                    r.into_iter().map(Db::of).collect(),
+                ],
+            }
+        })
+        .collect();
     Downmix {
-        format: FORMAT.into(),
-        version: 1,
-        layouts,
+        id: "reference".into(),
+        name: "Reference (ITU-R BS.775)".into(),
+        normalise: false,
+        rules: reference(),
+        matrices,
     }
 }
 
 impl Downmix {
+    /// Accept a preset, or the mixer's whole settings: `{"presets": [...], "settings":
+    /// {"downmix_set": id}}` (the preset with that id, else the first).
+    pub fn from_json(v: serde_json::Value) -> Result<Self, String> {
+        let preset = match v.get("presets").and_then(|p| p.as_array()) {
+            Some(list) => {
+                let want = v
+                    .pointer("/settings/downmix_set")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("");
+                list.iter()
+                    .find(|p| p.get("id").and_then(|i| i.as_str()) == Some(want))
+                    .or_else(|| list.first())
+                    .cloned()
+                    .ok_or("no preset in the file")?
+            }
+            None => v,
+        };
+        let d: Self = serde_json::from_value(preset).map_err(|e| e.to_string())?;
+        d.validate()?;
+        Ok(d)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        if self.format != FORMAT || self.version != 1 {
-            return Err(format!("expected format {FORMAT} version 1"));
-        }
-        for (k, l) in &self.layouts {
-            let n: usize = k
-                .parse()
-                .map_err(|_| format!("layout key {k:?} is not a channel count"))?;
-            if !(1..=DOWNMIX_CHANNELS).contains(&n) {
-                return Err(format!("channel count {n}: 1 to {DOWNMIX_CHANNELS}"));
-            }
-            if l.left.len() != n || l.right.len() != n {
-                return Err(format!("layout {n}: left and right need {n} gains each"));
-            }
-            if l.left
-                .iter()
-                .chain(&l.right)
-                .any(|g| !g.is_finite() || g.abs() > 4.0)
-            {
+        for m in &self.matrices {
+            let from =
+                channels_of(&m.from).ok_or_else(|| format!("unknown format {:?}", m.from))?;
+            let to = channels_of(&m.to).ok_or_else(|| format!("unknown format {:?}", m.to))?;
+            if m.gains_db.len() != to || m.gains_db.iter().any(|r| r.len() != from) {
                 return Err(format!(
-                    "layout {n}: gains must be numbers between -4 and 4"
+                    "{} to {}: {to} rows of {from} gains each",
+                    m.from, m.to
+                ));
+            }
+            let bad = m
+                .gains_db
+                .iter()
+                .flatten()
+                .any(|g| g.0.is_nan() || g.0 == f64::INFINITY || g.0 > 24.0);
+            if bad {
+                return Err(format!(
+                    "{} to {}: gains are -inf or up to +24 dB",
+                    m.from, m.to
                 ));
             }
         }
         Ok(())
     }
 
-    /// Hand the defaults and then these layouts to the audio thread.
+    /// Hand the reference and then this preset's matrices into stereo to the audio thread.
     pub fn apply(&self, shared: &Shared) {
-        for n in 3..=DOWNMIX_CHANNELS {
-            // channel counts without a layout alternate left and right
-            let left: Vec<f32> = (0..n).map(|c| if c % 2 == 0 { K } else { 0.0 }).collect();
-            let right: Vec<f32> = (0..n).map(|c| if c % 2 == 1 { K } else { 0.0 }).collect();
-            shared.set_downmix(n, &left, &right);
+        for n in 1..=DOWNMIX_CHANNELS {
+            let (l, r) = reference_rows(n);
+            shared.set_downmix(n, &l, &r);
         }
-        for (k, l) in &defaults().layouts {
-            if let Ok(n) = k.parse() {
-                shared.set_downmix(n, &l.left, &l.right);
+        for m in &self.matrices {
+            if m.to != "stereo" {
+                continue;
             }
-        }
-        for (k, l) in &self.layouts {
-            if let Ok(n) = k.parse() {
-                shared.set_downmix(n, &l.left, &l.right);
-            }
+            let Some(n) = channels_of(&m.from) else {
+                continue;
+            };
+            let row = |i: usize| m.gains_db[i].iter().map(|g| g.linear()).collect::<Vec<_>>();
+            shared.set_downmix(n, &row(0), &row(1));
         }
     }
 }
@@ -122,25 +232,44 @@ impl Downmix {
 mod tests {
     use super::*;
 
+    const AMX: &str = r#"{"id":"parametric","name":"BS.775","normalise":false,"rules":"reference","matrices":[
+      {"from":"7.1.4","to":"stereo","gains_db":[
+        [0.0,"-inf",-3.0102999566398116,"-inf",-6.0205999132796215,"-inf",-6.0205999132796215,"-inf",-3.0102999566398116,"-inf",-6.0205999132796215,"-inf"],
+        ["-inf",0.0,-3.0102999566398116,"-inf","-inf",-6.0205999132796215,"-inf",-6.0205999132796215,"-inf",-3.0102999566398116,"-inf",-6.0205999132796215]]}]}"#;
+
     #[test]
-    fn the_defaults_are_valid() {
-        defaults().validate().unwrap();
+    fn the_defaults_are_valid_and_round_trip() {
+        let d = defaults();
+        d.validate().unwrap();
+        let back: Downmix = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back.matrices.len(), d.matrices.len());
+        assert_eq!(back.matrices[0].gains_db[0][0].linear(), 1.0);
     }
 
     #[test]
-    fn wrong_layouts_are_refused() {
-        let mut d = defaults();
-        d.layouts.insert("6".into(), layout(&[1.0], &[1.0]));
-        assert!(d.validate().is_err());
-        let mut d = defaults();
-        d.layouts.insert("x".into(), layout(&[1.0], &[1.0]));
-        assert!(d.validate().is_err());
-        let mut d = defaults();
-        d.layouts
-            .insert("20".into(), layout(&[0.0; 20], &[0.0; 20]));
-        assert!(d.validate().is_err());
-        let mut d = defaults();
-        d.format = "x".into();
-        assert!(d.validate().is_err());
+    fn a_preset_of_the_mixer_loads_and_its_gains_are_linear() {
+        let d = Downmix::from_json(serde_json::from_str(AMX).unwrap()).unwrap();
+        assert_eq!((d.id.as_str(), d.matrices.len()), ("parametric", 1));
+        let g = &d.matrices[0].gains_db[0];
+        assert_eq!(g[1].linear(), 0.0, "-inf is silent");
+        assert!((g[2].linear() - K).abs() < 1e-6);
+        assert!((g[4].linear() - 0.5).abs() < 1e-6);
+        // the whole settings with the active preset chosen by id
+        let whole = serde_json::json!({"presets":[{"id":"a","name":"A"},serde_json::from_str::<serde_json::Value>(AMX).unwrap()],"settings":{"downmix_set":"parametric"}});
+        assert_eq!(Downmix::from_json(whole).unwrap().id, "parametric");
+    }
+
+    #[test]
+    fn wrong_presets_are_refused() {
+        let bad = |s: &str| Downmix::from_json(serde_json::from_str(s).unwrap()).is_err();
+        assert!(bad(
+            r#"{"matrices":[{"from":"9.9","to":"stereo","gains_db":[[0],[0]]}]}"#
+        ));
+        assert!(bad(
+            r#"{"matrices":[{"from":"5.1","to":"stereo","gains_db":[[0],[0]]}]}"#
+        ));
+        assert!(bad(
+            r#"{"matrices":[{"from":"mono","to":"stereo","gains_db":[["x"],[0]]}]}"#
+        ));
     }
 }

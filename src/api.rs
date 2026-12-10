@@ -632,8 +632,8 @@ async fn get_downmix(State(app): Shared) -> Json<Value> {
     Json(serde_json::to_value(stored_downmix(&app)).unwrap_or_default())
 }
 
-async fn put_downmix(State(app): Shared, Json(d): Json<crate::downmix::Downmix>) -> Reply {
-    d.validate().map_err(Error::Invalid)?;
+async fn put_downmix(State(app): Shared, Json(v): Json<Value>) -> Reply {
+    let d = crate::downmix::Downmix::from_json(v).map_err(Error::Invalid)?;
     if let Some(dir) = &app.state_dir {
         crate::state::save_downmix(dir, &d).map_err(Error::Engine)?;
     }
@@ -1013,7 +1013,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, pos 0 front .. 1 back}) and sit between the front and back pairs of a 4, 6, 8 or 12 channel output (constant power)", true), "parameters": id },
-            "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix {format: mxl-audio-player-downmix, version: 1, layouts: {\"6\": {left: [..], right: [..]}}}", true), "delete": op("Back to the defaults (ITU)", true) },
+            "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
@@ -1375,11 +1375,16 @@ mod tests {
         assert_eq!(st, StatusCode::OK);
         // downmix: defaults, a valid change, a wrong one
         let (_, b) = call(&app, "GET", "/api/v1/downmix", Value::Null, None).await;
-        assert_eq!(b["layouts"]["6"]["left"].as_array().unwrap().len(), 6);
-        let bad = json!({"format":"mxl-audio-player-downmix","version":1,"layouts":{"6":{"left":[1],"right":[1]}}});
+        assert!(b["matrices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["from"] == "5.1" && m["to"] == "stereo"));
+        let bad =
+            json!({"id":"x","matrices":[{"from":"5.1","to":"stereo","gains_db":[[0.0],[0.0]]}]});
         let (st, _) = call(&app, "PUT", "/api/v1/downmix", bad, None).await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
-        let good = json!({"format":"mxl-audio-player-downmix","version":1,"layouts":{"3":{"left":[1,0,0.5],"right":[0,1,0.5]}}});
+        let good = json!({"id":"mine","name":"Mine","matrices":[{"from":"3.0","to":"stereo","gains_db":[[0.0,"-inf",-6.0],["-inf",0.0,-6.0]]}]});
         let (st, _) = call(&app, "PUT", "/api/v1/downmix", good, None).await;
         assert_eq!(st, StatusCode::OK);
     }

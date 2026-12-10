@@ -413,6 +413,7 @@ button.lm.on{background:#5a1f1c;border-color:var(--danger);color:#fff}
   <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
   <div class="spacer"></div>
   <button id="btnMonAll" aria-pressed="false" title="Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören">Monitor</button>
+  <button id="btnDownmix" title="Stereo-Downmix für den Monitor: Preset des Audio-Mixers importieren oder exportieren">Downmix</button>
   <span id="monCount" hidden title="Browser, die gerade live mithören"></span>
   <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)">Learn</button>
   <button id="btnControls" title="Zuordnungen von MIDI und Tastatur">Steuerung</button>
@@ -2035,6 +2036,26 @@ const Mon = (() => {
   };
 })();
 $('#btnMonAll').addEventListener('click', () => Mon.toggleAll());
+
+/* ---- Downmix of the monitor: a preset in the format of the audio mixer (AMX) ---- */
+$('#btnDownmix').addEventListener('click', async () => {
+  let cur;
+  try { cur = await api('GET', '/downmix'); } catch (e) { toast(e.message, 'err'); return; }
+  const pairs = (cur.matrices || []).filter(m => m.to === 'stereo').map(m => m.from).join(', ');
+  const m = modal({ title: 'Downmix des Monitors',
+    html: `<p>Aktiv: <b>${esc(cur.name || cur.id || '–')}</b>${pairs ? ` (nach Stereo aus: ${esc(pairs)})` : ''}.</p>
+      <p class="small">Das Format ist das des Audio-Mixers: ein Preset mit einer Matrix pro Formatpaar, <code>gains_db[Ausgang][Eingang]</code>, stumm als <code>"-inf"</code>. Der Monitor nutzt die Matrizen nach <code>stereo</code>; für andere Formate gilt die Referenz (ITU-R BS.775). Auch die ganzen Mixer-Einstellungen mit <code>presets</code> und <code>settings.downmix_set</code> werden gelesen.</p>
+      <input type="file" id="dmFile" accept="application/json,.json" hidden>`,
+    buttons: [{ label: 'Schliessen', value: null },
+      { label: 'Exportieren', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(cur, null, 2)], { type: 'application/json' })); a.download = `downmix-${cur.id || 'preset'}.json`; a.click(); } },
+      { label: 'Zurück auf Referenz', onclick: async () => { try { await api('DELETE', '/downmix'); toast('Downmix: Referenz (ITU-R BS.775)', 'ok'); m.close(true); } catch (e) { m.error(e.message); } } },
+      { label: 'Importieren …', cls: 'primary', onclick: () => $('#dmFile', m.root).click() }] });
+  $('#dmFile', m.root).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await api('PUT', '/downmix', JSON.parse(await f.text())); toast(`Downmix «${f.name}» geladen`, 'ok'); m.close(true); }
+    catch (err) { m.error(err.message); }
+  };
+});
 
 /* ---- Preview listening (PFL): the server renders a stereo Opus stream into MediaMTX, we play it via WHEP.
  *      It never touches an output or a meter, and works in show mode, too. ---- */
