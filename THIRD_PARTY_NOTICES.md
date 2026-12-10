@@ -12,6 +12,7 @@ Every third-party library that ends up in the image is listed here with its lice
 | tower, http-body-util | see Cargo.lock | MIT | tests of the HTTP API (dev only) |
 | opus (opusic-sys, bundles libopus) | see Cargo.lock | MIT / BSD-3-Clause | Opus encoder for the browser preview |
 | MediaMTX (bluenviron) | v1.20.1, binary in the image | MIT | RTSP to WHEP for the preview (not linked, separate process) |
+| symphonia | 0.5 | MPL-2.0 | Decoding FLAC, MP3, AAC (m4a) and Ogg Vorbis; used unmodified as a library. Note: AAC and MP3 are patent-encumbered formats in some countries; check what applies to you before you ship |
 | tracing-subscriber | see Cargo.lock | MIT | log output |
 | uuid, serde_json, libc, tracing | see Cargo.lock | MIT or Apache-2.0 | ids, JSON, system calls, logging |
 

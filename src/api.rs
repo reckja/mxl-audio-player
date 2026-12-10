@@ -620,8 +620,7 @@ async fn get_analysis(
 // ---- Library (files; the full media library follows in step 5) --------------------
 
 fn is_wav(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+    crate::decode::is_audio(path)
 }
 
 fn scan_library(dir: &std::path::Path) -> Vec<Value> {
@@ -634,11 +633,10 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
             if path.is_dir() && depth < 4 {
                 walk(root, &path, out, depth + 1);
             } else if is_wav(&path) {
-                let Ok(r) = hound::WavReader::open(&path) else {
+                let Ok(info) = crate::decode::info(&path) else {
                     continue;
                 };
-                let spec = r.spec();
-                let frames = u64::from(r.duration());
+                let frames = info.frames_48k();
                 let name = path
                     .strip_prefix(root)
                     .unwrap_or(&path)
@@ -646,12 +644,14 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
                     .replace('\\', "/");
                 out.push(json!({
                     "name": name,
-                    "channels": spec.channels,
-                    "sample_rate": spec.sample_rate,
+                    "channels": info.channels,
+                    // the file's own rate; frames and duration are those of the 48 kHz clip
+                    "sample_rate": info.sample_rate,
                     "frames": frames,
-                    "duration": frames as f64 / f64::from(spec.sample_rate.max(1)),
+                    "duration": frames as f64 / 48_000.0,
                     "size": e.metadata().map(|m| m.len()).unwrap_or(0),
-                    "playable": spec.sample_rate == 48_000,
+                    "playable": true,
+                    "converted": info.sample_rate != 48_000,
                 }));
             }
         }
@@ -697,14 +697,22 @@ async fn put_library(
     crate::session::ClipCache::check_name(&name)?;
     let target = library_dir(&app).join(&name);
     if !is_wav(&target) {
-        return Err(Error::Invalid("only .wav files for now".into()).into());
+        return Err(Error::Invalid(format!(
+            "not a supported audio file (allowed: {})",
+            crate::decode::EXTENSIONS.join(", ")
+        ))
+        .into());
     }
     if let Some(parent) = target.parent() {
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|e| Error::Engine(e.to_string()))?;
     }
-    let tmp = target.with_extension("part");
+    let tmp = {
+        let mut n = target.clone().into_os_string();
+        n.push(".part");
+        std::path::PathBuf::from(n)
+    };
     let result: Result<(), String> = async {
         let mut file = tokio::fs::File::create(&tmp)
             .await
@@ -723,9 +731,7 @@ async fn put_library(
         let tmp = tmp.clone();
         tokio::task::spawn_blocking(move || {
             result?;
-            hound::WavReader::open(&tmp)
-                .map(|r| r.spec())
-                .map_err(|e| format!("not a readable WAV: {e}"))
+            crate::decode::info(&tmp).map_err(|e| format!("not a readable audio file: {e}"))
         })
         .await
         .map_err(|e| Error::Engine(e.to_string()))?
@@ -738,7 +744,7 @@ async fn put_library(
             let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
             s.clips().forget(&name);
             Ok(Json(
-                json!({ "ok": true, "playable": spec.sample_rate == 48_000 }),
+                json!({ "ok": true, "playable": true, "converted": spec.sample_rate != 48_000 }),
             ))
         }
         Err(e) => {
@@ -1355,6 +1361,36 @@ mod library_tests {
         assert_eq!(names, ["long.wav", "short.wav", "sub/x.wav"]);
         assert_eq!(files[2]["channels"], 6);
         assert_eq!(files[1]["duration"], 0.01);
+    }
+
+    #[test]
+    fn compressed_and_other_rate_files_are_listed_as_48k_clips() {
+        let (s, dir, _r) = session();
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+        for n in [
+            "sine_44k.mp3",
+            "sine_44k.m4a",
+            "sine_44k.flac",
+            "sine_32k_mono.ogg",
+        ] {
+            std::fs::copy(data.join(n), dir.path().join(n)).unwrap();
+        }
+        let files = scan_library(dir.path());
+        let f = |n: &str| files.iter().find(|f| f["name"] == n).unwrap().clone();
+        assert_eq!(f("sine_44k.flac")["sample_rate"], 44_100);
+        assert_eq!(f("sine_44k.flac")["converted"], true);
+        assert_eq!(f("sine_44k.flac")["playable"], true);
+        assert_eq!(f("sine_32k_mono.ogg")["channels"], 1);
+        // what the listing says is what the loaded clip has
+        for n in [
+            "sine_44k.mp3",
+            "sine_44k.m4a",
+            "sine_44k.flac",
+            "sine_32k_mono.ogg",
+        ] {
+            let clip = s.clips().load(n).unwrap();
+            assert_eq!(f(n)["frames"].as_u64().unwrap(), clip.frames as u64, "{n}");
+        }
     }
 }
 

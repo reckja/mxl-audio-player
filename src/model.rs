@@ -32,33 +32,10 @@ impl Clip {
         })
     }
 
-    /// Decode a WAV file (16, 24 or 32 bit integer, or float). Only 48 kHz for now:
-    /// other rates are rejected until the resampler of the preload step exists.
-    pub fn from_wav(path: &Path) -> Result<Self, String> {
-        let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
-        let spec = reader.spec();
-        if spec.sample_rate != 48_000 {
-            return Err(format!(
-                "sample rate {} Hz not supported yet (48000 only)",
-                spec.sample_rate
-            ));
-        }
-        let data: Vec<f32> = match (spec.sample_format, spec.bits_per_sample) {
-            (hound::SampleFormat::Float, 32) => reader
-                .samples::<f32>()
-                .collect::<Result<_, _>>()
-                .map_err(|e| e.to_string())?,
-            (hound::SampleFormat::Int, bits @ (16 | 24 | 32)) => {
-                let scale = 1.0 / (1u64 << (bits - 1)) as f32;
-                reader
-                    .samples::<i32>()
-                    .map(|s| s.map(|v| v as f32 * scale))
-                    .collect::<Result<_, _>>()
-                    .map_err(|e| e.to_string())?
-            }
-            (f, b) => return Err(format!("WAV format {f:?}/{b} bit not supported")),
-        };
-        Self::new(usize::from(spec.channels), data)
+    /// Read an audio file (WAV, FLAC, MP3, AAC, Ogg Vorbis) and convert it to 48 kHz.
+    pub fn from_file(path: &Path) -> Result<Self, String> {
+        let (channels, data) = crate::decode::decode(path)?;
+        Self::new(channels, data)
     }
 }
 

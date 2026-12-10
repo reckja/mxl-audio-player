@@ -55,6 +55,10 @@ A small click-through dialog when adding a player, replacing the plain name prom
 - MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
 Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
+## Formats status
+
+Done: decoders and resampler (see CHANGELOG). Not yet: Broadcast WAV track map (several players' worth of channels in one file), RF64, iXML track names; decoding runs when a clip is loaded into RAM (long MP3s take a moment at the first load; the length shown in the library is remembered per file).
+
 ## Step 10 status
 
 Done: controls module in `web/index.html` (parse, learn, bind, run, key and MIDI input, feedback, import and export with checks, dialog). Tested in a headless browser with injected MIDI and real key presses (learn, run, level, mute, pad, panic); not tested with a physical controller or the Web MIDI permission flow (the headless browser refuses MIDI).
