@@ -2737,7 +2737,7 @@ function renderLibrary() {
   ul.innerHTML = list.length ? list.map(f => `<li class="file${f.playable ? '' : ' bad'}" data-name="${esc(f.name)}" draggable="${f.playable}">
       <div class="fname" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
-      <div class="facts">${f.playable ? '<button data-act="fadd" title="Als Cue zu einem Player hinzufügen">+ Cue</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Datei löschen">${ic('x')}</button></div>
+      <div class="facts">${f.playable ? '<button data-act="fadd" title="Als Cue zu einem Player hinzufügen">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)">Spuren</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Datei löschen">${ic('x')}</button></div>
       ${f.playable ? '' : `<div class="reason">Nicht abspielbar: ${(f.sample_rate / 1000).toFixed(1)} kHz, nur 48 kHz möglich</div>`}</li>`).join('')
     : `<li class="empty">${lib.loaded ? (lib.files.length ? 'Keine Treffer' : 'Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.') : 'lädt …'}</li>`;
 }
@@ -2750,6 +2750,8 @@ $('#files').addEventListener('click', async e => {
   if (btn.dataset.act === 'fadd') {
     const r = await placeDialog({ title: `«${baseName(name)}» als Cue`, file: name, okLabel: 'Cue anlegen' });
     if (r) addFile(r.pid, r.file, null, r.output);
+  } else if (btn.dataset.act === 'fsplit') {
+    splitDialog(name);
   } else if (btn.dataset.act === 'fdel') {
     if (!isEdit()) return;
     if (!await ask('Datei löschen?', `«${name}» wird aus der Mediathek gelöscht.`, 'Löschen', 'danger')) return;
@@ -2762,6 +2764,67 @@ $('#files').addEventListener('dragstart', e => {
   e.dataTransfer.setData('application/x-mxl-file', li.dataset.name);
   e.dataTransfer.effectAllowed = 'copy';
 });
+
+/** Distribute the channels of a polyphonic file over layers and outputs of one new cue. */
+async function splitDialog(file) {
+  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  const f = lib.map[file], players = S.players.filter(p => p.kind !== 'cartwall');
+  const outs = S.outputs.filter(o => o.ltc == null);
+  if (!f) return;
+  if (!players.length) { toast('Es gibt keinen Cue-List-Player.', 'err'); return; }
+  if (!outs.length) { toast('Es gibt noch keine Ausgänge.', 'err'); return; }
+  // suggestion: the channels in order, each time to the largest unused output that still fits
+  const rows = [];
+  let pos = 0; const used = new Set();
+  while (pos < f.channels) {
+    const left = f.channels - pos;
+    const o = outs.filter(x => !used.has(x.key) && x.channels <= left).sort((a, b) => b.channels - a.channels)[0];
+    if (!o) break;
+    used.add(o.key);
+    rows.push({ ch: pos === 0 && o.channels === f.channels ? '' : (o.channels === 1 ? String(pos + 1) : `${pos + 1}-${pos + o.channels}`), out: o.key });
+    pos += o.channels;
+  }
+  if (!rows.length) rows.push({ ch: '', out: outs[0].key });
+  const names = f.tracks && f.tracks.length ? f.tracks : [];
+  const m = modal({ title: `Spuren zuordnen: ${baseName(file)}`, cls: 'wide',
+    html: `<p class="small">${f.channels} Kanäle${names.length ? ': ' + esc(names.map((n, k) => (k + 1) + ' ' + (n || '–')).join(' · ')) : ''}. Jede Zeile wird ein Layer des neuen Cues: welche Kanäle (z. B. <code>1-6</code>, <code>7,8</code>, <code>9</code>) auf welchen Ausgang.</p>
+      <div class="form"><label>Player<select id="spP">${players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+        <label>Name des Cues<input type="text" id="spN" maxlength="80" value="${esc(baseName(file))}"></label></div>
+      <div id="spRows"></div><p><button id="spAdd">+ Zeile</button> <span class="small" id="spInfo"></span></p>`,
+    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Cue anlegen', cls: 'primary', onclick: create }] });
+  const draw = () => {
+    $('#spRows', m.root).innerHTML = rows.map((r, n) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 40px;gap:8px;margin:6px 0;align-items:center">
+      <input type="text" data-n="${n}" data-w="ch" value="${esc(r.ch)}" placeholder="alle Kanäle" aria-label="Kanäle">
+      <select data-n="${n}" data-w="out">${outs.map(o => `<option value="${esc(o.key)}"${o.key === r.out ? ' selected' : ''}>${esc(o.label)} (${o.channels} ch)</option>`).join('')}</select>
+      <button class="icon danger" data-n="${n}" data-w="x" title="Zeile entfernen">${ic('x')}</button></div>`).join('');
+    const taken = new Set(); let bad = false;
+    for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); }
+    const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1);
+    txt($('#spInfo', m.root), bad ? 'Ungültige Kanalangabe.' : miss.length ? `Nicht zugeordnet: ${miss.join(', ')}` : 'Alle Kanäle zugeordnet.');
+  };
+  m.root.addEventListener('input', e => { const n = +e.target.dataset.n, w = e.target.dataset.w; if (w === 'ch') { rows[n].ch = e.target.value; draw_info(); } else if (w === 'out') rows[n].out = e.target.value; });
+  function draw_info() { const t = $('#spInfo', m.root); const taken = new Set(); let bad = false; for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); } const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1); txt(t, bad ? 'Ungültige Kanalangabe.' : miss.length ? `Nicht zugeordnet: ${miss.join(', ')}` : 'Alle Kanäle zugeordnet.'); }
+  m.root.addEventListener('click', e => {
+    const x = e.target.closest('[data-w=x]');
+    if (x && rows.length > 1) { rows.splice(+x.dataset.n, 1); draw(); }
+    if (e.target.closest('#spAdd')) { rows.push({ ch: '', out: outs[0].key }); draw(); }
+  });
+  async function create(_m, btn) {
+    const layers = [];
+    for (const r of rows) {
+      const c = parseChans(r.ch), o = outputOf(r.out);
+      if (c === false || (c && c.some(k => k >= f.channels))) { m.error(`Kanäle «${r.ch}» passen nicht zur Datei (${f.channels} Kanäle).`); return; }
+      const width = c ? c.length : f.channels;
+      if (width > o.channels) { m.error(`${width} Kanäle passen nicht auf «${o.label}» (${o.channels} Kanäle).`); return; }
+      layers.push({ file, output: r.out, gain: 1, mute: false, ...(c ? { channels: c } : {}) });
+    }
+    const pid = $('#spP', m.root).value, name = $('#spN', m.root).value.trim() || baseName(file);
+    btn.disabled = true;
+    const ok = await editCues(pid, cues => { cues.push({ name, layers }); });
+    if (ok) { m.close(true); toast(`Cue «${name}» mit ${layers.length} Layer(n) angelegt`, 'ok'); } else btn.disabled = false;
+  }
+  draw();
+}
 
 /* ---- upload: raw body PUT with progress (XHR, fetch has no upload progress) ---- */
 $('#btnUpload').addEventListener('click', () => $('#fileInput').click());
