@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de-CH">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,7 +14,7 @@
     3. JS: helpers, API client (token), toasts and modals, state + WebSocket,
        players (cards, cue list, layers), cue editing (drag and drop),
        cartwall (banks, tiles, pad dialog, fullscreen), library and upload,
-       outputs dialog, meters, boot
+       outputs dialog, meters, controls, i18n (English source, German second language), boot
 
   Rules the code follows
     - The server is the single source of truth. Every change is an API call; the
@@ -24,7 +24,7 @@
       never on ticks, so focus and dragging survive.
     - Edit-only controls carry the class "lock" (greyed out in Show mode) or
       "edit-only" (hidden in Show mode). The server enforces the mode as well.
-    - UI text is German (Swiss spelling, "ss" instead of "ß").
+    - UI text is English by default; German is a second language (dictionary DE, see "i18n").
 -->
 <style>
 :root{
@@ -80,6 +80,8 @@ body.show #top{background:linear-gradient(#2b2212,#1d1a14)}
 #panic.armed{background:#fff;color:var(--danger);border-color:#fff}
 #panic.fired{animation:flash .5s}
 @keyframes flash{0%{box-shadow:0 0 0 0 #ff6a62}100%{box-shadow:0 0 0 18px transparent}}
+#langSwitch button{min-width:44px;padding:0 10px;font-size:12px}
+#langSwitch button[aria-pressed=true]{background:#27496b;color:#fff}
 .spacer{flex:1}
 #conn{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;min-width:120px}
 #conn i{width:10px;height:10px;border-radius:50%;background:var(--danger);display:inline-block}
@@ -402,38 +404,42 @@ button.lm.on{background:#5a1f1c;border-color:var(--danger);color:#fff}
 </head>
 <body class="edit">
 
-<!-- ========== Kopfleiste ========== -->
-<div id="learnBar"><b>Learn-Modus</b><span id="learnMsg">Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).</span><button id="learnEnd">Beenden (Esc)</button></div>
+<!-- ========== Header bar ========== -->
+<div id="learnBar"><b>Learn mode</b><span id="learnMsg">Click a control (Go, Play, pad, Panic, level, Mute …).</span><button id="learnEnd">Done (Esc)</button></div>
 <header id="top">
   <div class="brand"><b>MXL Audio Player</b><span id="modeNote"></span></div>
-  <div class="seg" id="modeSwitch" role="group" aria-label="Betriebsart">
+  <div class="seg" id="modeSwitch" role="group" aria-label="Operating mode">
     <button data-mode="edit" aria-pressed="true">Edit</button>
     <button data-mode="show" aria-pressed="false">Show</button>
   </div>
-  <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
+  <button id="panic" title="Tap twice: stop everything"><span>PANIC</span><small>tap twice</small></button>
   <div class="spacer"></div>
-  <button id="btnMonAll" aria-pressed="false" title="Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören">Monitor</button>
-  <button id="btnDownmix" title="Stereo-Downmix für den Monitor: Preset des Audio-Mixers importieren oder exportieren">Downmix</button>
-  <span id="monCount" hidden title="Browser, die gerade live mithören"></span>
-  <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)">Learn</button>
-  <button id="btnControls" title="Zuordnungen von MIDI und Tastatur">Steuerung</button>
-  <button id="btnWf" class="show-only" aria-pressed="false" title="Wellenformen in den geöffneten Cues anzeigen oder ausblenden">Wellenform</button>
-  <button id="btnLib" aria-pressed="true">Mediathek</button>
-  <button id="btnShowExport" title="Show als JSON-Datei speichern">Show exportieren</button>
-  <button id="btnShowImport" class="lock" title="Show aus JSON-Datei laden (Edit-Mode, nichts darf laufen)">Show laden</button>
+  <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here">Monitor</button>
+  <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer">Downmix</button>
+  <span id="monCount" hidden title="Browsers currently listening live"></span>
+  <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)">Learn</button>
+  <button id="btnControls" title="MIDI and keyboard assignments">Controls</button>
+  <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues">Waveform</button>
+  <button id="btnLib" aria-pressed="true">Library</button>
+  <button id="btnShowExport" title="Save the show as a JSON file">Export show</button>
+  <button id="btnShowImport" class="lock" title="Load a show from a JSON file (Edit mode, nothing may be playing)">Load show</button>
   <input type="file" id="showFile" accept="application/json,.json" hidden>
-  <button id="btnOutputs" class="lock">Ausgänge / Apply</button>
-  <div id="conn" class="wait"><i></i><span>verbinde …</span></div>
+  <button id="btnOutputs" class="lock">Outputs / Apply</button>
+  <div id="conn" class="wait"><i></i><span>connecting …</span></div>
+  <div class="seg" id="langSwitch" role="group" aria-label="Language / Sprache" translate="no">
+    <button data-lang="en" aria-pressed="true" title="English">EN</button>
+    <button data-lang="de" aria-pressed="false" title="Deutsch">DE</button>
+  </div>
 </header>
 
 <div id="work">
-  <!-- ========== Mediathek ========== -->
+  <!-- ========== Library ========== -->
   <aside id="lib">
     <div class="libhead">
-      <h2>Mediathek</h2>
+      <h2>Library</h2>
       <div class="row">
-        <input type="text" id="libSearch" placeholder="Suchen …" autocomplete="off" aria-label="Mediathek durchsuchen">
-        <button id="btnUpload" class="lock" title="Dateien hochladen (WAV, 48 kHz)">Upload</button>
+        <input type="text" id="libSearch" placeholder="Search …" autocomplete="off" aria-label="Search library">
+        <button id="btnUpload" class="lock" title="Upload files (WAV, 48 kHz)">Upload</button>
       </div>
       <input type="file" id="fileInput" multiple accept=".wav,.flac,.mp3,.aac,.m4a,.mp4,.ogg,.oga,audio/*" hidden>
     </div>
@@ -453,11 +459,11 @@ button.lm.on{background:#5a1f1c;border-color:var(--danger);color:#fff}
 </div>
 
 <!-- ========== Meter ========== -->
-<footer id="meters"><span class="none">Keine Ausgänge</span></footer>
+<footer id="meters"><span class="none">No outputs</span></footer>
 
 <div id="toasts" aria-live="polite"></div>
 <div id="modals"></div>
-<div id="dropveil">Dateien zum Hochladen hier ablegen</div>
+<div id="dropveil">Drop files here to upload</div>
 
 <script>
 'use strict';
@@ -469,7 +475,16 @@ const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad2 = n => String(n).padStart(2, '0');
-const txt = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };   // write only on change
+let lang = 'en';                        // 'en' | 'de' (see "i18n")
+const TXT = new WeakMap();              // text node -> {src, out}: English source and the German text written for it
+/** Write text only on change. In German the translated text is compared and written, and the English source is remembered. */
+const txt = (el, v) => {
+  if (!el) return;
+  if (lang === 'de') {
+    const d = trDe(v);
+    if (el.textContent !== d) { el.textContent = d; if (d !== v && el.firstChild) TXT.set(el.firstChild, { src: v, out: d }); }
+  } else if (el.textContent !== v) el.textContent = v;
+};
 
 const ICONS = {
   play:  '<path d="M7 4.5v15l12-7.5z"/>',
@@ -523,9 +538,9 @@ let tokenAsk = null;                    // shared promise so parallel 401s ask o
 function askToken() {
   if (!tokenAsk) {
     tokenAsk = (async () => {
-      const m = modal({ title: 'API-Token erforderlich',
-        html: '<p>Der Server verlangt einen Token für Änderungen. Er wird nur in dieser Browser-Sitzung gespeichert.</p><label>Token<input type="password" id="tokIn" autocomplete="off"></label>',
-        buttons: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', onclick: m => m.close($('#tokIn', m.root).value) }] });
+      const m = modal({ title: 'API token required',
+        html: '<p>The server requires a token for changes. It is only stored for this browser session.</p><label>Token<input type="password" id="tokIn" autocomplete="off"></label>',
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: m => m.close($('#tokIn', m.root).value) }] });
       $('#tokIn', m.root).focus();
       $('#tokIn', m.root).addEventListener('keydown', e => { if (e.key === 'Enter') m.close(e.target.value); });
       const v = await m.done;
@@ -545,17 +560,17 @@ async function api(method, path, body) {
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     let res;
     try { res = await fetch('/api/v1' + path, opts); }
-    catch (e) { throw new Error('Keine Verbindung zum Server'); }
+    catch (e) { throw new Error('No connection to the server'); }
     if (res.status === 401 && method !== 'GET' && attempt < 2) {
       if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
       const t = await askToken();
-      if (!t) throw new Error('Ohne API-Token nicht möglich');
+      if (!t) throw new Error('Not possible without an API token');
       token = t; sessionStorage.setItem('mxl-token', t);
       continue;
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* empty body */ }
-    if (!res.ok) throw new Error((data && data.error) || `Fehler ${res.status}`);
+    if (!res.ok) throw new Error((data && data.error) || `Error ${res.status}`);
     return data;
   }
 }
@@ -604,12 +619,12 @@ function modal({ title, html = '', buttons = [], cls = '' }) {
   return m;
 }
 const ask = (title, text, okLabel = 'OK', cls = 'primary') =>
-  modal({ title, html: `<p>${esc(text)}</p>`, buttons: [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, cls }] }).done;
+  modal({ title, html: `<p>${esc(text)}</p>`, buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, cls }] }).done;
 
 /** Single text field dialog; resolves with the trimmed text or null. */
 async function askText({ title, label, value = '', okLabel = 'OK', hint = '' }) {
   const m = modal({ title, html: `<label>${esc(label)}<input type="text" id="txtIn" maxlength="60" autocomplete="off"></label>${hint ? `<p>${esc(hint)}</p>` : ''}`,
-    buttons: [{ label: 'Abbrechen', value: null },
+    buttons: [{ label: 'Cancel', value: null },
       { label: okLabel, cls: 'primary', onclick: m => { const v = $('#txtIn', m.root).value.trim(); if (v) m.close(v); } }] });
   const inp = $('#txtIn', m.root);
   inp.value = value; inp.focus(); inp.select();
@@ -647,7 +662,7 @@ function applyMode() {
   document.body.classList.toggle('show', show);
   document.body.classList.toggle('edit', !show);
   $$('#modeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
-  txt($('#modeNote'), show ? 'Show-Mode: Struktur gesperrt' : '');
+  txt($('#modeNote'), show ? 'Show mode: structure locked' : '');
   if (window.mxlControls) window.mxlControls.syncMode();
   const wfOn = wfPref();
   document.body.classList.toggle('nowf', show && !wfOn);
@@ -679,10 +694,10 @@ function setConn(kind, text) {
 }
 function connect() {
   clearTimeout(reconnectTimer);
-  setConn('wait', 'verbinde …');
+  setConn('wait', 'connecting …');
   try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`); }
   catch (e) { scheduleReconnect(); return; }
-  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'verbunden'); refreshState(); refreshLibrary(); };
+  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); };
   ws.onmessage = ev => {
     lastMsg = Date.now();
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -692,7 +707,7 @@ function connect() {
     } catch (e) { console.error('message handling failed', e); }
   };
   ws.onerror = () => { try { ws.close(); } catch (e) { /* ignore */ } };
-  ws.onclose = () => { setConn('down', 'getrennt'); zeroMeters(); scheduleReconnect(); };
+  ws.onclose = () => { setConn('down', 'disconnected'); zeroMeters(); scheduleReconnect(); };
 }
 function scheduleReconnect() {
   clearTimeout(reconnectTimer);
@@ -709,7 +724,7 @@ $('#modeSwitch').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b || b.dataset.mode === S.mode) return;
   if (b.dataset.mode === 'edit' &&
-      !await ask('Zurück in den Edit-Mode?', 'Im Edit-Mode lassen sich Cues, Ausgänge und Player verändern. Während einer Show sollte das nicht passieren.', 'Edit-Mode', 'primary')) return;
+      !await ask('Back to Edit mode?', 'In Edit mode, cues, outputs and players can be changed. This should not happen during a show.', 'Edit mode', 'primary')) return;
   if (await call('PUT', '/mode', { mode: b.dataset.mode })) refreshState();
 });
 
@@ -721,15 +736,15 @@ $('#modeSwitch').addEventListener('click', async e => {
     const now = Date.now();
     if (first && now - first < 450) {
       first = 0; clearTimeout(timer);
-      btn.classList.remove('armed'); txt(small, 'doppelt tippen');
+      btn.classList.remove('armed'); txt(small, 'tap twice');
       btn.classList.add('fired'); setTimeout(() => btn.classList.remove('fired'), 600);
-      if (await call('POST', '/panic')) { toast('Panic: alles gestoppt', 'ok'); refreshState(); }
+      if (await call('POST', '/panic')) { toast('Panic: everything stopped', 'ok'); refreshState(); }
       return;
     }
     first = now;
-    btn.classList.add('armed'); txt(small, 'nochmal tippen!');
+    btn.classList.add('armed'); txt(small, 'tap again!');
     clearTimeout(timer);
-    timer = setTimeout(() => { first = 0; btn.classList.remove('armed'); txt(small, 'doppelt tippen'); }, 450);
+    timer = setTimeout(() => { first = 0; btn.classList.remove('armed'); txt(small, 'tap twice'); }, 450);
   });
 })();
 
@@ -756,10 +771,10 @@ $('#showFile').addEventListener('change', async (ev) => {
   ev.target.value = '';
   if (!f) return;
   let show;
-  try { show = JSON.parse(await f.text()); } catch (e) { toast('Keine gültige JSON-Datei', 'err'); return; }
-  if (!confirm('Die aktuelle Show wird durch «' + f.name + '» ersetzt. Fortfahren?')) return;
+  try { show = JSON.parse(await f.text()); } catch (e) { toast('Not a valid JSON file', 'err'); return; }
+  if (!confirm(tr(`Replace the current show with «${f.name}»? Continue?`))) return;
   const r = await call('PUT', '/show', show);
-  if (r) { toast('Show geladen', 'ok'); refreshLibrary && refreshLibrary(); }
+  if (r) { toast('Show loaded', 'ok'); refreshLibrary && refreshLibrary(); }
 });
 $('#btnAddPlayer').addEventListener('click', () => addPlayerDialog());
 
@@ -776,29 +791,29 @@ function createCard(p) {
   el.dataset.pid = p.id;
   el.innerHTML = `
     <div class="chead">
-      <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
-      <button data-act="mon" aria-pressed="false" title="Diesen Player hier im Browser mithören (er spielt weiter live)">Monitor</button>
-      <button data-act="livemute" class="lm" aria-pressed="false" title="Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören">Live stumm</button>
-      <button class="lock" data-act="panset" title="Panning dieses Players: aus, feste Position oder über die Zeit">Pan</button>
-      <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
-      <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
-      <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
+      <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
+      <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
+      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
+      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
     </div>
     <div class="cmain">
-      <button class="go" data-act="go" title="Standby-Cue starten">GO<small data-r="gonext"></small></button>
+      <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
-      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: klicken für die Grossanzeige"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">kein Timecode</div></div>
+      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Klicken zum Springen"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click to seek"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
     <div class="transport">
-      <button data-act="prev" title="Standby zurück">${ic('prev')}</button>
-      <button data-act="play" title="Standby-Cue abspielen">${ic('play')}<span class="lbl">Play</span></button>
-      <button data-act="pause" data-r="pause" title="Pause / Weiter">${ic('pause')}<span class="lbl">Pause</span></button>
-      <button data-act="stop" title="Stopp">${ic('stop')}<span class="lbl">Stopp</span></button>
-      <button data-act="next" title="Standby vor">${ic('next')}</button>
+      <button data-act="prev" title="Standby back">${ic('prev')}</button>
+      <button data-act="play" title="Play the standby cue">${ic('play')}<span class="lbl">Play</span></button>
+      <button data-act="pause" data-r="pause" title="Pause / Resume">${ic('pause')}<span class="lbl">Pause</span></button>
+      <button data-act="stop" title="Stop">${ic('stop')}<span class="lbl">Stop</span></button>
+      <button data-act="next" title="Standby forward">${ic('next')}</button>
     </div>
     <div class="cues" data-r="cues"></div>
-    <div class="cfoot"><button class="lock" data-act="addcue">+ Cue</button><span class="edit-only">Datei aus der Mediathek hierher ziehen</span></div>`;
+    <div class="cfoot"><button class="lock" data-act="addcue">+ Cue</button><span class="edit-only">Drag a file from the library here</span></div>`;
   const refs = {};
   $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
   return { el, refs, kind: 'cuelist', sig: null, rows: [], dirty: false };
@@ -818,8 +833,8 @@ function renderPlayers() {
   none.hidden = S.players.length > 0;
   if (!S.players.length) {
     none.innerHTML = S.outputs.length
-      ? 'Noch kein Player. Mit <b>+ Player</b> einen Cue-List-Player oder eine Cartwall anlegen.'
-      : 'Noch keine Ausgänge. Zuerst über <b>Ausgänge / Apply</b> mindestens einen Ausgang anlegen, dann mit <b>+ Player</b> einen Player.';
+      ? 'No player yet. Use <b>+ Player</b> to create a cue-list player or a cartwall.'
+      : 'No outputs yet. First create at least one output via <b>Outputs / Apply</b>, then a player with <b>+ Player</b>.';
   }
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = S.mode === 'show'; });
 }
@@ -864,7 +879,7 @@ function rebuildCues(c, p) {
   const box = c.refs.cues, scroll = box.scrollTop;
   box.innerHTML = p.cues.length
     ? p.cues.map((cue, i) => cueHtml(p, cue, i)).join('')
-    : '<div class="empty">Keine Cues. Datei aus der Mediathek hierher ziehen oder <b>+ Cue</b> drücken.</div>';
+    : '<div class="empty">No cues. Drag a file from the library here or press <b>+ Cue</b>.</div>';
   box.scrollTop = scroll;
   c.rows = $$('.cuewrap', box);
   paintThumbs(box, p);
@@ -877,17 +892,17 @@ function cueHtml(p, cue, i) {
   return `<div class="cuewrap${open ? ' open' : ''}" data-i="${i}">
     <div class="cue" data-act="select" draggable="true">
       <div class="fill"></div>
-      <span class="grip edit-only" title="Ziehen zum Sortieren">${ic('grip')}</span>
+      <span class="grip edit-only" title="Drag to reorder">${ic('grip')}</span>
       <span class="num">${i + 1}</span>
-      <span class="ctext"><span class="cname" title="${esc(cue.name)}">${esc(cue.name)}</span>
+      <span class="ctext"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span>
         <span class="clayers" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span></span>
       <span class="cdur">${dur == null ? '?' : fmtTime(dur / SR)}</span>
       <span class="cstat"></span>
       <span class="cacts">
-        <button data-act="playcue" title="Diesen Cue abspielen">${ic('play')}</button>
-        <button class="edit-only" data-act="up" title="Nach oben">${ic('up')}</button>
-        <button class="edit-only" data-act="down" title="Nach unten">${ic('down')}</button>
-        <button class="chev" data-act="expand" title="Layer anzeigen">${ic('chev')}</button>
+        <button data-act="playcue" title="Play this cue">${ic('play')}</button>
+        <button class="edit-only" data-act="up" title="Move up">${ic('up')}</button>
+        <button class="edit-only" data-act="down" title="Move down">${ic('down')}</button>
+        <button class="chev" data-act="expand" title="Show layers">${ic('chev')}</button>
       </span>
     </div>${open ? panelHtml(p, cue, i) : ''}</div>`;
 }
@@ -897,23 +912,23 @@ function panelHtml(p, cue, i) {
   return `<div class="panel" data-i="${i}">
     <div class="phead">
       <label>Name<input type="text" class="lock" data-f="cname" value="${esc(cue.name)}" maxlength="80"></label>
-      <button class="lock danger" data-act="delcue">${ic('x')} Cue löschen</button>
+      <button class="lock danger" data-act="delcue">${ic('x')} Delete cue</button>
     </div>
     ${cue.layers.map((l, j) => {
       const f = lib.map[l.file];
       const names = files.map(x => x.name);
       if (!names.includes(l.file)) names.unshift(l.file);
       return `<div class="layer" data-l="${j}">
-        <select class="lock" data-f="file" title="Datei">${names.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <select class="lock" data-f="output" title="Ausgang">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0)}</select>
-        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" style="grid-column:1/3" title="Welche Dateikanäle dieser Layer spielt, in dieser Reihenfolge (1-basiert), z. B. 7,8 oder 1-6. Leer = alle.">Kanäle <input type="text" data-f="chans" style="width:150px" placeholder="alle (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"> ${f.tracks && f.tracks.length ? `<span style="color:var(--dim)">${esc(f.tracks.map((n, k) => (k + 1) + ' ' + n).join(' · '))}</span>` : ''}</label>` : ''}
+        <select class="lock" data-f="file" title="File">${names.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <select class="lock" data-f="output" title="Output">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0)}</select>
+        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" style="grid-column:1/3" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"> ${f.tracks && f.tracks.length ? `<span style="color:var(--dim)">${esc(f.tracks.map((n, k) => (k + 1) + ' ' + n).join(' · '))}</span>` : ''}</label>` : ''}
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
-        <div style="display:flex;gap:6px;justify-content:flex-end"><button class="mute" data-act="mute">Mute</button><button class="icon lock danger" data-act="dellayer" title="Layer entfernen">${ic('x')}</button></div>
-        <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Pegel"><span class="db mono"></span></div>
-        <div class="wfrow"><canvas class="wfthumb" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Wellenform von ${esc(l.file)}"></canvas>
-          <button class="edit-only wfbtn" data-act="editlayer" title="Bereich, Fades, Pegel und Normalisieren">${ic('wave')} Wellenform / Bearbeiten</button></div>
-        ${p.panning && p.panning !== 'off' ? `<div class="gain"><button class="lock" data-act="panlayer" title="Surround-Pan: Position im Lautsprecherring">Pan: ${esc(panText(l.pan))}</button></div>` : ''}
+        <div style="display:flex;gap:6px;justify-content:flex-end"><button class="mute" data-act="mute">Mute</button><button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button></div>
+        <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>
+        <div class="wfrow"><canvas class="wfthumb" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas>
+          <button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button></div>
+        ${p.panning && p.panning !== 'off' ? `<div class="gain"><button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button></div>` : ''}
       </div>`;
     }).join('')}
     <div><button class="lock" data-act="addlayer">+ Layer</button></div>
@@ -937,18 +952,18 @@ const fmtChans = a => a.map(c => c + 1).join(',');
 
 function outputOptions(sel, channels) {
   let o = S.outputs.filter(x => x.ltc == null).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(x.label)} (${x.channels} ch)</option>`).join('');
-  if (!outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (fehlt)</option>` + o;
+  if (!outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (missing)</option>` + o;
   return o;
 }
 
 /** Update everything live: badges, buttons, rows, remaining time. `full` also syncs layer sliders. */
-const TC_FPS = { '24': '24', '25': '25', '29.97': '29,97', '29.97df': '29,97 DF', '30': '30' };
+const TC_FPS = { '24': '24', '25': '25', '29.97': '29.97', '29.97df': '29.97 DF', '30': '30' };
 function paintTc(c, p) {
   const r = c.refs, t = p.timecode;
   if (!r.tc) return;
   r.tc.classList.toggle('on', !!t); r.tc.classList.toggle('run', !!(t && t.running));
   txt(r.tcv, t ? t.value : '--:--:--:--');
-  if (r.tcl) txt(r.tcl, t ? `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-Run' : 'gekoppelt'} · ${t.running ? 'läuft' : 'gestoppt'}` : 'kein Timecode');
+  if (r.tcl) txt(r.tcl, t ? `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-run' : 'locked'} · ${t.running ? 'running' : 'stopped'}` : 'no timecode');
 }
 /* Player colours: one per player in the order they were added; cards, meters and the output labels share them. */
 const PCOLORS = ['#4fa3ff', '#ffb454', '#5fd38d', '#e06cd6', '#ef6b6b', '#4fd1c5', '#c3a6ff', '#d7e05a'];
@@ -971,11 +986,11 @@ function paintPlayer(c, p, full) {
   paintTc(c, p);
   if (c.kind === 'cartwall') return paintCw(c, p);
   const r = c.refs, st = p.state;
-  txt(r.badge, { playing: 'läuft', paused: 'pausiert', stopped: 'gestoppt' }[st] || st);
+  txt(r.badge, { playing: 'running', paused: 'paused', stopped: 'stopped' }[st] || st);
   r.badge.className = 'badge ' + st;
   c.el.classList.toggle('playing', st === 'playing');
   const pause = r.pause;
-  const label = st === 'paused' ? 'Weiter' : 'Pause';
+  const label = st === 'paused' ? 'Resume' : 'Pause';
   if (pause.dataset.mode !== label) {
     pause.dataset.mode = label;
     pause.innerHTML = ic(st === 'paused' ? 'play' : 'pause') + `<span class="lbl">${label}</span>`;
@@ -984,7 +999,7 @@ function paintPlayer(c, p, full) {
   pause.disabled = st === 'stopped';
   $('[data-act=stop]', c.el).disabled = !p.active.length && st === 'stopped';
   const sb = p.cues[p.standby];
-  txt(r.gonext, sb ? `${p.standby + 1} ${sb.name}` : 'kein Cue');
+  txt(r.gonext, sb ? `${p.standby + 1} ${sb.name}` : 'no cue');
   $('[data-act=go]', c.el).disabled = !p.cues.length;
 
   const a = p.active[p.active.length - 1];   // the most recently started cue drives the big clock
@@ -1009,7 +1024,7 @@ function paintPlayer(c, p, full) {
     cue.classList.toggle('running', !!act && act.state !== 'paused');
     cue.classList.toggle('paused', !!act && act.state === 'paused');
     if (act) { cue.classList.add('running'); }
-    txt($('.cstat', cue), act ? (act.state === 'paused' ? 'Pause' : 'Läuft') : i === p.standby ? 'Standby' : '');
+    txt($('.cstat', cue), act ? (act.state === 'paused' ? 'Pause' : 'Running') : i === p.standby ? 'Standby' : '');
     const w = act && act.length ? (100 * act.position / act.length).toFixed(1) + '%' : '0';
     const fill = $('.fill', cue);
     if (fill._w !== w) { fill._w = w; fill.style.width = w; }
@@ -1064,12 +1079,12 @@ host.addEventListener('click', async e => {
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
     case 'rename': {
-      const name = await askText({ title: 'Player umbenennen', label: 'Name', value: p.name, okLabel: 'Umbenennen' });
+      const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
       return;
     }
     case 'delplayer':
-      if (await ask('Player löschen?', p.kind === 'cartwall' ? `«${p.name}» mit ${p.banks.length} Bank/Bänken wird gelöscht.` : `«${p.name}» mit ${p.cues.length} Cue(s) wird gelöscht.`, 'Löschen', 'danger')) done(call('DELETE', base));
+      if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger')) done(call('DELETE', base));
       return;
     case 'up': e.stopPropagation(); return moveCue(p, i, i - 1);
     case 'down': e.stopPropagation(); return moveCue(p, i, i + 1);
@@ -1077,18 +1092,18 @@ host.addEventListener('click', async e => {
       remapExpanded(p.id, k => k === i ? -1 : k > i ? k - 1 : k);
       return editCues(p.id, cues => { cues.splice(i, 1); });
     case 'addcue': {
-      const r = await placeDialog({ title: 'Cue hinzufügen', pid: p.id, okLabel: 'Cue anlegen' });
+      const r = await placeDialog({ title: 'Add cue', pid: p.id, okLabel: 'Create cue' });
       if (r) addFile(p.id, r.file, null, r.output);
       return;
     }
     case 'addlayer': {
-      const r = await placeDialog({ title: 'Layer hinzufügen', pid: p.id, okLabel: 'Layer anlegen' });
+      const r = await placeDialog({ title: 'Add layer', pid: p.id, okLabel: 'Create layer' });
       if (r) addLayer(p.id, i, r.file, r.output);
       return;
     }
     case 'dellayer': {
       const j = +btn.closest('.layer').dataset.l;
-      if (p.cues[i].layers.length < 2) { toast('Ein Cue braucht mindestens einen Layer. Den ganzen Cue mit «Cue löschen» entfernen.', 'err'); return; }
+      if (p.cues[i].layers.length < 2) { toast('A cue needs at least one layer. To remove the whole cue use «Delete cue».', 'err'); return; }
       return editCues(p.id, cues => { cues[i].layers.splice(j, 1); });
     }
     case 'editlayer': {
@@ -1127,7 +1142,7 @@ host.addEventListener('change', e => {
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
   else if (f === 'chans') {
     const ch = parseChans(v), fl = lib.map[p.cues[i].layers[j].file];
-    if (ch === false || (ch && fl && ch.some(c => c >= fl.channels))) { toast('Kanäle: z. B. «7,8» oder «1-6», höchstens ' + (fl ? fl.channels : '?'), 'err'); invalidate(p.id); return; }
+    if (ch === false || (ch && fl && ch.some(c => c >= fl.channels))) { toast('Channels: e.g. «7,8» or «1-6», at most ' + (fl ? fl.channels : '?'), 'err'); invalidate(p.id); return; }
     editCues(p.id, cues => { if (ch) cues[i].layers[j].channels = ch; else delete cues[i].layers[j].channels; });
   }
   else if (f === 'in') editCues(p.id, cues => { cues[i].layers[j].in_frame = secs(v); });
@@ -1172,7 +1187,7 @@ const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!
 async function editCues(pid, fn) {
   const p = player(pid);
   if (!p) return false;
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return false; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return false; }
   const cues = JSON.parse(JSON.stringify(p.cues));
   if (fn(cues) === false) return false;
   const body = { cues: cues.map(c => ({ name: c.name, layers: c.layers.map(normLayer) })) };
@@ -1204,20 +1219,20 @@ function pickOutput(channels) {
 /** Append (at == null) or insert a file as a new cue. */
 async function addFile(pid, file, at, output) {
   const f = lib.map[file];
-  if (!f) { toast('Datei nicht in der Mediathek: ' + file, 'err'); return; }
-  if (!f.playable) { toast(`${file} ist nicht abspielbar (${f.sample_rate} Hz, nur 48 kHz)`, 'err'); return; }
+  if (!f) { toast('File not in the library: ' + file, 'err'); return; }
+  if (!f.playable) { toast(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`, 'err'); return; }
   const out = output || pickOutput(f.channels);
-  if (!out) { toast(`Kein Ausgang mit mindestens ${f.channels} Kanälen. Unter «Ausgänge / Apply» zuerst einen passenden Ausgang anlegen.`, 'err'); return; }
+  if (!out) { toast(`No output with at least ${f.channels} channels. First create a suitable output under «Outputs / Apply».`, 'err'); return; }
   const p = player(pid), idx = at == null ? p.cues.length : at;
   remapExpanded(pid, k => k >= idx ? k + 1 : k);
   const ok = await editCues(pid, cues => {
     cues.splice(idx, 0, { name: baseName(file), layers: [{ file, output: out, gain: 1, mute: false }] });
   });
-  if (ok) toast(`«${baseName(file)}» als Cue ${idx + 1} eingefügt`, 'ok');
+  if (ok) toast(`«${baseName(file)}» inserted as cue ${idx + 1}`, 'ok');
 }
 async function addLayer(pid, i, file, output) {
   const f = lib.map[file], out = output || (f && pickOutput(f.channels));
-  if (!f || !out) { toast('Kein passender Ausgang für diese Datei', 'err'); return; }
+  if (!f || !out) { toast('No suitable output for this file', 'err'); return; }
   editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false }); });
 }
 
@@ -1226,21 +1241,21 @@ async function addLayer(pid, i, file, output) {
  * Resolves {pid, file, output} or null.
  */
 async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return null; }
-  if (!S.outputs.length) { toast('Es gibt noch keine Ausgänge. Zuerst unter «Ausgänge / Apply» anlegen.', 'err'); return null; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return null; }
+  if (!S.outputs.length) { toast('There are no outputs yet. Create one first under «Outputs / Apply».', 'err'); return null; }
   const files = lib.files.filter(f => f.playable);
   const lists = S.players.filter(p => p.kind !== 'cartwall');
   let html = '';
   if (!pid) html += `<label>Player<select id="pdPlayer">${lists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`;
-  if (!file) html += `<label>Datei<select id="pdFile">${files.map(f => `<option value="${esc(f.name)}">${esc(f.name)} (${f.channels} ch)</option>`).join('')}</select></label>`;
+  if (!file) html += `<label>File<select id="pdFile">${files.map(f => `<option value="${esc(f.name)}">${esc(f.name)} (${f.channels} ch)</option>`).join('')}</select></label>`;
   else html += `<p>${esc(file)}</p>`;
-  html += `<label>Ausgang<select id="pdOut"></select></label>`;
-  if (!pid && !lists.length) { toast('Zuerst einen Cue-List-Player anlegen', 'err'); return null; }
-  if (!file && !files.length) { toast('Keine abspielbaren Dateien in der Mediathek', 'err'); return null; }
-  const m = modal({ title, html, buttons: [{ label: 'Abbrechen', value: null },
+  html += `<label>Output<select id="pdOut"></select></label>`;
+  if (!pid && !lists.length) { toast('First create a cue-list player', 'err'); return null; }
+  if (!file && !files.length) { toast('No playable files in the library', 'err'); return null; }
+  const m = modal({ title, html, buttons: [{ label: 'Cancel', value: null },
     { label: okLabel, cls: 'primary', onclick: m => {
       const f = file || $('#pdFile', m.root).value, o = $('#pdOut', m.root).value;
-      if (!o) { m.error('Kein Ausgang mit genug Kanälen für diese Datei.'); return; }
+      if (!o) { m.error('No output with enough channels for this file.'); return; }
       m.close({ pid: pid || $('#pdPlayer', m.root).value, file: f, output: o });
     } }] });
   const fill = () => {
@@ -1248,7 +1263,7 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
     sel.innerHTML = outputOptions('', ch).replace(/ selected/, '');
     const pick = pickOutput(ch);
     sel.value = pick || '';
-    m.error(pick ? '' : `Kein Ausgang mit mindestens ${ch} Kanälen vorhanden.`);
+    m.error(pick ? '' : `No output with at least ${ch} channels available.`);
   };
   fill();
   const pf = $('#pdFile', m.root); if (pf) pf.addEventListener('change', fill);
@@ -1312,22 +1327,22 @@ host.addEventListener('drop', async e => {
   if (!name) return;
   e.preventDefault();
   const f = lib.map[name];
-  if (!f || !f.playable) { toast('Diese Datei ist nicht abspielbar', 'err'); return; }
+  if (!f || !f.playable) { toast('This file cannot be played', 'err'); return; }
   if (t.zone === 'end') return addFile(pid, name, null);
   if (t.zone === 'before') return addFile(pid, name, t.i);
   if (t.zone === 'after') return addFile(pid, name, t.i + 1);
   // dropped onto an existing cue: new layer or replace
   const out = pickOutput(f.channels);
-  const m = modal({ title: `«${baseName(name)}» auf Cue ${t.i + 1} «${p.cues[t.i].name}»`,
-    html: `<p>Soll die Datei ein weiterer Layer dieses Cues werden oder den Cue ersetzen?</p><label>Ausgang für den neuen Layer<select id="dpOut"></select></label>`,
-    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Cue ersetzen', value: 'replace' }, { label: 'Neuer Layer', value: 'layer', cls: 'primary' }] });
+  const m = modal({ title: `«${baseName(name)}» on cue ${t.i + 1} «${p.cues[t.i].name}»`,
+    html: `<p>Should the file become another layer of this cue or replace the cue?</p><label>Output for the new layer<select id="dpOut"></select></label>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Replace cue', value: 'replace' }, { label: 'New layer', value: 'layer', cls: 'primary' }] });
   $('#dpOut', m.root).innerHTML = outputOptions(out || '', f.channels);
   const choice = await m.done, sel = $('#dpOut', m.root).value;
   if (choice === 'layer') addLayer(pid, t.i, name, sel);
   else if (choice === 'replace') {
     const o = p.cues[t.i].layers[0] && outputOf(p.cues[t.i].layers[0].output);
     const keep = o && o.channels >= f.channels ? o.key : out;
-    if (!keep) { toast(`Kein Ausgang mit mindestens ${f.channels} Kanälen`, 'err'); return; }
+    if (!keep) { toast(`No output with at least ${f.channels} channels`, 'err'); return; }
     editCues(pid, cues => { cues[t.i].layers = [{ file: name, output: keep, gain: 1, mute: false }]; });
   }
 });
@@ -1342,12 +1357,12 @@ host.addEventListener('drop', async e => {
 const DEF_TILE = '#232b36';
 const PAD_COLORS = ['#2a9d8f', '#3b6a97', '#7a4fa3', '#b5483f', '#c98a1b', '#4f8a3c', '#a8456f', '#58606e'];
 const cwUi = { bank: {}, full: null };          // selected bank per player (local to this browser), fullscreen player id
-const MODE_NAME = { oneshot: 'One-Shot', loop: 'Loop', gate: 'Gate (solange gedrückt)', toggle: 'Toggle' };
-const RETRIG_NAME = { restart: 'Neustart', stop: 'Stopp', ignore: 'Ignorieren' };
+const MODE_NAME = { oneshot: 'One-Shot', loop: 'Loop', gate: 'Gate (while held)', toggle: 'Toggle' };
+const RETRIG_NAME = { restart: 'Restart', stop: 'Stop', ignore: 'Ignore' };
 const MODE_ICON = {
-  loop:   ['Loop: spielt, bis gestoppt', '<path d="M7 7h9l-2-2.5M17 17H8l2 2.5M16 7a4 4 0 0 1 0 6M8 17a4 4 0 0 1 0-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
-  gate:   ['Gate: spielt nur solange gedrückt', '<path d="M12 4v9M8 9.5l4 4 4-4M6 19h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'],
-  toggle: ['Toggle: Druck startet, nochmal Druck stoppt', '<rect x="3" y="8" width="18" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="12" r="2.6"/>'],
+  loop:   ['Loop: plays until stopped', '<path d="M7 7h9l-2-2.5M17 17H8l2 2.5M16 7a4 4 0 0 1 0 6M8 17a4 4 0 0 1 0-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
+  gate:   ['Gate: plays only while held', '<path d="M12 4v9M8 9.5l4 4 4-4M6 19h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'],
+  toggle: ['Toggle: press to start, press again to stop', '<rect x="3" y="8" width="18" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="12" r="2.6"/>'],
 };
 ICONS.gear = '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM10.5 2.5h3l.5 2.6 1.6.7 2.2-1.5 2.1 2.1-1.5 2.2.7 1.6 2.6.5v3l-2.6.5-.7 1.6 1.5 2.2-2.1 2.1-2.2-1.5-1.6.7-.5 2.6h-3l-.5-2.6-1.6-.7-2.2 1.5-2.1-2.1 1.5-2.2-.7-1.6-2.6-.5v-3l2.6-.5.7-1.6-1.5-2.2 2.1-2.1 2.2 1.5 1.6-.7z" fill-rule="evenodd"/>';
 ICONS.wave = '<path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M22 12h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
@@ -1369,9 +1384,9 @@ function padStatus(pad) {
   if (!lib.loaded) return { ok: true, reason: '' };
   for (const l of pad.cue.layers) {
     const f = lib.map[l.file];
-    if (!f) return { ok: false, reason: 'Datei fehlt: ' + l.file };
-    if (!f.playable) return { ok: false, reason: `Nicht abspielbar (${(f.sample_rate / 1000).toFixed(1)} kHz): ${l.file}` };
-    if (!outputOf(l.output)) return { ok: false, reason: 'Ausgang fehlt: ' + l.output };
+    if (!f) return { ok: false, reason: 'File missing: ' + l.file };
+    if (!f.playable) return { ok: false, reason: `Cannot be played (${(f.sample_rate / 1000).toFixed(1)} kHz): ${l.file}` };
+    if (!outputOf(l.output)) return { ok: false, reason: 'Output missing: ' + l.output };
   }
   return { ok: true, reason: '' };
 }
@@ -1389,21 +1404,21 @@ function createCw(p) {
   el.dataset.pid = p.id;
   el.innerHTML = `
     <div class="chead">
-      <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
-      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: klicken für die Grossanzeige"><span class="v" data-r="tcv">--:--:--:--</span></div>
-      <button data-act="mon" aria-pressed="false" title="Diesen Player hier im Browser mithören (er spielt weiter live)">Monitor</button>
-      <button data-act="livemute" class="lm" aria-pressed="false" title="Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören">Live stumm</button>
-      <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
-      <button class="cw-stop" data-act="stop" title="Alles auf dieser Cartwall stoppen">${ic('stop')} Stopp</button>
-      <button data-cw="full" title="Vollbild">${ic('full')}<span class="lbl">Vollbild</span></button>
-      <button class="cw-exit" data-cw="exit" title="Vollbild beenden (Esc)">${ic('x')} Schliessen</button>
-      <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
-      <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
+      <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
+      <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
+      <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
+      <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
+      <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
+      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
+      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
     </div>
     <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div></div>
     <div class="cwedit edit-only" data-r="bankedit"></div>
     <div class="cwgrid" data-r="grid"></div>
-    <div class="cfoot edit-only"><span>Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen. ${ic('play')} auf der Kachel: Probe abspielen.</span></div>`;
+    <div class="cfoot edit-only"><span>Drag a file from the library onto a pad. Tap a pad: settings. ${ic('play')} on the pad: test play.</span></div>`;
   const refs = {};
   $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
   return { el, refs, kind: 'cartwall', tsig: null, gsig: null, tiles: [], tabEls: [], dirty: false };
@@ -1435,30 +1450,30 @@ function rebuildCwTabs(c, p, bi) {
   const bank = bankOf(p, bi);
   c.refs.tabs.innerHTML = p.banks.map((b, i) =>
     `<button class="cwtab" role="tab" data-cw="bank" data-b="${i}" aria-selected="${i === bi}">${esc(b.name)}</button>`).join('') +
-    `<button class="cwtab add edit-only lock" data-cw="addbank" title="Neue Bank (Seite) anlegen">+ Bank</button>`;
+    `<button class="cwtab add edit-only lock" data-cw="addbank" title="Create a new bank (page)">+ Bank</button>`;
   c.tabEls = $$('.cwtab[data-b]', c.refs.tabs);
   c.refs.bankedit.innerHTML = bank ? `
     <span>Bank «${esc(bank.name)}»</span>
-    <button class="lock" data-cw="renbank">Umbenennen</button>
-    <label>Zeilen<input type="number" class="lock" min="1" max="16" data-cw="rows" value="${bank.rows}"></label>
-    <label>Spalten<input type="number" class="lock" min="1" max="16" data-cw="cols" value="${bank.cols}"></label>
-    <button class="lock danger" data-cw="delbank">${ic('x')} Bank löschen</button>` : '';
+    <button class="lock" data-cw="renbank">Rename</button>
+    <label>Rows<input type="number" class="lock" min="1" max="16" data-cw="rows" value="${bank.rows}"></label>
+    <label>Columns<input type="number" class="lock" min="1" max="16" data-cw="cols" value="${bank.cols}"></label>
+    <button class="lock danger" data-cw="delbank">${ic('x')} Delete bank</button>` : '';
   applyLocks(c.el);
 }
 
 function tileHtml(p, bi, idx, pad) {
-  if (!pad) return `<div class="tile empty" data-i="${idx}" title="Leere Kachel"><span class="tplus edit-only">+</span><button class="lock edit-only tadd" data-cw="add">+ Datei</button></div>`;
+  if (!pad) return `<div class="tile empty" data-i="${idx}" title="Empty pad"><span class="tplus edit-only">+</span><button class="lock edit-only tadd" data-cw="add">+ File</button></div>`;
   const st = padStatus(pad), frames = padFrames(pad);
   const col = pad.color && /^#[0-9a-f]{6}$/i.test(pad.color) ? pad.color : '';
   const style = col ? ` style="--tc:${col};--tx:${textOn(col)}"` : '';
   return `<div class="tile has${st.ok ? '' : ' missing'}" data-i="${idx}"${style}>
     <div class="tfill"></div>
-    <div class="tlabel" title="${esc(pad.label)}">${esc(pad.label)}</div>
+    <div class="tlabel" translate="no" title="${esc(pad.label)}">${esc(pad.label)}</div>
     <span class="tmode">${modeIcon(pad.mode)}</span>
-    ${pad.group ? `<span class="tgrp edit-only" title="Gruppe (Choke)">${esc(pad.group)}</span>` : ''}
-    <div class="tinfo"><span class="tdur">${st.ok && frames != null ? fmtTime(frames / SR, false) : '–:––'}</span><span class="tstate">${st.ok ? 'bereit' : 'fehlt'}</span></div>
+    ${pad.group ? `<span class="tgrp edit-only" title="Group (choke)">${esc(pad.group)}</span>` : ''}
+    <div class="tinfo"><span class="tdur">${st.ok && frames != null ? fmtTime(frames / SR, false) : '–:––'}</span><span class="tstate">${st.ok ? 'ready' : 'missing'}</span></div>
     ${st.ok ? '' : `<div class="treason">${esc(st.reason)}</div>`}
-    <div class="tbtns edit-only"><button class="tplay" title="Probe abspielen (Gate: gedrückt halten)" aria-label="Probe abspielen">${ic('play')}</button><button class="lock tcfg" data-cw="cfg" title="Kachel-Einstellungen" aria-label="Einstellungen">${ic('gear')}</button></div>
+    <div class="tbtns edit-only"><button class="tplay" title="Test play (Gate: hold to keep playing)" aria-label="Test play">${ic('play')}</button><button class="lock tcfg" data-cw="cfg" title="Pad settings" aria-label="Settings">${ic('gear')}</button></div>
     <div class="tbar"><i></i></div>
   </div>`;
 }
@@ -1468,7 +1483,7 @@ function rebuildCwGrid(c, p, bi) {
   c.tiles = [];
   if (!bank) {
     g.style.removeProperty('--cols'); g.style.removeProperty('--rows');
-    g.innerHTML = '<div class="empty">Keine Bank. Mit <b class="edit-only">+ Bank</b> eine Seite anlegen.</div>';
+    g.innerHTML = '<div class="empty">No bank. Use <b class="edit-only">+ Bank</b> to create a page.</div>';
     return;
   }
   g.style.setProperty('--cols', bank.cols); g.style.setProperty('--rows', bank.rows);
@@ -1488,7 +1503,7 @@ function rebuildCwGrid(c, p, bi) {
 /** Live update: badges, tab dots, tile state, progress and remaining time. */
 function paintCw(c, p) {
   const bi = curBank(p), now = performance.now(), act = p.active || [];
-  txt(c.refs.badge, act.length ? 'läuft' : 'gestoppt');
+  txt(c.refs.badge, act.length ? 'running' : 'stopped');
   c.refs.badge.className = 'badge ' + (act.length ? 'playing' : 'stopped');
   c.el.classList.toggle('playing', act.length > 0);
   c.tabEls.forEach((t, i) => t.classList.toggle('live', act.some(a => a.pad && a.pad[0] === i)));
@@ -1499,7 +1514,7 @@ function paintCw(c, p) {
     let st = t.missing ? 'missing' : 'ready';
     if (a) { st = 'run'; t.run = true; t.lastPos = a.position; t.lastLen = a.length; t.fadeUntil = 0; }
     else if (t.run) {
-      // The server forgets a stopped voice at once; the tile shows "ausklingend" for the fade-out time.
+      // The server forgets a stopped voice at once; the tile shows "fading out" for the fade-out time.
       t.run = false;
       const ended = t.pad.mode !== 'loop' && t.lastLen && (t.lastLen - t.lastPos) < 0.25 * SR;
       if (!ended) t.fadeUntil = now + Math.max(t.pad.fade_out_ms || 0, 160);
@@ -1509,7 +1524,7 @@ function paintCw(c, p) {
       t.st = st;
       t.el.classList.toggle('run', st === 'run');
       t.el.classList.toggle('fade', st === 'fade');
-      txt(t.stt, { run: 'läuft', fade: 'ausklingend', missing: 'fehlt', ready: 'bereit' }[st]);
+      txt(t.stt, { run: 'running', fade: 'fading out', missing: 'missing', ready: 'ready' }[st]);
       if (st === 'ready' || st === 'missing') {
         t.w = '0'; t.fill.style.transform = 'scaleX(0)'; t.bar.style.transform = 'scaleX(0)';
         txt(t.dur, !t.missing && t.frames != null ? fmtTime(t.frames / SR, false) : '–:––');
@@ -1523,7 +1538,7 @@ function paintCw(c, p) {
     }
   }
 }
-// "ausklingend" ends without a server message: look at the clock a few times per second.
+// "fading out" ends without a server message: look at the clock a few times per second.
 setInterval(() => {
   for (const [id, c] of cards) if (c.kind === 'cartwall' && c.tiles.some(t => t.st === 'fade')) { const p = player(id); if (p) paintCw(c, p); }
 }, 100);
@@ -1546,11 +1561,11 @@ function editBanks(pid, fn) {
 async function editBanksNow(pid, fn) {
   const p = player(pid);
   if (!p) return false;
-  if (!isEdit()) throw new Error('Im Show-Mode gesperrt');
+  if (!isEdit()) throw new Error('Locked in Show mode');
   const banks = JSON.parse(JSON.stringify(p.banks));
   if (fn(banks) === false) return false;
   if (p.active && p.active.length) {
-    if (!await ask('Cartwall läuft', 'Zum Ändern der Kacheln wird die Wiedergabe dieser Cartwall gestoppt.', 'Stoppen und ändern')) return false;
+    if (!await ask('Cartwall running', 'To change the pads, playback of this cartwall will be stopped.', 'Stop and change')) return false;
     await api('POST', `/players/${pid}/stop`);
   }
   await api('PUT', `/players/${pid}/banks`, { banks: banks.map(normBank) });
@@ -1564,10 +1579,10 @@ async function tryBanks(pid, fn) {
 
 function newPad(idx, file) {
   const f = lib.map[file];
-  if (!f) throw new Error('Datei nicht in der Mediathek: ' + file);
-  if (!f.playable) throw new Error(`${file} ist nicht abspielbar (${f.sample_rate} Hz, nur 48 kHz)`);
+  if (!f) throw new Error('File not in the library: ' + file);
+  if (!f.playable) throw new Error(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`);
   const out = pickOutput(f.channels);
-  if (!out) throw new Error(`Kein Ausgang mit mindestens ${f.channels} Kanälen. Unter «Ausgänge / Apply» zuerst einen passenden Ausgang anlegen.`);
+  if (!out) throw new Error(`No output with at least ${f.channels} channels. First create a suitable output under «Outputs / Apply».`);
   const label = baseName(file);
   return { index: idx, label, color: '', cue: { name: label, layers: [{ file, output: out, gain: 1, mute: false, in_frame: null, out_frame: null }] },
     mode: 'oneshot', retrigger: 'restart', group: null, fade_in_ms: 0, fade_out_ms: 10 };
@@ -1580,21 +1595,21 @@ async function assignPad(pid, bi, idx, file) {
     const b = banks[bi]; if (!b) return false;
     b.pads = b.pads.filter(x => x.index !== idx); b.pads.push(pad);
   });
-  if (ok) toast(`«${pad.label}» liegt auf Kachel ${idx + 1}`, 'ok');
+  if (ok) toast(`«${pad.label}» is on pad ${idx + 1}`, 'ok');
   return ok;
 }
 
 /** List of library files; resolves with the chosen file name or null. */
 async function pickFile(title) {
   const files = lib.files.filter(f => f.playable);
-  if (!files.length) { toast('Keine abspielbaren Dateien in der Mediathek. Zuerst hochladen.', 'err'); return null; }
-  const m = modal({ title, html: `<input type="text" id="pkQ" placeholder="Suchen …" autocomplete="off" aria-label="Suchen"><div class="pick" id="pkList"></div>`,
-    buttons: [{ label: 'Abbrechen', value: null }] });
+  if (!files.length) { toast('No playable files in the library. Upload some first.', 'err'); return null; }
+  const m = modal({ title, html: `<input type="text" id="pkQ" placeholder="Search …" autocomplete="off" aria-label="Search"><div class="pick" id="pkList"></div>`,
+    buttons: [{ label: 'Cancel', value: null }] });
   const list = $('#pkList', m.root);
   const fill = () => {
     const q = $('#pkQ', m.root).value.toLowerCase();
     list.innerHTML = files.filter(f => f.name.toLowerCase().includes(q)).map(f =>
-      `<button data-name="${esc(f.name)}"><span>${esc(f.name)}</span><small>${f.channels} ch · ${fmtTime(f.duration, false)}</small></button>`).join('') || '<div class="empty">Keine Treffer</div>';
+      `<button data-name="${esc(f.name)}"><span>${esc(f.name)}</span><small>${f.channels} ch · ${fmtTime(f.duration, false)}</small></button>`).join('') || '<div class="empty">No matches</div>';
   };
   fill();
   $('#pkQ', m.root).addEventListener('input', fill);
@@ -1605,7 +1620,7 @@ async function pickFile(title) {
 
 /* ---- pad settings dialog (edit mode) ---- */
 async function padDialog(pid, bi, idx) {
-  if (!isEdit()) { toast('Einstellungen sind im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Settings are locked in Show mode', 'err'); return; }
   const p = player(pid), pad = p && padAt(bankOf(p, bi), idx);
   if (!pad) return;
   const layer = pad.cue.layers[0];
@@ -1615,32 +1630,32 @@ async function padDialog(pid, bi, idx) {
   const db0 = Math.max(-60, Math.min(12, gainToDb(layer.gain)));
   let color = /^#[0-9a-f]{6}$/i.test(pad.color || '') ? pad.color : '';
   const sel = (id, map, cur) => `<select id="${id}">${Object.entries(map).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
-  const m = modal({ title: `Kachel ${idx + 1} · Einstellungen`,
-    html: `<label>Beschriftung<input type="text" id="pdLabel" maxlength="60" value="${esc(pad.label)}" autocomplete="off"></label>
-      <label>Farbe<div class="swatches" id="pdSw">
-        <button class="sw" data-c="" title="Standard" style="background:${DEF_TILE}"></button>
+  const m = modal({ title: `Pad ${idx + 1} · Settings`,
+    html: `<label>Label<input type="text" id="pdLabel" maxlength="60" value="${esc(pad.label)}" autocomplete="off"></label>
+      <label>Color<div class="swatches" id="pdSw">
+        <button class="sw" data-c="" title="Default" style="background:${DEF_TILE}"></button>
         ${PAD_COLORS.map(c => `<button class="sw" data-c="${c}" title="${c}" style="background:${c}"></button>`).join('')}
-        <input type="color" id="pdColor" value="${color || DEF_TILE}" aria-label="Farbe wählen"></div></label>
-      <label>Datei<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (fehlt)'}</option>`; }).join('')}</select></label>
-      <label>Ausgang<select id="pdOut"></select></label>
-      <label>Pegel<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
-      <div class="frow"><label>Start-Modus${sel('pdMode', MODE_NAME, pad.mode)}</label><label>Bei erneutem Druck${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
-      <label>Gruppe (Kacheln einer Gruppe schliessen sich aus)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="keine" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
-      <div><button type="button" id="pdWave" title="Bereich, Fades am Bereich, Pegel und Normalisieren">${ic('wave')} Wellenform / Bearbeiten</button></div>
+        <input type="color" id="pdColor" value="${color || DEF_TILE}" aria-label="Choose color"></div></label>
+      <label>File<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (missing)'}</option>`; }).join('')}</select></label>
+      <label>Output<select id="pdOut"></select></label>
+      <label>Level<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
+      <div class="frow"><label>Start mode${sel('pdMode', MODE_NAME, pad.mode)}</label><label>On repeated press${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
+      <label>Group (pads in a group exclude each other)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="none" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+      <div><button type="button" id="pdWave" title="Range, fades on the range, level and normalize">${ic('wave')} Waveform / Edit</button></div>
       <div class="frow"><label>Fade-in (ms)<input type="number" id="pdFi" min="0" max="10000" step="10" value="${pad.fade_in_ms | 0}"></label>
         <label>Fade-out (ms)<input type="number" id="pdFo" min="0" max="10000" step="10" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"></label></div>
-      <p>Diese Fades gelten beim Starten und Stoppen der Kachel. Fades am Anfang und Ende des gespielten Bereichs und die Kurve stehen im Wellenform-Editor.</p>
-      ${pad.cue.layers.length > 1 ? `<p>Diese Kachel hat ${pad.cue.layers.length} Layer. Hier wird der erste bearbeitet, die übrigen bleiben unverändert.</p>` : ''}`,
-    buttons: [{ label: 'Kachel leeren', cls: 'danger', onclick: async m => {
-        if (!await ask('Kachel leeren?', `«${pad.label}» wird von dieser Kachel entfernt.`, 'Leeren', 'danger')) return;
+      <p>These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.</p>
+      ${pad.cue.layers.length > 1 ? `<p>This pad has ${pad.cue.layers.length} layers. Only the first is edited here, the others stay unchanged.</p>` : ''}`,
+    buttons: [{ label: 'Clear pad', cls: 'danger', onclick: async m => {
+        if (!await ask('Clear pad?', `«${pad.label}» will be removed from this pad.`, 'Clear', 'danger')) return;
         try { if (await editBanks(pid, banks => { banks[bi].pads = banks[bi].pads.filter(x => x.index !== idx); })) m.close(true); }
         catch (e) { m.error(e.message); }
       } },
-      { label: 'Abbrechen', value: null },
-      { label: 'Speichern', cls: 'primary', onclick: async (m, btn) => {
+      { label: 'Cancel', value: null },
+      { label: 'Save', cls: 'primary', onclick: async (m, btn) => {
         const R = id => $('#' + id, m.root);
         const file = R('pdFile').value, out = R('pdOut').value, label = R('pdLabel').value.trim() || baseName(file);
-        if (!out) { m.error('Kein Ausgang mit genug Kanälen für diese Datei.'); return; }
+        if (!out) { m.error('No output with enough channels for this file.'); return; }
         const num = (id, max) => Math.max(0, Math.min(max, parseInt(R(id).value, 10) || 0));
         const upd = {
           label, color, mode: R('pdMode').value, retrigger: R('pdRet').value, group: R('pdGroup').value.trim() || null,
@@ -1665,14 +1680,14 @@ async function padDialog(pid, bi, idx) {
     R('pdOut').innerHTML = outputOptions('', ch).replace(/ selected/, '');
     const cur = keep && outputOf(keep) && outputOf(keep).channels >= ch ? keep : (f ? pickOutput(ch) : keep);
     R('pdOut').value = cur || '';
-    if (!R('pdOut').value && keep) { R('pdOut').insertAdjacentHTML('afterbegin', `<option value="${esc(keep)}">${esc(keep)} (fehlt)</option>`); R('pdOut').value = keep; }
-    m.error(R('pdOut').value ? '' : `Kein Ausgang mit mindestens ${ch} Kanälen vorhanden.`);
+    if (!R('pdOut').value && keep) { R('pdOut').insertAdjacentHTML('afterbegin', `<option value="${esc(keep)}">${esc(keep)} (missing)</option>`); R('pdOut').value = keep; }
+    m.error(R('pdOut').value ? '' : `No output with at least ${ch} channels available.`);
   };
   fillOut(layer.output);
   R('pdFile').addEventListener('change', () => fillOut(R('pdOut').value));
   const showDb = () => txt(R('pdDb'), fmtDb(+R('pdGain').value));
   R('pdWave').addEventListener('click', async () => {
-    if (R('pdFile').value !== layer.file) { m.error('Die Datei wurde geändert. Zuerst speichern, dann die Wellenform bearbeiten.'); return; }
+    if (R('pdFile').value !== layer.file) { m.error('The file was changed. Save first, then edit the waveform.'); return; }
     m.error('');
     if (await openLayerEditor({ kind: 'pad', pid, bi, idx })) {
       const np = player(pid), nl = np && padAt(bankOf(np, bi), idx);
@@ -1718,7 +1733,7 @@ host.addEventListener('pointerdown', e => {
   if (!pad) return;
   e.preventDefault();
   if (held.has(e.pointerId)) return;
-  if (tile.classList.contains('missing')) { toast(padStatus(pad).reason || 'Kachel nicht spielbar', 'err'); return; }
+  if (tile.classList.contains('missing')) { toast(padStatus(pad).reason || 'Pad cannot be played', 'err'); return; }
   held.set(e.pointerId, { pid: p.id, bank: bi, idx, gate: pad.mode === 'gate', el: tile });
   tile.classList.add('pressed');
   padCall(p.id, bi, idx, 'press');
@@ -1745,21 +1760,21 @@ host.addEventListener('click', async e => {
   if (what === 'full') return enterFull(p.id);
   if (what === 'exit') return leaveFull();
   if (what === 'addbank') {
-    if (p.banks.length >= 16) { toast('Höchstens 16 Bänke', 'err'); return; }
-    const name = await askText({ title: 'Neue Bank', label: 'Name', value: `Bank ${p.banks.length + 1}`, okLabel: 'Anlegen' });
+    if (p.banks.length >= 16) { toast('At most 16 banks', 'err'); return; }
+    const name = await askText({ title: 'New bank', label: 'Name', value: `Bank ${p.banks.length + 1}`, okLabel: 'Create' });
     if (!name) return;
     const at = p.banks.length;
     if (await tryBanks(p.id, banks => { banks.push({ name, rows: 2, cols: 4, pads: [] }); })) { cwUi.bank[p.id] = at; syncCw(c, player(p.id), true); }
     return;
   }
   if (what === 'renbank') {
-    const name = await askText({ title: 'Bank umbenennen', label: 'Name', value: p.banks[bi].name, okLabel: 'Umbenennen' });
+    const name = await askText({ title: 'Rename bank', label: 'Name', value: p.banks[bi].name, okLabel: 'Rename' });
     if (name) tryBanks(p.id, banks => { banks[bi].name = name; });
     return;
   }
   if (what === 'delbank') {
     const n = p.banks[bi].pads.length;
-    if (!await ask('Bank löschen?', `«${p.banks[bi].name}» mit ${n} Kachel(n) wird gelöscht.`, 'Löschen', 'danger')) return;
+    if (!await ask('Delete bank?', `«${p.banks[bi].name}» with ${n} pad(s) will be deleted.`, 'Delete', 'danger')) return;
     if (await tryBanks(p.id, banks => { banks.splice(bi, 1); })) cwUi.bank[p.id] = Math.max(0, bi - 1);
     return;
   }
@@ -1768,7 +1783,7 @@ host.addEventListener('click', async e => {
   if (!tile || !isEdit() || e.target.closest('.tplay')) return;
   const idx = +tile.dataset.i;
   if (padAt(bankOf(p, bi), idx)) return padDialog(p.id, bi, idx);
-  const file = await pickFile(`Datei für Kachel ${idx + 1}`);
+  const file = await pickFile(`File for pad ${idx + 1}`);
   if (file) assignPad(p.id, bi, idx, file);
 });
 
@@ -1782,7 +1797,7 @@ host.addEventListener('change', async e => {
   if (rows === bank.rows && cols === bank.cols) { e.target.value = v; return; }
   const remap = bank.pads.map(pd => ({ pd, r: Math.floor(pd.index / bank.cols), c: pd.index % bank.cols }));
   const lost = remap.filter(x => x.r >= rows || x.c >= cols).length;
-  if (lost && !await ask('Raster verkleinern?', `${lost} Kachel(n) liegen ausserhalb des neuen Rasters und werden entfernt.`, 'Verkleinern', 'danger')) { c.tsig = null; invalidate(p.id); return; }
+  if (lost && !await ask('Shrink grid?', `${lost} pad(s) are outside the new grid and will be removed.`, 'Shrink', 'danger')) { c.tsig = null; invalidate(p.id); return; }
   tryBanks(p.id, banks => {
     const b = banks[bi];
     b.pads = remap.filter(x => x.r < rows && x.c < cols).map(x => ({ ...JSON.parse(JSON.stringify(x.pd)), index: x.r * cols + x.c }));
@@ -1807,7 +1822,7 @@ host.addEventListener('drop', async e => {
   if (!name || !isEdit()) return;
   e.preventDefault();
   const p = player(tile.closest('.card').dataset.pid), bi = curBank(p), idx = +tile.dataset.i, old = padAt(bankOf(p, bi), idx);
-  if (old && !await ask('Kachel ersetzen?', `«${old.label}» wird durch «${baseName(name)}» ersetzt. Die bisherigen Einstellungen der Kachel gehen verloren.`, 'Ersetzen', 'danger')) return;
+  if (old && !await ask('Replace pad?', `«${old.label}» will be replaced by «${baseName(name)}». The current settings of the pad will be lost.`, 'Replace', 'danger')) return;
   assignPad(p.id, bi, idx, name);
 });
 
@@ -1844,18 +1859,18 @@ const PAN_KEY0 = { frame: 0, azimuth_deg: 0, elevation_deg: 0, spread_pct: 0, di
 
 /** Short text for the position of a layer. */
 function panText(keys) {
-  if (!keys || !keys.length) return 'aus';
+  if (!keys || !keys.length) return 'off';
   const t = k => Math.round(k.azimuth_deg) + '°';
-  return keys.length === 1 ? t(keys[0]) : `${t(keys[0])} → ${t(keys[keys.length - 1])} (${keys.length} Punkte)`;
+  return keys.length === 1 ? t(keys[0]) : `${t(keys[0])} → ${t(keys[keys.length - 1])} (${keys.length} points)`;
 }
 
 async function panModeDialog(pid) {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const p = player(pid);
   const m = modal({ title: `Panning: ${p.name}`,
-    html: `<p>Layer des Players lassen sich im Lautsprecherring ihres Ausgangs positionieren (3, 6, 8, 10 oder 12 Kanäle; Mono- und Stereo-Dateien): Azimut, Höhe, Spread, Divergence und LFE, fest oder über die Zeit.</p>
-      <div class="form"><label>Panning<select id="panMode"><option value="off">Aus</option><option value="static">Feste Position pro Layer</option><option value="timed">Verlauf über die Zeit (Stützpunkte)</option></select></label></div>`,
-    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', onclick: async (_m, btn) => {
+    html: `<p>Layers of the player can be positioned in the speaker ring of their output (3, 6, 8, 10 or 12 channels; mono and stereo files): azimuth, height, spread, divergence and LFE, fixed or over time.</p>
+      <div class="form"><label>Panning<select id="panMode"><option value="off">Off</option><option value="static">Fixed position per layer</option><option value="timed">Movement over time (key points)</option></select></label></div>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async (_m, btn) => {
       btn.disabled = true;
       try { await api('PUT', `/players/${pid}/panning`, { mode: $('#panMode', m.root).value }); m.close(true); refreshState(); }
       catch (e) { m.error(e.message); btn.disabled = false; }
@@ -1866,31 +1881,31 @@ async function panModeDialog(pid) {
 /** Surround pan of one layer, like the mixer's dialog: speaker ring, puck, spread, divergence, LFE. Static: one
  *  position; timed: key points on a time axis from the start (left) to the end (right). */
 async function layerPanDialog(p, i, j) {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const l = p.cues[i].layers[j], timed = p.panning === 'timed';
   const out = outputOf(l.output), lay = out && PAN_LAYOUTS[out.channels];
-  if (!lay) { toast(`Ausgang «${out ? out.label : l.output}» hat ${out ? out.channels : '?'} Kanäle: Panning braucht 3, 6, 8, 10 oder 12.`, 'err'); return; }
+  if (!lay) { toast(`Output «${out ? out.label : l.output}» has ${out ? out.channels : '?'} channels: panning needs 3, 6, 8, 10 or 12.`, 'err'); return; }
   const f = lib.map[l.file], total = f ? (l.out_frame != null ? l.out_frame : f.frames) - (l.in_frame || 0) : 0;
   let keys = (l.pan && l.pan.length ? l.pan : [PAN_KEY0]).map(k => ({ ...PAN_KEY0, ...k }));
   let sel = 0;
   const R = 100, CX = 150, CY = 130, NS = 'http://www.w3.org/2000/svg';
   const hasH = lay.height.length > 0;
   const pt = (az, r) => [CX + r * Math.sin(az * Math.PI / 180), CY - r * Math.cos(az * Math.PI / 180)];
-  const m = modal({ title: `Surround-Pan: ${baseName(l.file)} → ${out.label} (${out.channels} ch)`, cls: 'wide',
+  const m = modal({ title: `Surround pan: ${baseName(l.file)} → ${out.label} (${out.channels} ch)`, cls: 'wide',
     html: `<div id="panTl"></div>
       <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
         <svg id="panRing" width="300" height="260" viewBox="0 0 300 260" style="touch-action:none;flex:none"></svg>
-        ${hasH ? '<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">Höhe<input type="range" id="panEl" min="0" max="90" step="1" orient="vertical" style="writing-mode:vertical-lr;direction:rtl;height:150px"><span id="panElv" class="mono"></span></label>' : ''}
+        ${hasH ? '<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">Height<input type="range" id="panEl" min="0" max="90" step="1" orient="vertical" style="writing-mode:vertical-lr;direction:rtl;height:150px"><span id="panElv" class="mono"></span></label>' : ''}
         <div style="flex:1;min-width:220px;display:grid;gap:10px">
           <label>Spread <span id="panSpv" class="mono"></span><input type="range" id="panSp" min="0" max="100" step="1"></label>
           <label>Divergence <span id="panDvv" class="mono"></span><input type="range" id="panDv" min="0" max="100" step="1"></label>
           <label>LFE <span id="panLfv" class="mono"></span><input type="range" id="panLf" min="-100" max="10" step="1"></label>
-          <label class="chk"><input type="checkbox" id="panLo"> Nur LFE</label>
+          <label class="chk"><input type="checkbox" id="panLo"> LFE only</label>
           <div class="small" id="panAz"></div>
         </div></div>`,
-    buttons: [{ label: 'Abbrechen', value: null },
-      { label: 'Pan aus', onclick: () => { editCues(p.id, cues => { delete cues[i].layers[j].pan; }); m.close(true); } },
-      { label: 'Speichern', cls: 'primary', onclick: save }] });
+    buttons: [{ label: 'Cancel', value: null },
+      { label: 'Pan off', onclick: () => { editCues(p.id, cues => { delete cues[i].layers[j].pan; }); m.close(true); } },
+      { label: 'Save', cls: 'primary', onclick: save }] });
   const root = m.root, $r = id => $(id, root);
   const cur = () => keys[sel];
   function mk(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
@@ -1911,18 +1926,18 @@ async function layerPanDialog(p, i, j) {
     const tl = $r('#panTl');
     if (!timed) { tl.innerHTML = ''; return; }
     tl.innerHTML = `<div style="position:relative;height:34px;margin:4px 8px 6px;border-bottom:2px solid var(--line2)">
-      ${keys.map((k, n) => `<button data-sel="${n}" class="${n === sel ? 'primary' : ''}" style="position:absolute;left:${total ? Math.min(100, k.frame / total * 100) : n * 100 / Math.max(1, keys.length - 1)}%;transform:translateX(-50%);min-width:30px;padding:2px 6px">${n === 0 ? 'Start' : n === keys.length - 1 ? 'Ende' : n + 1}</button>`).join('')}</div>
+      ${keys.map((k, n) => `<button data-sel="${n}" class="${n === sel ? 'primary' : ''}" style="position:absolute;left:${total ? Math.min(100, k.frame / total * 100) : n * 100 / Math.max(1, keys.length - 1)}%;transform:translateX(-50%);min-width:30px;padding:2px 6px">${n === 0 ? 'Start' : n === keys.length - 1 ? 'End' : n + 1}</button>`).join('')}</div>
       <div class="form" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:8px">
-        <label>Zeit (s)<input type="number" id="panT" step="0.01" min="0" value="${(cur().frame / SR).toFixed(2)}" style="width:100px"></label>
-        <button id="panAdd">+ Punkt</button><button id="panDel" class="danger" ${keys.length < 2 ? 'disabled' : ''}>Punkt löschen</button>
-        <span class="small">Start links, Ende rechts; dazwischen beliebig viele Schritte.</span></div>`;
+        <label>Time (s)<input type="number" id="panT" step="0.01" min="0" value="${(cur().frame / SR).toFixed(2)}" style="width:100px"></label>
+        <button id="panAdd">+ Point</button><button id="panDel" class="danger" ${keys.length < 2 ? 'disabled' : ''}>Delete point</button>
+        <span class="small">Start on the left, end on the right; any number of steps in between.</span></div>`;
   }
   function paintVals() {
     const k = cur();
     $r('#panSp').value = k.spread_pct; $r('#panDv').value = k.divergence_pct; $r('#panLf').value = k.lfe_db; $r('#panLo').checked = k.lfe_only;
     txt($r('#panSpv'), Math.round(k.spread_pct) + ' %'); txt($r('#panDvv'), Math.round(k.divergence_pct) + ' %');
-    txt($r('#panLfv'), k.lfe_db <= -100 ? 'aus' : k.lfe_db + ' dB');
-    txt($r('#panAz'), `Azimut ${Math.round(k.azimuth_deg)}° (Mitte 0°, rechts positiv)`);
+    txt($r('#panLfv'), k.lfe_db <= -100 ? 'off' : k.lfe_db + ' dB');
+    txt($r('#panAz'), `Azimuth ${Math.round(k.azimuth_deg)}° (center 0°, right positive)`);
     if (hasH) { $r('#panEl').value = k.elevation_deg; txt($r('#panElv'), Math.round(k.elevation_deg) + '°'); }
   }
   const all = () => { drawTl(); drawRing(); paintVals(); };
@@ -1958,7 +1973,7 @@ async function layerPanDialog(p, i, j) {
   function save() {
     keys.sort((a, b) => a.frame - b.frame);
     if (!timed) keys = [{ ...keys[0], frame: 0 }];
-    for (let n = 1; n < keys.length; n++) if (keys[n].frame <= keys[n - 1].frame) { m.error('Die Zeiten der Punkte müssen verschieden sein und steigen.'); return; }
+    for (let n = 1; n < keys.length; n++) if (keys[n].frame <= keys[n - 1].frame) { m.error('The times of the points must be different and increasing.'); return; }
     editCues(p.id, cues => { cues[i].layers[j].pan = keys; });
     m.close(true);
   }
@@ -1971,23 +1986,23 @@ async function addPlayerDialog() {
   // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
   const a = { kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
   const steps = [
-    { title: 'Art des Players', html: () => `<p>Was soll der Player können?</p>
-      <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-List-Player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Raster aus grossen Touch-Kacheln für Instant-Playback">Cartwall</button></div>
-      <p class="small">Cue-List: Cues mit mehreren Layern, Go und Standby. Cartwall: Kacheln zum sofortigen Abspielen.</p>`,
+    { title: 'Player type', html: () => `<p>What should the player be able to do?</p>
+      <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-list player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Grid of large touch pads for instant playback">Cartwall</button></div>
+      <p class="small">Cue list: cues with several layers, Go and Standby. Cartwall: pads for instant playback.</p>`,
       bind: root => $$('[data-k]', root).forEach(b => b.onclick = () => { a.kind = b.dataset.k; if (a.kind === 'cartwall') a.mode = 'free'; else a.mode = 'follow'; show(); }) },
     { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
       bind: root => { const i = $('#wzName', root); i.focus(); i.select(); i.oninput = () => { a.name = i.value; }; i.onkeydown = e => { if (e.key === 'Enter') next(); }; },
-      check: () => a.name.trim() ? null : 'Bitte einen Namen eingeben.' },
-    { title: 'Panning', html: () => `<p>Sollen Layer im Lautsprecherring positioniert werden (Surround-Pan wie im Audio-Mixer)? Zum Beispiel ein Stereo-Signal im 5.1-Player von hinten nach vorne.</p>
-      <div class="tpls">${[['off', 'Kein Panning'], ['static', 'Feste Position'], ['timed', 'Über die Zeit']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
-      <p class="small">Position, Spread, Divergence und LFE pro Layer, auf Ausgängen mit 3, 6, 8, 10 oder 12 Kanälen (bei 10 und 12 mit Höhe). Gleiche Leistung beim Wandern. Die Einstellung machst du pro Layer im Cue.</p>`,
+      check: () => a.name.trim() ? null : 'Please enter a name.' },
+    { title: 'Panning', html: () => `<p>Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.</p>
+      <div class="tpls">${[['off', 'No panning'], ['static', 'Fixed position'], ['timed', 'Over time']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
+      <p class="small">Position, spread, divergence and LFE per layer, on outputs with 3, 6, 8, 10 or 12 channels (with height on 10 and 12). Constant power when moving. You set it per layer in the cue.</p>`,
       bind: root => $$('[data-pan]', root).forEach(b => b.onclick = () => { a.pan = b.dataset.pan; show(); }) },
-    { title: 'Timecode', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> Dieser Player braucht Timecode (eigener LTC-Mono-Ausgang)</label>
+    { title: 'Timecode', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> This player needs timecode (own mono LTC output)</label>
       <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Startwert<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
-        <label>Modus<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}${a.kind === 'cartwall' ? ' disabled' : ''}>Folgt der Wiedergabe</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-Run</option></select></label>
-        <label>Bei Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stoppt</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode läuft weiter</option></select></label></div>`,
+        <label>Start value<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
+        <label>Mode<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}${a.kind === 'cartwall' ? ' disabled' : ''}>Follows playback</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-run</option></select></label>
+        <label>On Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stops</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode keeps running</option></select></label></div>`,
       bind: root => {
         const f = $('#wzTcF', root);
         $('#wzTc', root).onchange = e => { a.tc = e.target.checked; f.hidden = !a.tc; };
@@ -2009,11 +2024,11 @@ async function addPlayerDialog() {
   function show() {
     const st = steps[i];
     m.error('');
-    $('h2', m.root).textContent = `Player hinzufügen · ${i + 1} von ${steps.length}: ${st.title}`;
+    $('h2', m.root).textContent = `Add player · ${i + 1} of ${steps.length}: ${st.title}`;
     $('.dbody', m.root).innerHTML = st.html();
     st.bind($('.dbody', m.root));
     $('#wzBack', m.root).hidden = i === 0;
-    $('#wzNext', m.root).textContent = last() ? 'Anlegen' : 'Weiter';
+    $('#wzNext', m.root).textContent = last() ? 'Create' : 'Next';
   }
   async function create() {
     const name = a.name.trim(), cart = a.kind === 'cartwall';
@@ -2033,15 +2048,15 @@ async function addPlayerDialog() {
         await api('PUT', '/outputs', { outputs });
         await api('PUT', `/players/${id}/timecode`, { generator: gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic });
       }
-      m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» angelegt`, 'ok');
+      m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» created`, 'ok');
     } catch (e) {
       m.error(e.message); btn.disabled = false;
       refreshState();          // the player may exist already (for example when the LTC output could not be applied)
     }
   }
-  m = modal({ title: 'Player hinzufügen', buttons: [{ label: 'Abbrechen', value: null },
-    { label: 'Zurück', onclick: () => { i = Math.max(0, i - 1); show(); } },
-    { label: 'Weiter', cls: 'primary', onclick: next }] });
+  m = modal({ title: 'Add player', buttons: [{ label: 'Cancel', value: null },
+    { label: 'Back', onclick: () => { i = Math.max(0, i - 1); show(); } },
+    { label: 'Next', cls: 'primary', onclick: next }] });
   const btns = $$('.dbtns button', m.root);
   btns[1].id = 'wzBack'; btns[2].id = 'wzNext';
   show();
@@ -2050,7 +2065,7 @@ async function addPlayerDialog() {
 /* =====================================================================
  * 5c. Waveform: thumbnails in the layer panel and the editor dialog (non-destructive)
  *   - GET /analysis delivers min/max per bucket. Thumbnails: 300 buckets per file, cached.
- *   - The editor works on a copy; "Speichern" writes in_frame / out_frame / fades / curve / gain / mute
+ *   - The editor works on a copy; "Save" writes in_frame / out_frame / fades / curve / gain / mute
  *     with the normal PUT of cues or banks. The audio file itself is never changed.
  * ===================================================================== */
 const WF_MINLEN = 48;                              // shortest played range: 1 ms
@@ -2067,7 +2082,7 @@ const Mon = (() => {
     pc.addTransceiver('audio', { direction: 'recvonly' });
     audio = new Audio(); audio.autoplay = true;
     pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => {}); };
-    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { toast('Monitor: Verbindung verloren', 'err'); reset(); } };
+    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { toast('Monitor: connection lost', 'err'); reset(); } };
     await pc.setLocalDescription(await pc.createOffer());
     if (pc.iceGatheringState !== 'complete')
       await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
@@ -2078,7 +2093,7 @@ const Mon = (() => {
       await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
       return;
     }
-    throw new Error('Der Monitor-Stream ist nicht erschienen (läuft MediaMTX?)');
+    throw new Error('The monitor stream did not appear (is MediaMTX running?)');
   }
   function teardown() {
     clearInterval(ka); ka = 0;
@@ -2097,7 +2112,7 @@ const Mon = (() => {
       const ep = await api('PUT', `/monitor/${session}`, { all, players: all ? [] : [...ids] });
       if (!pc) {
         await connect(ep);
-        ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => { toast('Monitor: Stream beendet', 'err'); reset(); }), 5000);
+        ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => { toast('Monitor: stream ended', 'err'); reset(); }), 5000);
       }
     } catch (e) { toast('Monitor: ' + e.message, 'err'); reset(); }
   }
@@ -2106,7 +2121,7 @@ const Mon = (() => {
     has: id => all || ids.has(id),
     toggle(id) { if (all) { all = false; ids.clear(); for (const p of S.players) if (p.id !== id) ids.add(p.id); } else ids.has(id) ? ids.delete(id) : ids.add(id); paint(); return queue(); },
     toggleAll() { all = !all; if (all) ids.clear(); paint(); return queue(); },
-    listeners(n) { const e = $('#monCount'); if (e) { e.hidden = n < 1; txt(e, `● ${n} Hörer live`); } },
+    listeners(n) { const e = $('#monCount'); if (e) { e.hidden = n < 1; txt(e, `● ${n} listening live`); } },
   };
 })();
 $('#btnMonAll').addEventListener('click', () => Mon.toggleAll());
@@ -2116,17 +2131,17 @@ $('#btnDownmix').addEventListener('click', async () => {
   let cur;
   try { cur = await api('GET', '/downmix'); } catch (e) { toast(e.message, 'err'); return; }
   const pairs = (cur.matrices || []).filter(m => m.to === 'stereo').map(m => m.from).join(', ');
-  const m = modal({ title: 'Downmix des Monitors',
-    html: `<p>Aktiv: <b>${esc(cur.name || cur.id || '–')}</b>${pairs ? ` (nach Stereo aus: ${esc(pairs)})` : ''}.</p>
-      <p class="small">Das Format ist das des Audio-Mixers: ein Preset mit einer Matrix pro Formatpaar, <code>gains_db[Ausgang][Eingang]</code>, stumm als <code>"-inf"</code>. Der Monitor nutzt die Matrizen nach <code>stereo</code>; für andere Formate gilt die Referenz (ITU-R BS.775). Auch die ganzen Mixer-Einstellungen mit <code>presets</code> und <code>settings.downmix_set</code> werden gelesen.</p>
+  const m = modal({ title: 'Monitor downmix',
+    html: `<p>Active: <b>${esc(cur.name || cur.id || '–')}</b>${pairs ? ` (to stereo from: ${esc(pairs)})` : ''}.</p>
+      <p class="small">The format is the one of the audio mixer: a preset with one matrix per format pair, <code>gains_db[output][input]</code>, muted as <code>"-inf"</code>. The monitor uses the matrices to <code>stereo</code>; for other formats the reference applies (ITU-R BS.775). The complete mixer settings with <code>presets</code> and <code>settings.downmix_set</code> are read as well.</p>
       <input type="file" id="dmFile" accept="application/json,.json" hidden>`,
-    buttons: [{ label: 'Schliessen', value: null },
-      { label: 'Exportieren', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(cur, null, 2)], { type: 'application/json' })); a.download = `downmix-${cur.id || 'preset'}.json`; a.click(); } },
-      { label: 'Zurück auf Referenz', onclick: async () => { try { await api('DELETE', '/downmix'); toast('Downmix: Referenz (ITU-R BS.775)', 'ok'); m.close(true); } catch (e) { m.error(e.message); } } },
-      { label: 'Importieren …', cls: 'primary', onclick: () => $('#dmFile', m.root).click() }] });
+    buttons: [{ label: 'Close', value: null },
+      { label: 'Export', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(cur, null, 2)], { type: 'application/json' })); a.download = `downmix-${cur.id || 'preset'}.json`; a.click(); } },
+      { label: 'Back to reference', onclick: async () => { try { await api('DELETE', '/downmix'); toast('Downmix: reference (ITU-R BS.775)', 'ok'); m.close(true); } catch (e) { m.error(e.message); } } },
+      { label: 'Import …', cls: 'primary', onclick: () => $('#dmFile', m.root).click() }] });
   $('#dmFile', m.root).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { await api('PUT', '/downmix', JSON.parse(await f.text())); toast(`Downmix «${f.name}» geladen`, 'ok'); m.close(true); }
+    try { await api('PUT', '/downmix', JSON.parse(await f.text())); toast(`Downmix «${f.name}» loaded`, 'ok'); m.close(true); }
     catch (err) { m.error(err.message); }
   };
 });
@@ -2147,7 +2162,7 @@ const PFL = (() => {
     pc.addTransceiver('audio', { direction: 'recvonly' });
     audio = new Audio(); audio.autoplay = true;
     pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => {}); };
-    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { state.error = 'Verbindung zum Vorhör-Stream verloren'; stop(false); } };
+    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { state.error = 'Connection to the preview stream lost'; stop(false); } };
     await pc.setLocalDescription(await pc.createOffer());
     if (pc.iceGatheringState !== 'complete')
       await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
@@ -2159,7 +2174,7 @@ const PFL = (() => {
       await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
       return;
     }
-    throw new Error('Der Vorhör-Stream ist nicht erschienen (läuft MediaMTX?)');
+    throw new Error('The preview stream did not appear (is MediaMTX running?)');
   }
   function teardown() {
     clearInterval(ka); clearInterval(poll); ka = poll = 0;
@@ -2171,7 +2186,7 @@ const PFL = (() => {
     teardown(); state.error = ''; state.playing = false; active = true; emit();
     try {
       const info = await api('GET', '/preview');
-      if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX läuft nicht');
+      if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX is not running');
       const ep = await api('POST', '/preview', { session, ...spec });
       await connect(await whepUrl(ep));
       state.playing = true; emit();
@@ -2194,7 +2209,7 @@ const PFL = (() => {
   return { start, stop, session, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
-const CURVE_NAME = { linear: 'Linear', log: 'Logarithmisch', scurve: 'S-Kurve' };
+const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
 const curveShape = (c, x) => { x = Math.max(0, Math.min(1, x)); return c === 'log' ? (Math.pow(10, -3 * (1 - x)) - 0.001) / 0.999 : c === 'scurve' ? x * x * (3 - 2 * x) : x; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dbStr = d => !isFinite(d) ? '−∞' : (d < 0 ? '−' : d > 0 ? '+' : '') + Math.abs(d).toFixed(1);
@@ -2361,9 +2376,9 @@ function layerOf(t) {
 }
 
 async function saveLayerEdit(t, file, upd) {
-  if (!isEdit()) throw new Error('Im Show-Mode gesperrt');
+  if (!isEdit()) throw new Error('Locked in Show mode');
   const l = layerOf(t);
-  if (!l || l.file !== file) throw new Error('Der Layer hat sich inzwischen geändert (anderer Browser?). Editor schliessen und neu öffnen.');
+  if (!l || l.file !== file) throw new Error('The layer has changed in the meantime (another browser?). Close the editor and reopen it.');
   if (t.kind === 'cue') {
     const cues = JSON.parse(JSON.stringify(player(t.pid).cues));
     Object.assign(cues[t.i].layers[t.j], upd);
@@ -2382,7 +2397,7 @@ async function openLayerEditor(t) {
   const L0 = layerOf(t), p = player(t.pid);
   if (!L0 || !p) return false;
   const fmeta = lib.map[L0.file];
-  if (!fmeta) { toast('Datei nicht in der Mediathek: ' + L0.file, 'err'); return false; }
+  if (!fmeta) { toast('File not in the library: ' + L0.file, 'err'); return false; }
   const frames = fmeta.frames;
   const E = {                                       // the working copy
     inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
@@ -2395,52 +2410,52 @@ async function openLayerEditor(t) {
   const running = p.state !== 'stopped' || (p.active && p.active.length);
 
   const html = `
-    <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Messung läuft …</span></div>
+    <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
     <div class="edtools">
-      <div class="grp"><button id="edZo" class="icon" title="Herauszoomen" aria-label="Herauszoomen">−</button><button id="edZi" class="icon" title="Hineinzoomen" aria-label="Hineinzoomen">+</button>
-        <button id="edAll" title="Die ganze Datei zeigen">Alles</button><button id="edSel" title="Den gespielten Bereich zeigen">Auswahl</button></div>
-      <div class="grp"><button id="edSetIn" disabled title="In-Punkt auf den Cursor setzen">In hier</button><button id="edSetOut" disabled title="Out-Punkt auf den Cursor setzen">Out hier</button></div>
-      <span class="cur mono" id="edCur">Cursor: auf die Wellenform klicken</span>
+      <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
+        <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div>
+      <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
+      <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
-      <button id="edPrev" title="Bereich mit Fades und Pegel vorhören (Browser-Kopfhörer, kein Ausgang)">▶ Vorhören</button> <span class="small mono" id="edPrevSt"></span>
+      <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
     </div>
-    <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Wellenform"></canvas><canvas class="mini" id="edMini" aria-label="Übersicht"></canvas><span class="busy" id="edBusy"></span></div>
-    <p class="small" style="margin:0;color:var(--dim);font-size:12px">In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als hh:mm:ss.mmm oder Sekunden.</p>
+    <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
+    <p class="small" style="margin:0;color:var(--dim);font-size:12px">Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.</p>
     <div class="edgrid"><div class="edcol">
-      <div class="edbox"><h4>Bereich (Datei bleibt unverändert)</h4>
-        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In-Punkt"></label>
-          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out-Punkt"></label>
-          <label>Länge<span class="mono ro" id="edLen"></span></label></div>
+      <div class="edbox"><h4>Range (the file stays unchanged)</h4>
+        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
+          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out point"></label>
+          <label>Length<span class="mono ro" id="edLen"></span></label></div>
         </div>
-      <div class="edbox"><h4>Fades und Kurve</h4>
+      <div class="edbox"><h4>Fades and curve</h4>
         <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
           <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
-          <label>Kurve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></div>
-      <div class="edbox"><h4>Pegel</h4>
-        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Pegel"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Pegel in dB"><span class="mono">dB</span>
+          <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></div>
+      <div class="edbox"><h4>Level</h4>
+        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Level"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Level in dB"><span class="mono">dB</span>
           <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
         <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
         <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div></div></div>
-      <div class="edcol"><div class="edbox"><h4>Normalisieren</h4>
-        <div class="row"><label>Ziel<select id="edNMode"><option value="peak">Spitze (dBFS)</option><option value="lufs">Lautheit (LUFS)</option></select></label>
-          <label>Wert<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
+      <div class="edcol"><div class="edbox"><h4>Normalize</h4>
+        <div class="row"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
+          <label>Value<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
           <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
         <div class="small mono" id="edNPrev"></div>
-        <div class="row"><button id="edNApply" class="primary">Anwenden</button></div>
-        <p class="small">Die Messung gilt für die ganze Datei, nicht nur für den gewählten Bereich. «Anwenden» setzt den Pegel auf Ziel minus gemessen.</p></div>
+        <div class="row"><button id="edNApply" class="primary">Apply level</button></div>
+        <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div>
     <div class="edwarn" id="edWarn"></div></div></div>`;
 
-  const m = modal({ title: 'Layer bearbeiten', html, cls: 'editor', buttons: [
-    { label: 'Abbrechen', value: false },
-    { label: 'Speichern', cls: 'primary', onclick: async (m, btn) => {
-      if (E.outF - E.inF < WF_MINLEN) { m.error('Der Bereich ist leer: Out muss nach In liegen.'); return; }
+  const m = modal({ title: 'Edit layer', html, cls: 'editor', buttons: [
+    { label: 'Cancel', value: false },
+    { label: 'Save', cls: 'primary', onclick: async (m, btn) => {
+      if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
       const upd = { in_frame: E.inF > 0 ? E.inF : null, out_frame: E.outF < frames ? E.outF : null, fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, mute: E.mute };
       if (E.gainTouched) upd.gain = dbToGain(E.db);
       m.error(''); btn.disabled = true;
       try { if (await saveLayerEdit(t, L0.file, upd)) { clearTimeout(fetchT); m.close(true); } else btn.disabled = false; }
       catch (e) { m.error(e.message); btn.disabled = false; }
     } }] });
-  // a click beside the dialog must not throw the work away (Escape and "Abbrechen" still do)
+  // a click beside the dialog must not throw the work away (Escape and "Cancel" still do)
   m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
   const R = id => $('#' + id, m.root);
   // preview listening: the range with its fades and level, from the cursor if it sits inside
@@ -2448,13 +2463,13 @@ async function openLayerEditor(t) {
   m.close = v => { PFL.onstate = null; PFL.stop(); closeEd(v); };
   PFL.onstate = st => {
     if (!m.root.isConnected) return;
-    R('edPrev').textContent = st.active ? '■ Stopp' : '▶ Vorhören';
+    R('edPrev').textContent = st.active ? '■ Stop' : '▶ Preview';
     R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'verbindet …' : '';
     R('edPrevSt').style.color = st.error ? 'var(--bad, #e57373)' : '';
   };
   R('edPrev').onclick = () => {
     if (PFL.active) { PFL.stop(); return; }
-    if (E.outF - E.inF < WF_MINLEN) { m.error('Der Bereich ist leer: Out muss nach In liegen.'); return; }
+    if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
     m.error('');
     const off = E.cursor != null && E.cursor >= E.inF && E.cursor < E.outF ? Math.round(E.cursor - E.inF) : 0;
     PFL.start({ file: L0.file, in_frame: Math.round(E.inF), out_frame: Math.round(E.outF), gain: E.db <= -60 ? 0 : dbToGain(E.db),
@@ -2465,7 +2480,7 @@ async function openLayerEditor(t) {
   const span = () => view.to - view.from;
   const fx = x => view.from + x / W() * span();                     // pixel -> frame
   const xf = f => (f - view.from) / span() * W();                   // frame -> pixel
-  if (running) m.error('Der Player läuft: Speichern wird vom Server abgelehnt, solange etwas spielt. Zuerst stoppen.');
+  if (running) m.error('The player is running: the server rejects saving while anything is playing. Stop it first.');
 
   /* ---- drawing ---- */
   let raf = 0;
@@ -2494,7 +2509,7 @@ async function openLayerEditor(t) {
     const from = Math.max(0, Math.floor((view.from - pad) / q) * q), to = Math.min(frames, Math.ceil((view.to + pad) / q) * q);
     const buckets = clamp(Math.ceil(W() * (window.devicePixelRatio || 1) * (to - from) / s), 50, 20000);
     if (detail && detail.from === from && detail.to === to) return;
-    const my = ++seq; R('edBusy').textContent = 'lädt …';
+    const my = ++seq; R('edBusy').textContent = 'loading …';
     try {
       const d = await wfFetch(L0.file, `from=${from}&to=${to}&buckets=${buckets}`, `${from}|${to}|${buckets}`);
       if (my === seq) { detail = { from: d.from, to: d.to, envelope: d.envelope }; redraw(); }
@@ -2526,7 +2541,7 @@ async function openLayerEditor(t) {
     txt(R('edLen'), fmtHMS((E.outF - E.inF) / SR));
     setVal(R('edFi'), E.fi); setVal(R('edFo'), E.fo); R('edCurve').value = E.curve;
     setVal(R('edGain'), E.db); setVal(R('edGainN'), E.db <= -60 ? -60 : +E.db.toFixed(1)); R('edMute').checked = E.mute;
-    txt(R('edCur'), E.cursor == null ? 'Cursor: auf die Wellenform klicken' : 'Cursor: ' + fmtHMS(E.cursor / SR));
+    txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR));
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
@@ -2534,12 +2549,12 @@ async function openLayerEditor(t) {
     if (pk != null && isFinite(gdb)) lv = pk + gdb;
     const pos = lv == null ? 0 : clamp((lv + 60) / 66, 0, 1);
     R('edLvlMask').style.width = ((1 - pos) * 100).toFixed(1) + '%';
-    txt(R('edLvlT'), E.mute ? 'stumm' : !isFinite(gdb) ? 'Pegel aus (−∞ dB)' : pk == null ? 'Spitze der Datei unbekannt' : `Spitze nach Pegel: ${dbStr(lv)} dBFS`);
+    txt(R('edLvlT'), E.mute ? 'muted' : !isFinite(gdb) ? 'Level off (−∞ dB)' : pk == null ? 'File peak unknown' : `Peak after level: ${dbStr(lv)} dBFS`);
     // warnings
     const w = [];
-    if (E.outF - E.inF < WF_MINLEN) w.push(['bad', 'Der Bereich ist leer: Out muss nach In liegen.']);
-    if ((E.fi + E.fo) / 1000 > (E.outF - E.inF) / SR) w.push(['', 'Fade-in und Fade-out sind zusammen länger als der gespielte Bereich.']);
-    if (lv != null && lv > 0 && !E.mute) w.push(['', `Mit diesem Pegel liegt die Spitze bei ${dbStr(lv)} dBFS: Übersteuerung (Clipping) möglich.`]);
+    if (E.outF - E.inF < WF_MINLEN) w.push(['bad', 'The range is empty: Out must come after In.']);
+    if ((E.fi + E.fo) / 1000 > (E.outF - E.inF) / SR) w.push(['', 'Fade-in and fade-out together are longer than the played range.']);
+    if (lv != null && lv > 0 && !E.mute) w.push(['', `At this level the peak is at ${dbStr(lv)} dBFS: clipping possible.`]);
     if (normMsg) w.push(['', normMsg]);
     const html = w.map(x => `<div class="${x[0]}">${esc(x[1])}</div>`).join('');
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
@@ -2584,13 +2599,13 @@ async function openLayerEditor(t) {
     R('edNApply').disabled = c.delta == null;
     R('edNPre').hidden = c.mode !== 'lufs';
     let s;
-    if (!stats) s = 'Messung läuft …';
-    else if (c.meas == null) s = c.mode === 'peak' ? 'Keine Spitze messbar (Datei ist still).' : 'Lautheit nicht messbar (Datei zu kurz oder still).';
-    else if (c.delta == null) s = 'Bitte einen Zielwert eingeben.';
+    if (!stats) s = 'Measuring …';
+    else if (c.meas == null) s = c.mode === 'peak' ? 'No peak measurable (file is silent).' : 'Loudness not measurable (file too short or silent).';
+    else if (c.delta == null) s = 'Please enter a target value.';
     else {
       const unit = c.mode === 'peak' ? 'dBFS' : 'LUFS';
-      s = `Ziel ${dbStr(c.target)} ${unit} − gemessen ${dbStr(c.meas)} ${unit} = ${dbStr(c.delta)} dB`;
-      if (c.delta > 12) s += ' (Maximum +12 dB)';
+      s = `Target ${dbStr(c.target)} ${unit} − measured ${dbStr(c.meas)} ${unit} = ${dbStr(c.delta)} dB`;
+      if (c.delta > 12) s += ' (maximum +12 dB)';
     }
     txt(el, s);
   }
@@ -2603,8 +2618,8 @@ async function openLayerEditor(t) {
     const wanted = c.delta, db = clamp(wanted, -60, 12);
     E.db = db; E.gainTouched = true;
     const msgs = [];
-    if (wanted > 12) msgs.push(`Der Pegel wurde auf +12 dB begrenzt (gewünscht ${dbStr(wanted)} dB). Das Ziel wird nicht erreicht.`);
-    if (wanted < -60) msgs.push('Der Pegel wurde auf −60 dB begrenzt.');
+    if (wanted > 12) msgs.push(`The level was limited to +12 dB (wanted ${dbStr(wanted)} dB). The target is not reached.`);
+    if (wanted < -60) msgs.push('The level was limited to −60 dB.');
     normMsg = msgs.join(' ');
     sync();
   };
@@ -2706,10 +2721,10 @@ async function openLayerEditor(t) {
     const d = await wfFetch(L0.file, `buckets=${clamp(Math.ceil(W() * (window.devicePixelRatio || 1)), 400, 4000)}&stats=1`, 'all');
     overall = { from: d.from, to: d.to, envelope: d.envelope }; detail = overall;
     stats = { peak: d.peak, peak_db: d.peak_db, lufs: d.lufs };
-    txt(R('edStat'), `Spitze ${d.peak_db == null ? '–' : dbStr(d.peak_db) + ' dBFS'} · Lautheit ${d.lufs == null ? '–' : dbStr(d.lufs) + ' LUFS'} (ganze Datei)`);
+    txt(R('edStat'), `Peak ${d.peak_db == null ? '–' : dbStr(d.peak_db) + ' dBFS'} · Loudness ${d.lufs == null ? '–' : dbStr(d.lufs) + ' LUFS'} (whole file)`);
   } catch (e) {
-    txt(R('edStat'), 'Keine Messung');
-    m.error('Wellenform konnte nicht geladen werden: ' + e.message);
+    txt(R('edStat'), 'No measurement');
+    m.error('Could not load the waveform: ' + e.message);
   }
   sync();
   const saved = await m.done;
@@ -2735,11 +2750,11 @@ function renderLibrary() {
   const list = lib.files.filter(f => f.name.toLowerCase().includes(q));
   const ul = $('#files');
   ul.innerHTML = list.length ? list.map(f => `<li class="file${f.playable ? '' : ' bad'}" data-name="${esc(f.name)}" draggable="${f.playable}">
-      <div class="fname" title="${esc(f.name)}">${esc(f.name)}</div>
+      <div class="fname" translate="no" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
-      <div class="facts">${f.playable ? '<button data-act="fadd" title="Als Cue zu einem Player hinzufügen">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)">Spuren</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Datei löschen">${ic('x')}</button></div>
-      ${f.playable ? '' : `<div class="reason">Nicht abspielbar: ${(f.sample_rate / 1000).toFixed(1)} kHz, nur 48 kHz möglich</div>`}</li>`).join('')
-    : `<li class="empty">${lib.loaded ? (lib.files.length ? 'Keine Treffer' : 'Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.') : 'lädt …'}</li>`;
+      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)">Tracks</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
+      ${f.playable ? '' : `<div class="reason">Cannot be played: ${(f.sample_rate / 1000).toFixed(1)} kHz, only 48 kHz possible</div>`}</li>`).join('')
+    : `<li class="empty">${lib.loaded ? (lib.files.length ? 'No matches' : 'Library empty. Drag WAV files (48 kHz) here or press Upload.') : 'loading …'}</li>`;
 }
 $('#libSearch').addEventListener('input', e => { ui.filter = e.target.value; renderLibrary(); });
 
@@ -2748,14 +2763,14 @@ $('#files').addEventListener('click', async e => {
   if (!btn) return;
   const name = btn.closest('.file').dataset.name;
   if (btn.dataset.act === 'fadd') {
-    const r = await placeDialog({ title: `«${baseName(name)}» als Cue`, file: name, okLabel: 'Cue anlegen' });
+    const r = await placeDialog({ title: `«${baseName(name)}» as cue`, file: name, okLabel: 'Create cue' });
     if (r) addFile(r.pid, r.file, null, r.output);
   } else if (btn.dataset.act === 'fsplit') {
     splitDialog(name);
   } else if (btn.dataset.act === 'fdel') {
     if (!isEdit()) return;
-    if (!await ask('Datei löschen?', `«${name}» wird aus der Mediathek gelöscht.`, 'Löschen', 'danger')) return;
-    if (await call('DELETE', '/library/' + name.split('/').map(encodeURIComponent).join('/'))) { toast('Gelöscht: ' + name, 'ok'); refreshLibrary(); }
+    if (!await ask('Delete file?', `«${name}» will be deleted from the library.`, 'Delete', 'danger')) return;
+    if (await call('DELETE', '/library/' + name.split('/').map(encodeURIComponent).join('/'))) { toast('Deleted: ' + name, 'ok'); refreshLibrary(); }
   }
 });
 $('#files').addEventListener('dragstart', e => {
@@ -2767,12 +2782,12 @@ $('#files').addEventListener('dragstart', e => {
 
 /** Distribute the channels of a polyphonic file over layers and outputs of one new cue. */
 async function splitDialog(file) {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const f = lib.map[file], players = S.players.filter(p => p.kind !== 'cartwall');
   const outs = S.outputs.filter(o => o.ltc == null);
   if (!f) return;
-  if (!players.length) { toast('Es gibt keinen Cue-List-Player.', 'err'); return; }
-  if (!outs.length) { toast('Es gibt noch keine Ausgänge.', 'err'); return; }
+  if (!players.length) { toast('There is no cue-list player.', 'err'); return; }
+  if (!outs.length) { toast('There are no outputs yet.', 'err'); return; }
   // suggestion: the channels in order, each time to the largest unused output that still fits
   const rows = [];
   let pos = 0; const used = new Set();
@@ -2786,24 +2801,24 @@ async function splitDialog(file) {
   }
   if (!rows.length) rows.push({ ch: '', out: outs[0].key });
   const names = f.tracks && f.tracks.length ? f.tracks : [];
-  const m = modal({ title: `Spuren zuordnen: ${baseName(file)}`, cls: 'wide',
-    html: `<p class="small">${f.channels} Kanäle${names.length ? ': ' + esc(names.map((n, k) => (k + 1) + ' ' + (n || '–')).join(' · ')) : ''}. Jede Zeile wird ein Layer des neuen Cues: welche Kanäle (z. B. <code>1-6</code>, <code>7,8</code>, <code>9</code>) auf welchen Ausgang.</p>
+  const m = modal({ title: `Assign tracks: ${baseName(file)}`, cls: 'wide',
+    html: `<p class="small"><span>${f.channels} channels${names.length ? ': ' + esc(names.map((n, k) => (k + 1) + ' ' + (n || '–')).join(' · ')) : ''}.</span> <span>Each row becomes a layer of the new cue: which channels (e.g. <code>1-6</code>, <code>7,8</code>, <code>9</code>) to which output.</span></p>
       <div class="form"><label>Player<select id="spP">${players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
-        <label>Name des Cues<input type="text" id="spN" maxlength="80" value="${esc(baseName(file))}"></label></div>
-      <div id="spRows"></div><p><button id="spAdd">+ Zeile</button> <span class="small" id="spInfo"></span></p>`,
-    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Cue anlegen', cls: 'primary', onclick: create }] });
+        <label>Cue name<input type="text" id="spN" maxlength="80" value="${esc(baseName(file))}"></label></div>
+      <div id="spRows"></div><p><button id="spAdd">+ Row</button> <span class="small" id="spInfo"></span></p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Create cue', cls: 'primary', onclick: create }] });
   const draw = () => {
     $('#spRows', m.root).innerHTML = rows.map((r, n) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 40px;gap:8px;margin:6px 0;align-items:center">
-      <input type="text" data-n="${n}" data-w="ch" value="${esc(r.ch)}" placeholder="alle Kanäle" aria-label="Kanäle">
+      <input type="text" data-n="${n}" data-w="ch" value="${esc(r.ch)}" placeholder="all channels" aria-label="Channels">
       <select data-n="${n}" data-w="out">${outs.map(o => `<option value="${esc(o.key)}"${o.key === r.out ? ' selected' : ''}>${esc(o.label)} (${o.channels} ch)</option>`).join('')}</select>
-      <button class="icon danger" data-n="${n}" data-w="x" title="Zeile entfernen">${ic('x')}</button></div>`).join('');
+      <button class="icon danger" data-n="${n}" data-w="x" title="Remove row">${ic('x')}</button></div>`).join('');
     const taken = new Set(); let bad = false;
     for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); }
     const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1);
-    txt($('#spInfo', m.root), bad ? 'Ungültige Kanalangabe.' : miss.length ? `Nicht zugeordnet: ${miss.join(', ')}` : 'Alle Kanäle zugeordnet.');
+    txt($('#spInfo', m.root), bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.');
   };
   m.root.addEventListener('input', e => { const n = +e.target.dataset.n, w = e.target.dataset.w; if (w === 'ch') { rows[n].ch = e.target.value; draw_info(); } else if (w === 'out') rows[n].out = e.target.value; });
-  function draw_info() { const t = $('#spInfo', m.root); const taken = new Set(); let bad = false; for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); } const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1); txt(t, bad ? 'Ungültige Kanalangabe.' : miss.length ? `Nicht zugeordnet: ${miss.join(', ')}` : 'Alle Kanäle zugeordnet.'); }
+  function draw_info() { const t = $('#spInfo', m.root); const taken = new Set(); let bad = false; for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); } const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1); txt(t, bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.'); }
   m.root.addEventListener('click', e => {
     const x = e.target.closest('[data-w=x]');
     if (x && rows.length > 1) { rows.splice(+x.dataset.n, 1); draw(); }
@@ -2813,15 +2828,15 @@ async function splitDialog(file) {
     const layers = [];
     for (const r of rows) {
       const c = parseChans(r.ch), o = outputOf(r.out);
-      if (c === false || (c && c.some(k => k >= f.channels))) { m.error(`Kanäle «${r.ch}» passen nicht zur Datei (${f.channels} Kanäle).`); return; }
+      if (c === false || (c && c.some(k => k >= f.channels))) { m.error(`Channels «${r.ch}» do not fit the file (${f.channels} channels).`); return; }
       const width = c ? c.length : f.channels;
-      if (width > o.channels) { m.error(`${width} Kanäle passen nicht auf «${o.label}» (${o.channels} Kanäle).`); return; }
+      if (width > o.channels) { m.error(`${width} channels do not fit on «${o.label}» (${o.channels} channels).`); return; }
       layers.push({ file, output: r.out, gain: 1, mute: false, ...(c ? { channels: c } : {}) });
     }
     const pid = $('#spP', m.root).value, name = $('#spN', m.root).value.trim() || baseName(file);
     btn.disabled = true;
     const ok = await editCues(pid, cues => { cues.push({ name, layers }); });
-    if (ok) { m.close(true); toast(`Cue «${name}» mit ${layers.length} Layer(n) angelegt`, 'ok'); } else btn.disabled = false;
+    if (ok) { m.close(true); toast(`Cue «${name}» created with ${layers.length} layer(s)`, 'ok'); } else btn.disabled = false;
   }
   draw();
 }
@@ -2836,11 +2851,11 @@ function xhrUpload(file, onProgress) {
     xhr.open('PUT', '/api/v1/library/' + file.name.split('/').map(encodeURIComponent).join('/'));
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.upload.onprogress = ev => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
-    xhr.onerror = () => reject(new Error('Keine Verbindung zum Server'));
+    xhr.onerror = () => reject(new Error('No connection to the server'));
     xhr.onload = () => {
       let d = null; try { d = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(d);
-      else { const err = new Error((d && d.error) || `Fehler ${xhr.status}`); err.status = xhr.status; reject(err); }
+      else { const err = new Error((d && d.error) || `Error ${xhr.status}`); err.status = xhr.status; reject(err); }
     };
     xhr.send(file);
   });
@@ -2848,7 +2863,7 @@ function xhrUpload(file, onProgress) {
 
 async function uploadFiles(files) {
   if (!files.length) return;
-  if (!isEdit()) { toast('Upload ist im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Upload is locked in Show mode', 'err'); return; }
   let okCount = 0;
   for (const file of files) {
     const item = document.createElement('div');
@@ -2857,8 +2872,8 @@ async function uploadFiles(files) {
     $('.n', item).textContent = file.name;
     $('#uploads').appendChild(item);
     if (!/\.(wav|flac|mp3|aac|m4a|mp4|ogg|oga)$/i.test(file.name)) {
-      item.classList.add('err'); $('.n', item).textContent = file.name + ': nur WAV, FLAC, MP3, AAC (m4a), Ogg';
-      toast(`${file.name}: nur WAV-Dateien werden unterstützt`, 'err');
+      item.classList.add('err'); $('.n', item).textContent = `${file.name}: only WAV, FLAC, MP3, AAC (m4a), Ogg`;
+      toast(`${file.name}: only WAV files are supported`, 'err');
       setTimeout(() => item.remove(), 6000); continue;
     }
     const bar = $('.bar i', item);
@@ -2867,7 +2882,7 @@ async function uploadFiles(files) {
       catch (e) {
         if (e.status !== 401) throw e;
         const t = await askToken();
-        if (!t) throw new Error('Ohne API-Token nicht möglich');
+        if (!t) throw new Error('Not possible without an API token');
         token = t; sessionStorage.setItem('mxl-token', t);
         await xhrUpload(file, f => { bar.style.width = (f * 100).toFixed(0) + '%'; });
       }
@@ -2879,7 +2894,7 @@ async function uploadFiles(files) {
       setTimeout(() => item.remove(), 8000);
     }
   }
-  if (okCount) { toast(`${okCount} Datei(en) hochgeladen`, 'ok'); }
+  if (okCount) { toast(`${okCount} file(s) uploaded`, 'ok'); }
   refreshLibrary();
 }
 
@@ -2908,7 +2923,7 @@ function usesOf(key) {
   const out = [];
   for (const p of S.players) {
     p.cues.forEach((c, i) => { if (c.layers.some(l => l.output === key)) out.push(`${p.name} / Cue ${i + 1} «${c.name}»`); });
-    (p.banks || []).forEach(b => b.pads.forEach(pd => { if (pd.cue.layers.some(l => l.output === key)) out.push(`${p.name} / ${b.name} / Kachel «${pd.label}»`); }));
+    (p.banks || []).forEach(b => b.pads.forEach(pd => { if (pd.cue.layers.some(l => l.output === key)) out.push(`${p.name} / ${b.name} / Pad «${pd.label}»`); }));
   }
   return out;
 }
@@ -2916,37 +2931,37 @@ function usesOf(key) {
 /* ---- Timecode: big display and settings ---- */
 async function tcBigDialog(pid) {
   const p0 = player(pid);
-  if (!p0 || !p0.timecode) { toast('Dieser Player hat keinen Timecode. Mit «TC» einrichten.', 'err'); return; }
+  if (!p0 || !p0.timecode) { toast('This player has no timecode. Set it up with «TC».', 'err'); return; }
   const free = p0.timecode.mode === 'free';
   const m = modal({ title: `Timecode: ${p0.name}`, cls: 'wide tcdlg',
     html: `<div class="tcbig mono" id="tcB">--:--:--:--</div><p class="small" id="tcI" style="text-align:center"></p>`,
-    buttons: [{ label: 'Schliessen', value: null },
-      ...(free ? [{ label: 'Stopp', onclick: () => call('POST', `/players/${pid}/timecode/stop`) },
+    buttons: [{ label: 'Close', value: null },
+      ...(free ? [{ label: 'Stop', onclick: () => call('POST', `/players/${pid}/timecode/stop`) },
         { label: 'Start', cls: 'primary', onclick: () => call('POST', `/players/${pid}/timecode/start`) }] : [])] });
   const paint = () => {
     const p = player(pid), t = p && p.timecode;
     if (!m.root.isConnected) return clearInterval(iv);
     if (!t) return;
     txt($('#tcB', m.root), t.value); $('#tcB', m.root).classList.toggle('run', !!t.running);
-    txt($('#tcI', m.root), `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-Run' : 'folgt der Wiedergabe'} · ${t.running ? 'läuft' : 'gestoppt'}`);
+    txt($('#tcI', m.root), `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-run' : 'follows playback'} · ${t.running ? 'running' : 'stopped'}`);
   };
   const iv = setInterval(paint, 100); paint();
 }
 
 async function tcSettingsDialog(pid) {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const p = player(pid), cur = p.timecode;
   const cart = p.kind === 'cartwall';
   const m = modal({ title: `Timecode: ${p.name}`,
-    html: `<p>Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («${esc(p.name)} LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.</p>
+    html: `<p>The timecode is sent as an LTC signal on its own mono output («${esc(p.name)} LTC») and is routed in NMOS routing like any other source.</p>
       <div class="form">
-        <label class="chk"><input type="checkbox" id="tcOn" checked> Timecode aktiv</label>
+        <label class="chk"><input type="checkbox" id="tcOn" checked> Timecode active</label>
         <label>Framerate<select id="tcFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${cur && cur.fps === k || !cur && k === '25' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Startwert<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
-        <label>Modus<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Folgt der Wiedergabe (Startwert plus Position im Cue)</option><option value="free">Free-Run (läuft von Start bis Stopp)</option></select></label>
-        <label>Bei Panic<select id="tcPanic"><option value="stop">Timecode stoppt</option><option value="run">Timecode läuft weiter</option></select></label>
+        <label>Start value<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
+        <label>Mode<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Follows playback (start value plus position in the cue)</option><option value="free">Free-run (runs from start to stop)</option></select></label>
+        <label>On Panic<select id="tcPanic"><option value="stop">Timecode stops</option><option value="run">Timecode keeps running</option></select></label>
       </div>`,
-    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', onclick: save }] });
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: save }] });
   $('#tcMode', m.root).value = cur ? cur.mode : (cart ? 'free' : 'follow');
   $('#tcPanic', m.root).value = cur ? cur.on_panic : 'stop';
   async function save(_m, btn) {
@@ -2968,32 +2983,32 @@ async function tcSettingsDialog(pid) {
       }
       await api('PUT', `/players/${pid}/timecode`, { generator: gen, output: key, fps: $('#tcFps', m.root).value,
         start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value });
-      m.close(true); refreshState(); toast('Timecode gespeichert', 'ok');
+      m.close(true); refreshState(); toast('Timecode saved', 'ok');
     } catch (e) { m.error(e.message); btn.disabled = false; }
   }
 }
 
 async function outputsDialog() {
-  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   // draft rows: orig = already on the server (key and channel count are permanent)
   const draft = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ltc: o.ltc, orig: true }));
-  const m = modal({ title: 'Ausgänge', cls: 'wide',
-    html: `<p>Jeder Ausgang wird ein MXL-Flow und ein NMOS-Sender. Der Schlüssel entsteht aus dem Namen und ist <b>dauerhaft</b>; die <b>Kanalzahl eines bestehenden Ausgangs lässt sich nicht ändern</b>. Dafür einen neuen Ausgang anlegen. Änderungen gelten erst mit <b>Apply</b>; dabei darf nichts laufen.</p>
+  const m = modal({ title: 'Outputs', cls: 'wide',
+    html: `<p>Each output becomes an MXL flow and an NMOS sender. The key is derived from the name and is <b>permanent</b>; the <b>channel count of an existing output cannot be changed</b>. Create a new output for that. Changes only take effect with <b>Apply</b>; nothing may be playing meanwhile.</p>
       <div id="oList" style="display:flex;flex-direction:column;gap:8px"></div>
-      <div><p style="margin-bottom:6px">Ausgang hinzufügen</p>
+      <div><p style="margin-bottom:6px">Add output</p>
         <div class="tpls">${TEMPLATES.map(([n, c]) => `<button data-tpl="${c}" data-name="${n}">${n}</button>`).join('')}
-          <span style="margin-left:8px;color:var(--dim)">Kanäle</span><input type="number" id="oAny" min="1" max="64" value="4"><button data-tpl="any">Beliebig</button></div></div>`,
-    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Apply', cls: 'primary', onclick: apply }] });
+          <span style="margin-left:8px;color:var(--dim)">Channels</span><input type="number" id="oAny" min="1" max="64" value="4"><button data-tpl="any">Custom</button></div></div>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', cls: 'primary', onclick: apply }] });
   const list = $('#oList', m.root);
 
   const takenKeys = (except) => new Set([...S.outputs.map(o => o.key), ...draft.filter(d => d !== except).map(d => d.key)]);
   function renderRows() {
     list.innerHTML = draft.length ? draft.map((d, i) => `<div class="orow" data-i="${i}">
         <input type="text" data-f="label" value="${esc(d.label)}" maxlength="60" aria-label="Name">
-        <div class="chn">${d.orig ? `<b>${d.channels} ch</b> <span class="fix">fest</span>${d.ltc != null ? ' <span class="fix">LTC</span>' : ''}` : `<input type="number" data-f="ch" min="1" max="64" value="${d.channels}"> ch`}</div>
-        <button class="icon danger" data-act="orm" title="Entfernen">${ic('x')}</button>
-        <div class="key">Schlüssel: <span>${esc(d.key)}</span>${d.orig ? ' (dauerhaft)' : ''}</div></div>`).join('')
-      : '<div class="empty">Keine Ausgänge</div>';
+        <div class="chn">${d.orig ? `<b>${d.channels} ch</b> <span class="fix">fixed</span>${d.ltc != null ? ' <span class="fix">LTC</span>' : ''}` : `<input type="number" data-f="ch" min="1" max="64" value="${d.channels}"> ch`}</div>
+        <button class="icon danger" data-act="orm" title="Remove">${ic('x')}</button>
+        <div class="key">Key: <span>${esc(d.key)}</span>${d.orig ? ' (permanent)' : ''}</div></div>`).join('')
+      : '<div class="empty">No outputs</div>';
   }
   renderRows();
   list.addEventListener('input', e => {
@@ -3009,8 +3024,8 @@ async function outputsDialog() {
     const i = +b.closest('.orow').dataset.i, d = draft[i];
     if (d.orig) {
       const uses = usesOf(d.key);
-      if (uses.length && !await ask('Ausgang wird verwendet',
-        `«${d.label}» wird von ${uses.length} Cue(s) verwendet (${uses.slice(0, 3).join('; ')}${uses.length > 3 ? ' …' : ''}). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?`, 'Vormerken', 'danger')) return;
+      if (uses.length && !await ask('Output in use',
+        `«${d.label}» is used by ${uses.length} cue(s) (${uses.slice(0, 3).join('; ')}${uses.length > 3 ? ' …' : ''}). The server rejects removing it while layers point to it. Mark it for removal anyway?`, 'Mark for removal', 'danger')) return;
     }
     draft.splice(i, 1); renderRows();
   });
@@ -3018,7 +3033,7 @@ async function outputsDialog() {
     const b = e.target.closest('[data-tpl]'); if (!b) return;
     const any = b.dataset.tpl === 'any';
     const channels = any ? Math.max(1, Math.min(64, parseInt($('#oAny', m.root).value, 10) || 1)) : +b.dataset.tpl;
-    const label = any ? `${channels} Kanäle` : b.dataset.name;
+    const label = any ? `${channels} channels` : b.dataset.name;
     const d = { label, channels, orig: false, key: '' };
     d.key = uniqueSlug(label, takenKeys(d), 'out');
     draft.push(d); renderRows();
@@ -3027,17 +3042,17 @@ async function outputsDialog() {
 
   async function apply(m2, btn) {
     m.error('');
-    if (draft.some(d => !d.label.trim())) { m.error('Jeder Ausgang braucht einen Namen.'); return; }
+    if (draft.some(d => !d.label.trim())) { m.error('Every output needs a name.'); return; }
     const outputs = draft.map(d => ({ key: d.key, label: d.label.trim(), channels: d.channels, ...(d.ltc != null ? { ltc: d.ltc } : {}) }));
-    btn.disabled = true; btn.textContent = 'Apply läuft …';
+    btn.disabled = true; btn.textContent = 'Applying …';
     try {
       const r = await api('PUT', '/outputs', { outputs });
       m.close(true);
       const parts = [];
-      if (r.added && r.added.length) parts.push(`${r.added.length} neu`);
-      if (r.removed && r.removed.length) parts.push(`${r.removed.length} entfernt`);
-      if (r.relabelled && r.relabelled.length) parts.push(`${r.relabelled.length} umbenannt`);
-      toast('Apply: ' + (parts.join(', ') || 'keine Änderung'), 'ok');
+      if (r.added && r.added.length) parts.push(`${r.added.length} new`);
+      if (r.removed && r.removed.length) parts.push(`${r.removed.length} removed`);
+      if (r.relabelled && r.relabelled.length) parts.push(`${r.relabelled.length} renamed`);
+      toast('Apply: ' + (parts.join(', ') || 'no changes'), 'ok');
       refreshState();
     } catch (e) {
       m.error(e.message);
@@ -3061,7 +3076,7 @@ function renderMeterGroups() {
   if (sig === meterSig) return;
   meterSig = sig;
   meters.clear();
-  if (!S.outputs.length) { meterBox.innerHTML = '<span class="none">Keine Ausgänge</span>'; return; }
+  if (!S.outputs.length) { meterBox.innerHTML = '<span class="none">No outputs</span>'; return; }
   const scale = [0, -12, -24, -40, -60];
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
   for (const o of S.outputs) {
@@ -3072,7 +3087,7 @@ function renderMeterGroups() {
     if (us.length === 1) g.style.setProperty('--pc', playerColor(us[0].id));
     const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
     g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
-    g.innerHTML = `<div class="ml" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
+    g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
       <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
     meterBox.appendChild(g);
@@ -3099,27 +3114,27 @@ function zeroMeters() { paintMeters({}); for (const m of meters.values()) m.bars
 
 
 /* =====================================================================
- * 9b. Controls: MIDI and keyboard in this browser, with learn mode (spec: "MIDI und Tastaturkürzel")
+ * 9b. Controls: MIDI and keyboard in this browser, with learn mode (spec: MIDI and keyboard shortcuts)
  *     The browser turns inputs into API calls; the server knows nothing about it. The mappings live
  *     in this browser profile, not in the show.
  * ===================================================================== */
 const Controls = (() => {
   const KEY = 'mxl-audio-player-controls', FORMAT = 'mxl-audio-player-controls';
-  let mappings = [], learn = false, pending = null, access = null, midiState = 'aus';
+  let mappings = [], learn = false, pending = null, access = null, midiState = 'off';
   const outs = new Map();                     // device name -> MIDIOutput
   const held = new Set();                     // controls currently held (key repeat, pads)
 
   /* ---- storage ---- */
   const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); mappings = check(v).ok; } catch (e) { mappings = []; } };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mappings)); } catch (e) { toast('Zuordnungen konnten im Browser nicht gespeichert werden', 'err'); } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mappings)); } catch (e) { toast('Mappings could not be saved in the browser', 'err'); } };
 
   /* ---- controls ---- */
   const ctlKey = c => c.type === 'key' ? `key:${c.code}:${c.ctrl ? 'c' : ''}${c.alt ? 'a' : ''}${c.shift ? 's' : ''}${c.meta ? 'm' : ''}` : `${c.type}:${c.channel}:${c.type === 'pb' ? 0 : c.number}`;
-  const KEYNAMES = { Space: 'Leertaste', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Backspace: '⌫', Tab: 'Tab', Escape: 'Esc' };
+  const KEYNAMES = { Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Backspace: '⌫', Tab: 'Tab', Escape: 'Esc' };
   const keyLabel = code => KEYNAMES[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
   const ctlText = c => c.type === 'key'
-    ? `Taste ${c.ctrl ? 'Strg+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Umschalt+' : ''}${c.meta ? 'Cmd+' : ''}${keyLabel(c.code)}`
-    : `${{ cc: 'CC', note: 'Note', pb: 'Pitch Bend' }[c.type]}${c.type === 'pb' ? '' : ' ' + c.number} · Kanal ${c.channel + 1}`;
+    ? `Key ${c.ctrl ? 'Ctrl+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Shift+' : ''}${c.meta ? 'Cmd+' : ''}${keyLabel(c.code)}`
+    : `${{ cc: 'CC', note: 'Note', pb: 'Pitch Bend' }[c.type]}${c.type === 'pb' ? '' : ' ' + c.number} · Channel ${c.channel + 1}`;
   function parseMidi(d) {
     const [st, a = 0, b = 0] = d, t = st & 0xf0, ch = st & 0x0f;
     if (t === 0xb0) return { control: { type: 'cc', channel: ch, number: a }, value: b / 127, press: b > 0 };
@@ -3129,16 +3144,16 @@ const Controls = (() => {
   }
 
   /* ---- targets: what a control does ---- */
-  const ACTS = { go: 'Go', play: 'Play', pause: 'Pause', resume: 'Weiter', stop: 'Stopp', next: 'Nächster Cue', prev: 'Voriger Cue' };
+  const ACTS = { go: 'Go', play: 'Play', pause: 'Pause', resume: 'Resume', stop: 'Stop', next: 'Next cue', prev: 'Previous cue' };
   const pname = id => (player(id) || {}).name || id;
   function targetText(t) {
     switch (t.kind) {
       case 'panic': return 'Panic';
-      case 'mode': return t.value === 'show' ? 'Show-Mode' : t.value === 'edit' ? 'Edit-Mode' : 'Mode umschalten';
+      case 'mode': return t.value === 'show' ? 'Show mode' : t.value === 'edit' ? 'Edit mode' : 'Toggle mode';
       case 'player': return `${pname(t.player)}: ${ACTS[t.act] || t.act}`;
-      case 'cue': return `${pname(t.player)}: Cue ${t.cue + 1} ${t.act === 'select' ? 'wählen' : 'abspielen'}`;
-      case 'pad': { const p = player(t.player), pad = p && padAt(bankOf(p, t.bank), t.pad); return `${pname(t.player)}: Kachel «${pad ? pad.label : `Bank ${t.bank + 1} / ${t.pad + 1}`}»`; }
-      case 'layer': return `${pname(t.player)}: Cue ${t.cue + 1} Layer ${t.layer + 1} ${t.param === 'level' ? 'Pegel' : 'Mute'}`;
+      case 'cue': return `${pname(t.player)}: Cue ${t.cue + 1} ${t.act === 'select' ? 'select' : 'play'}`;
+      case 'pad': { const p = player(t.player), pad = p && padAt(bankOf(p, t.bank), t.pad); return `${pname(t.player)}: Pad «${pad ? pad.label : `Bank ${t.bank + 1} / ${t.pad + 1}`}»`; }
+      case 'layer': return `${pname(t.player)}: Cue ${t.cue + 1} Layer ${t.layer + 1} ${t.param === 'level' ? 'Level' : 'Mute'}`;
     }
     return '?';
   }
@@ -3210,7 +3225,7 @@ const Controls = (() => {
     const k = ctlKey(control);
     const same = mappings.findIndex(m => ctlKey(m.control) === k && (m.device || '') === (control.type === 'key' ? '' : device));
     const clash = mappings.filter(m => ctlKey(m.control) === k && JSON.stringify(m.target) !== JSON.stringify(pending.target));
-    if (isLevel(pending.target) && control.type === 'note') { say('Ein Pegel braucht einen Regler oder Fader (CC oder Pitch Bend), keine Taste.'); return; }
+    if (isLevel(pending.target) && control.type === 'note') { say('A level needs a knob or fader (CC or Pitch Bend), not a key.'); return; }
     const t = pending.target;
     clearPending();
     const apply = () => {
@@ -3219,35 +3234,35 @@ const Controls = (() => {
       save(); render(); toast(`${targetText(t)} ← ${ctlText(control)}`, 'ok');
     };
     if (clash.length) {
-      // "Doppelbelegungen werden gemeldet": say what the control did and ask
-      ask('Schon belegt', `${ctlText(control)} steuert bisher «${targetText(clash[0].target)}». Die neue Zuordnung ersetzt sie.`, 'Ersetzen', 'primary').then(ok => ok && apply());
+      // "Duplicate assignments are reported": say what the control did and ask
+      ask('Already assigned', `${ctlText(control)} currently controls «${targetText(clash[0].target)}». The new mapping replaces it.`, 'Replace', 'primary').then(ok => ok && apply());
     } else apply();
     void same;
   }
 
   /* ---- learn mode ---- */
   const say = msg => { $('#learnMsg').textContent = msg; };
-  function clearPending() { $$('.learn-sel').forEach(e => e.classList.remove('learn-sel')); pending = null; say('Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).'); }
+  function clearPending() { $$('.learn-sel').forEach(e => e.classList.remove('learn-sel')); pending = null; say('Click a control (Go, Play, pad, Panic, level, Mute …).'); }
   function setLearn(on) {
-    if (on && !isEdit()) { toast('Lernen ist im Show-Mode gesperrt', 'err'); return; }
+    if (on && !isEdit()) { toast('Learning is locked in Show mode', 'err'); return; }
     learn = on; clearPending();
     document.body.classList.toggle('learning', on);
     $('#btnLearn').setAttribute('aria-pressed', on ? 'true' : 'false');
     if (on) startMidi();
   }
   // navigation stays usable while learning: opening cues, switching banks
-  const allowed = el => el.closest('#learnBar, #btnLearn, #btnControls, .overlay, #toasts, [data-act=expand], [data-cw=bank]');
+  const allowed = el => el.closest('#learnBar, #btnLearn, #btnControls, #langSwitch, .overlay, #toasts, [data-act=expand], [data-cw=bank]');
   function learnPick(e) {
     if (!learn || allowed(e.target)) return;
     e.preventDefault(); e.stopPropagation();
     if (e.type !== 'click') return;
     const t = targetOf(e.target);
-    if (!t) { say('Dieses Element lässt sich nicht zuordnen. Go, Play, Kachel, Panic, Pegel, Mute oder Mode wählen.'); return; }
+    if (!t) { say('This element cannot be assigned. Choose Go, Play, pad, Panic, level, Mute or Mode.'); return; }
     $$('.learn-sel').forEach(x => x.classList.remove('learn-sel'));
     const el = e.target.closest('.tile, [data-act], #panic, #modeSwitch button, [data-f=gain]');
     if (el) el.classList.add('learn-sel');
     pending = { target: t };
-    say(`«${targetText(t)}»: jetzt die Taste oder den Regler drücken (Esc bricht ab).`);
+    say(`«${targetText(t)}»: now press the key or move the control (Esc cancels).`);
   }
   for (const ev of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick']) window.addEventListener(ev, learnPick, true);
 
@@ -3281,7 +3296,7 @@ const Controls = (() => {
     if (port.type === 'input') port.onmidimessage = e => { const m = parseMidi(e.data); if (m) input(port.name, m.control, m); };
   }
   async function startMidi() {
-    if (access || !navigator.requestMIDIAccess) { if (!navigator.requestMIDIAccess) midiState = 'nicht unterstützt (Chrome oder Edge, https oder localhost)'; return; }
+    if (access || !navigator.requestMIDIAccess) { if (!navigator.requestMIDIAccess) midiState = 'not supported (Chrome or Edge, https or localhost)'; return; }
     try {
       access = await navigator.requestMIDIAccess({ sysex: false });
       const sync = () => {
@@ -3289,11 +3304,11 @@ const Controls = (() => {
         let n = 0;
         for (const i of access.inputs.values()) { wire(i); n++; }
         for (const o of access.outputs.values()) outs.set(o.name, o);
-        midiState = n ? `${n} Gerät${n > 1 ? 'e' : ''} verbunden` : 'kein Gerät gefunden';
+        midiState = n ? `${n} device${n > 1 ? 's' : ''} connected` : 'no device found';
         const el = $('#ctlMidi'); if (el) el.textContent = midiState;
       };
       access.onstatechange = sync; sync();
-    } catch (e) { midiState = 'Zugriff verweigert: ' + e.message; }
+    } catch (e) { midiState = 'Access denied: ' + e.message; }
   }
 
   /* ---- feedback: pads and toggles light up on devices that listen (note out on the same port) ---- */
@@ -3328,8 +3343,8 @@ const Controls = (() => {
       const tOk = t && ({ panic: () => true, mode: () => ['show', 'edit', 'toggle'].includes(t.value), player: () => typeof t.player === 'string' && !!ACTS[t.act],
         cue: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && ['play', 'select'].includes(t.act), pad: () => typeof t.player === 'string' && int(t.bank, 0, 99) && int(t.pad, 0, 999),
         layer: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && int(t.layer, 0, 99) && ['level', 'mute'].includes(t.param) }[t.kind] || (() => false))();
-      if (!cOk) dropped.push(`Zuordnung ${i + 1}: Steuerelement ungültig`);
-      else if (!tOk) dropped.push(`Zuordnung ${i + 1}: Ziel ungültig`);
+      if (!cOk) dropped.push(`Mapping ${i + 1}: control invalid`);
+      else if (!tOk) dropped.push(`Mapping ${i + 1}: target invalid`);
       else ok.push({ device: typeof m.device === 'string' ? m.device : '',
         control: c.type === 'key' ? { type: 'key', code: c.code, ctrl: !!c.ctrl, alt: !!c.alt, shift: !!c.shift, meta: !!c.meta } : { type: c.type, channel: c.channel, number: c.type === 'pb' ? 0 : c.number },
         target: t });
@@ -3341,18 +3356,18 @@ const Controls = (() => {
   /* ---- dialog ---- */
   function render() {
     const list = $('#ctlList'); if (!list) return;
-    list.innerHTML = mappings.length ? mappings.map((m, i) => `<div class="mrow"><span>${esc(targetText(m.target))}</span><span class="mono">${esc(ctlText(m.control))}${m.device ? ` <span class="small">(${esc(m.device)})</span>` : ''}</span><button class="lock" data-del="${i}" title="Zuordnung löschen" aria-label="Zuordnung löschen">${ic('x')}</button></div>`).join('')
-      : '<p class="small">Noch keine Zuordnungen. Mit «Learn» ein Bedienelement anklicken und dann eine Taste oder einen Regler drücken.</p>';
+    list.innerHTML = mappings.length ? mappings.map((m, i) => `<div class="mrow"><span>${esc(targetText(m.target))}</span><span class="mono">${esc(ctlText(m.control))}${m.device ? ` <span class="small">(${esc(m.device)})</span>` : ''}</span><button class="lock" data-del="${i}" title="Delete mapping" aria-label="Delete mapping">${ic('x')}</button></div>`).join('')
+      : '<p class="small">No mappings yet. Use «Learn» to click a control, then press a key or move a fader.</p>';
     applyLocks(list);
   }
   function dialog() {
     startMidi();
-    const m = modal({ title: 'Steuerung: MIDI und Tastatur', cls: 'wide',
-      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Mode funktionieren sie, nur Lernen und Ändern sind gesperrt.</p><div class="mlist" id="ctlList"></div>`,
-      buttons: [{ label: 'Importieren', onclick: () => $('#ctlFile').click() }, { label: 'Exportieren', onclick: () => {
+    const m = modal({ title: 'Controls: MIDI and keyboard', cls: 'wide',
+      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>`,
+      buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
-        { label: 'Alle löschen', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Im Show-Mode gesperrt', 'err'); if (mappings.length && await ask('Alle Zuordnungen löschen?', `${mappings.length} Zuordnung(en) werden entfernt.`, 'Löschen', 'danger')) { mappings = []; save(); render(); } } },
-        { label: 'Schliessen', cls: 'primary', value: null }] });
+        { label: 'Delete all', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Locked in Show mode', 'err'); if (mappings.length && await ask('Delete all mappings?', `${mappings.length} mapping(s) will be removed.`, 'Delete', 'danger')) { mappings = []; save(); render(); } } },
+        { label: 'Close', cls: 'primary', value: null }] });
     $('#ctlList', m.root).addEventListener('click', e => {
       const b = e.target.closest('[data-del]'); if (!b || !isEdit()) return;
       mappings.splice(+b.dataset.del, 1); save(); render();
@@ -3367,17 +3382,17 @@ const Controls = (() => {
   file.addEventListener('change', async () => {
     const f = file.files[0]; file.value = '';
     if (!f) return;
-    if (!isEdit()) { toast('Import ist im Show-Mode gesperrt', 'err'); return; }
+    if (!isEdit()) { toast('Import is locked in Show mode', 'err'); return; }
     try {
       const d = JSON.parse(await f.text()), list = Array.isArray(d) ? d : d && d.mappings;
-      if (!Array.isArray(list)) throw new Error('keine Zuordnungen in der Datei');
+      if (!Array.isArray(list)) throw new Error('no mappings in the file');
       const r = check(list);
       if (list.length && !r.ok.length) throw new Error(r.dropped[0]);
       const keys = new Set(r.ok.map(m => ctlKey(m.control) + '|' + (m.device || '')));
       mappings = mappings.filter(m => !keys.has(ctlKey(m.control) + '|' + (m.device || ''))).concat(r.ok);
       save(); render();
-      toast(`${r.ok.length} Zuordnung(en) importiert${r.dropped.length ? `, ${r.dropped.length} verworfen: ${r.dropped[0]}` : ''}`, r.dropped.length ? 'err' : 'ok');
-    } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 'err'); }
+      toast(`${r.ok.length} mapping(s) imported${r.dropped.length ? `, ${r.dropped.length} discarded: ${r.dropped[0]}` : ''}`, r.dropped.length ? 'err' : 'ok');
+    } catch (e) { toast('Import failed: ' + e.message, 'err'); }
   });
   /** Learn needs edit mode: leave it when the mode changes. */
   const syncMode = () => { if (learn && !isEdit()) setLearn(false); $('#btnLearn').disabled = !isEdit(); };
@@ -3389,10 +3404,560 @@ const Controls = (() => {
 window.mxlControls = Controls;      // for tests and the console
 
 /* =====================================================================
+ * 11. i18n: English source text, German as a second language
+ *   The HTML and the code carry English. For German, tr() maps an exact English string through the
+ *   dictionary DE, then through a few patterns (strings with numbers or names) and fragment rules.
+ *   The translator walks the text nodes and the attributes placeholder / title / aria-label / alt
+ *   (and the value of button inputs) under <body>. It remembers the English original of every node
+ *   (WeakMap), so switching back restores it. While the language is German, a MutationObserver
+ *   (batched with requestAnimationFrame) translates what the app adds or changes later.
+ *   Elements with translate="no" (names typed by the user) are left alone.
+ *   The dictionary comes from the former German UI texts, so German reads exactly as before.
+ * ===================================================================== */
+const LANG_KEY = 'mxl-lang';
+const DE = {
+  "(maximum +12 dB)": "(Maximum +12 dB)",
+  "(missing)": "(fehlt)",
+  "(permanent)": "(dauerhaft)",
+  "(spec: MIDI and keyboard shortcuts)": "(spec: \"MIDI und Tastaturkürzel\")",
+  "+ File": "+ Datei",
+  "+ Point": "+ Punkt",
+  "+ Row": "+ Zeile",
+  ". The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.": ". Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Mode funktionieren sie, nur Lernen und Ändern sind gesperrt.",
+  "29.97": "29,97",
+  "29.97 DF": "29,97 DF",
+  "<html lang=\"en\">": "<html lang=\"de-CH\">",
+  "A cue needs at least one layer. To remove the whole cue use «Delete cue».": "Ein Cue braucht mindestens einen Layer. Den ganzen Cue mit «Cue löschen» entfernen.",
+  "A level needs a knob or fader (CC or Pitch Bend), not a key.": "Ein Pegel braucht einen Regler oder Fader (CC oder Pitch Bend), keine Taste.",
+  "API token required": "API-Token erforderlich",
+  "Add as a cue to a player": "Als Cue zu einem Player hinzufügen",
+  "Add cue": "Cue hinzufügen",
+  "Add layer": "Layer hinzufügen",
+  "Add output": "Ausgang hinzufügen",
+  "Add player": "Player hinzufügen",
+  "All": "Alles",
+  "All channels assigned.": "Alle Kanäle zugeordnet.",
+  "Already assigned": "Schon belegt",
+  "Apply level": "Anwenden",
+  "Applying …": "Apply läuft …",
+  "At most 16 banks": "Höchstens 16 Bänke",
+  "Back": "Zurück",
+  "Back to Edit mode?": "Zurück in den Edit-Mode?",
+  "Back to reference": "Zurück auf Referenz",
+  "Browsers currently listening live": "Browser, die gerade live mithören",
+  "Cancel": "Abbrechen",
+  "Cartwall running": "Cartwall läuft",
+  "Channels": "Kanäle",
+  "Choose color": "Farbe wählen",
+  "Clear": "Leeren",
+  "Clear pad": "Kachel leeren",
+  "Clear pad?": "Kachel leeren?",
+  "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
+  "Click to seek": "Klicken zum Springen",
+  "Close": "Schliessen",
+  "Color": "Farbe",
+  "Columns": "Spalten",
+  "Connection to the preview stream lost": "Verbindung zum Vorhör-Stream verloren",
+  "Controls": "Steuerung",
+  "Controls: MIDI and keyboard": "Steuerung: MIDI und Tastatur",
+  "Create": "Anlegen",
+  "Create a new bank (page)": "Neue Bank (Seite) anlegen",
+  "Create cue": "Cue anlegen",
+  "Create layer": "Layer anlegen",
+  "Cue list: cues with several layers, Go and Standby. Cartwall: pads for instant playback.": "Cue-List: Cues mit mehreren Layern, Go und Standby. Cartwall: Kacheln zum sofortigen Abspielen.",
+  "Cue name": "Name des Cues",
+  "Cue-list player": "Cue-List-Player",
+  "Cursor: click on the waveform": "Cursor: auf die Wellenform klicken",
+  "Curve": "Kurve",
+  "Custom": "Beliebig",
+  "Default": "Standard",
+  "Delete": "Löschen",
+  "Delete all": "Alle löschen",
+  "Delete all mappings?": "Alle Zuordnungen löschen?",
+  "Delete bank": "Bank löschen",
+  "Delete bank?": "Bank löschen?",
+  "Delete cue": "Cue löschen",
+  "Delete file": "Datei löschen",
+  "Delete file?": "Datei löschen?",
+  "Delete mapping": "Zuordnung löschen",
+  "Delete player": "Player löschen",
+  "Delete player?": "Player löschen?",
+  "Delete point": "Punkt löschen",
+  "Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)": "Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)",
+  "Done (Esc)": "Beenden (Esc)",
+  "Downmix: reference (ITU-R BS.775)": "Downmix: Referenz (ITU-R BS.775)",
+  "Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als hh:mm:ss.mmm oder Sekunden.",
+  "Drag a file from the library here": "Datei aus der Mediathek hierher ziehen",
+  "Drag a file from the library onto a pad. Tap a pad: settings.": "Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen.",
+  "Drag to reorder": "Ziehen zum Sortieren",
+  "Drop files here to upload": "Dateien zum Hochladen hier ablegen",
+  "Duplicate assignments are reported": "Doppelbelegungen werden gemeldet",
+  "Each output becomes an MXL flow and an NMOS sender. The key is derived from the name and is <b>permanent</b>; the <b>channel count of an existing output cannot be changed</b>. Create a new output for that. Changes only take effect with <b>Apply</b>; nothing may be playing meanwhile.": "Jeder Ausgang wird ein MXL-Flow und ein NMOS-Sender. Der Schlüssel entsteht aus dem Namen und ist <b>dauerhaft</b>; die <b>Kanalzahl eines bestehenden Ausgangs lässt sich nicht ändern</b>. Dafür einen neuen Ausgang anlegen. Änderungen gelten erst mit <b>Apply</b>; dabei darf nichts laufen.",
+  "Each row becomes a layer of the new cue: which channels (e.g. <code>1-6</code>, <code>7,8</code>, <code>9</code>) to which output.": "Jede Zeile wird ein Layer des neuen Cues: welche Kanäle (z. B. <code>1-6</code>, <code>7,8</code>, <code>9</code>) auf welchen Ausgang.",
+  "Edit layer": "Layer bearbeiten",
+  "Edit mode": "Edit-Mode",
+  "Empty pad": "Leere Kachel",
+  "End": "Ende",
+  "Every output needs a name.": "Jeder Ausgang braucht einen Namen.",
+  "Exit fullscreen (Esc)": "Vollbild beenden (Esc)",
+  "Export": "Exportieren",
+  "Export show": "Show exportieren",
+  "Fade-in and fade-out together are longer than the played range.": "Fade-in und Fade-out sind zusammen länger als der gespielte Bereich.",
+  "Fades and curve": "Fades und Kurve",
+  "File": "Datei",
+  "File peak unknown": "Spitze der Datei unbekannt",
+  "First create a cue-list player": "Zuerst einen Cue-List-Player anlegen",
+  "Fixed position": "Feste Position",
+  "Fixed position per layer": "Feste Position pro Layer",
+  "Follows playback": "Folgt der Wiedergabe",
+  "Follows playback (start value plus position in the cue)": "Folgt der Wiedergabe (Startwert plus Position im Cue)",
+  "Free-run": "Free-Run",
+  "Free-run (runs from start to stop)": "Free-Run (läuft von Start bis Stopp)",
+  "Fullscreen": "Vollbild",
+  "Gate (while held)": "Gate (solange gedrückt)",
+  "Gate: plays only while held": "Gate: spielt nur solange gedrückt",
+  "Grid of large touch pads for instant playback": "Raster aus grossen Touch-Kacheln für Instant-Playback",
+  "Group (choke)": "Gruppe (Choke)",
+  "Group (pads in a group exclude each other)": "Gruppe (Kacheln einer Gruppe schliessen sich aus)",
+  "Header bar": "Kopfleiste",
+  "Height": "Höhe",
+  "Ignore": "Ignorieren",
+  "Import": "Importieren",
+  "Import is locked in Show mode": "Import ist im Show-Mode gesperrt",
+  "Import …": "Importieren …",
+  "In Edit mode, cues, outputs and players can be changed. This should not happen during a show.": "Im Edit-Mode lassen sich Cues, Ausgänge und Player verändern. Während einer Show sollte das nicht passieren.",
+  "In point": "In-Punkt",
+  "Invalid channel specification.": "Ungültige Kanalangabe.",
+  "LFE only": "Nur LFE",
+  "Label": "Beschriftung",
+  "Layers of the player can be positioned in the speaker ring of their output (3, 6, 8, 10 or 12 channels; mono and stereo files): azimuth, height, spread, divergence and LFE, fixed or over time.": "Layer des Players lassen sich im Lautsprecherring ihres Ausgangs positionieren (3, 6, 8, 10 oder 12 Kanäle; Mono- und Stereo-Dateien): Azimut, Höhe, Spread, Divergence und LFE, fest oder über die Zeit.",
+  "Learn mode": "Learn-Modus",
+  "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
+  "Learning is locked in Show mode": "Lernen ist im Show-Mode gesperrt",
+  "Length": "Länge",
+  "Level": "Pegel",
+  "Level in dB": "Pegel in dB",
+  "Level off (−∞ dB)": "Pegel aus (−∞ dB)",
+  "Library": "Mediathek",
+  "Library empty. Drag WAV files (48 kHz) here or press Upload.": "Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.",
+  "Listen in this browser: everything the players play live is also heard here": "Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören",
+  "Listen to this player in the browser (it keeps playing live)": "Diesen Player hier im Browser mithören (er spielt weiter live)",
+  "Live mute": "Live stumm",
+  "Live mute: the player is removed from the outputs but still audible here": "Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören",
+  "Load a show from a JSON file (Edit mode, nothing may be playing)": "Show aus JSON-Datei laden (Edit-Mode, nichts darf laufen)",
+  "Load show": "Show laden",
+  "Locked in Show mode": "Im Show-Mode gesperrt",
+  "Logarithmic": "Logarithmisch",
+  "Loop: plays until stopped": "Loop: spielt, bis gestoppt",
+  "Loudness (LUFS)": "Lautheit (LUFS)",
+  "Loudness not measurable (file too short or silent).": "Lautheit nicht messbar (Datei zu kurz oder still).",
+  "MIDI and keyboard assignments": "Zuordnungen von MIDI und Tastatur",
+  "Mappings could not be saved in the browser": "Zuordnungen konnten im Browser nicht gespeichert werden",
+  "Mark for removal": "Vormerken",
+  "Measuring …": "Messung läuft …",
+  "MediaMTX is not running": "MediaMTX läuft nicht",
+  "Mode": "Modus",
+  "Monitor downmix": "Downmix des Monitors",
+  "Monitor: connection lost": "Monitor: Verbindung verloren",
+  "Monitor: stream ended": "Monitor: Stream beendet",
+  "Move down": "Nach unten",
+  "Move up": "Nach oben",
+  "Movement over time (key points)": "Verlauf über die Zeit (Stützpunkte)",
+  "New bank": "Neue Bank",
+  "New layer": "Neuer Layer",
+  "Next": "Weiter",
+  "Next cue": "Nächster Cue",
+  "No bank. Use <b class=\"edit-only\">+ Bank</b> to create a page.": "Keine Bank. Mit <b class=\"edit-only\">+ Bank</b> eine Seite anlegen.",
+  "No connection to the server": "Keine Verbindung zum Server",
+  "No cues. Drag a file from the library here or press <b>+ Cue</b>.": "Keine Cues. Datei aus der Mediathek hierher ziehen oder <b>+ Cue</b> drücken.",
+  "No mappings yet. Use «Learn» to click a control, then press a key or move a fader.": "Noch keine Zuordnungen. Mit «Learn» ein Bedienelement anklicken und dann eine Taste oder einen Regler drücken.",
+  "No matches": "Keine Treffer",
+  "No measurement": "Keine Messung",
+  "No output with enough channels for this file.": "Kein Ausgang mit genug Kanälen für diese Datei.",
+  "No outputs": "Keine Ausgänge",
+  "No outputs yet. First create at least one output via <b>Outputs / Apply</b>, then a player with <b>+ Player</b>.": "Noch keine Ausgänge. Zuerst über <b>Ausgänge / Apply</b> mindestens einen Ausgang anlegen, dann mit <b>+ Player</b> einen Player.",
+  "No panning": "Kein Panning",
+  "No peak measurable (file is silent).": "Keine Spitze messbar (Datei ist still).",
+  "No playable files in the library": "Keine abspielbaren Dateien in der Mediathek",
+  "No playable files in the library. Upload some first.": "Keine abspielbaren Dateien in der Mediathek. Zuerst hochladen.",
+  "No player yet. Use <b>+ Player</b> to create a cue-list player or a cartwall.": "Noch kein Player. Mit <b>+ Player</b> einen Cue-List-Player oder eine Cartwall anlegen.",
+  "No suitable output for this file": "Kein passender Ausgang für diese Datei",
+  "Normalize": "Normalisieren",
+  "Not a valid JSON file": "Keine gültige JSON-Datei",
+  "Not possible without an API token": "Ohne API-Token nicht möglich",
+  "Off": "Aus",
+  "On Panic": "Bei Panic",
+  "On repeated press": "Bei erneutem Druck",
+  "Operating mode": "Betriebsart",
+  "Out point": "Out-Punkt",
+  "Output": "Ausgang",
+  "Output for the new layer": "Ausgang für den neuen Layer",
+  "Output in use": "Ausgang wird verwendet",
+  "Outputs": "Ausgänge",
+  "Outputs / Apply": "Ausgänge / Apply",
+  "Over time": "Über die Zeit",
+  "Overview": "Übersicht",
+  "Pad cannot be played": "Kachel nicht spielbar",
+  "Pad settings": "Kachel-Einstellungen",
+  "Pan off": "Pan aus",
+  "Panic: everything stopped": "Panic: alles gestoppt",
+  "Panning of this player: off, fixed position or over time": "Panning dieses Players: aus, feste Position oder über die Zeit",
+  "Pause / Resume": "Pause / Weiter",
+  "Peak (dBFS)": "Spitze (dBFS)",
+  "Play the standby cue": "Standby-Cue abspielen",
+  "Play this cue": "Diesen Cue abspielen",
+  "Player type": "Art des Players",
+  "Please enter a name.": "Bitte einen Namen eingeben.",
+  "Please enter a target value.": "Bitte einen Zielwert eingeben.",
+  "Position, spread, divergence and LFE per layer, on outputs with 3, 6, 8, 10 or 12 channels (with height on 10 and 12). Constant power when moving. You set it per layer in the cue.": "Position, Spread, Divergence und LFE pro Layer, auf Ausgängen mit 3, 6, 8, 10 oder 12 Kanälen (bei 10 und 12 mit Höhe). Gleiche Leistung beim Wandern. Die Einstellung machst du pro Layer im Cue.",
+  "Preview the range with fades and level (browser headphones, no output)": "Bereich mit Fades und Pegel vorhören (Browser-Kopfhörer, kein Ausgang)",
+  "Previous cue": "Voriger Cue",
+  "Range (the file stays unchanged)": "Bereich (Datei bleibt unverändert)",
+  "Range, fades on the range, level and normalize": "Bereich, Fades am Bereich, Pegel und Normalisieren",
+  "Range, fades, level and normalize": "Bereich, Fades, Pegel und Normalisieren",
+  "Remove": "Entfernen",
+  "Remove layer": "Layer entfernen",
+  "Remove row": "Zeile entfernen",
+  "Rename": "Umbenennen",
+  "Rename bank": "Bank umbenennen",
+  "Rename player": "Player umbenennen",
+  "Replace": "Ersetzen",
+  "Replace cue": "Cue ersetzen",
+  "Replace pad?": "Kachel ersetzen?",
+  "Restart": "Neustart",
+  "Resume": "Weiter",
+  "Rows": "Zeilen",
+  "Running": "Läuft",
+  "S-curve": "S-Kurve",
+  "Save": "Speichern",
+  "Save the show as a JSON file": "Show als JSON-Datei speichern",
+  "Search": "Suchen",
+  "Search library": "Mediathek durchsuchen",
+  "Search …": "Suchen …",
+  "Selection": "Auswahl",
+  "Set In": "In hier",
+  "Set Out": "Out hier",
+  "Set the in point to the cursor": "In-Punkt auf den Cursor setzen",
+  "Set the out point to the cursor": "Out-Punkt auf den Cursor setzen",
+  "Set up timecode and LTC output": "Timecode und LTC-Ausgang einstellen",
+  "Settings": "Einstellungen",
+  "Settings are locked in Show mode": "Einstellungen sind im Show-Mode gesperrt",
+  "Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.": "Sollen Layer im Lautsprecherring positioniert werden (Surround-Pan wie im Audio-Mixer)? Zum Beispiel ein Stereo-Signal im 5.1-Player von hinten nach vorne.",
+  "Should the file become another layer of this cue or replace the cue?": "Soll die Datei ein weiterer Layer dieses Cues werden oder den Cue ersetzen?",
+  "Show layers": "Layer anzeigen",
+  "Show loaded": "Show geladen",
+  "Show mode": "Show-Mode",
+  "Show mode: structure locked": "Show-Mode: Struktur gesperrt",
+  "Show or hide waveforms in the open cues": "Wellenformen in den geöffneten Cues anzeigen oder ausblenden",
+  "Show the played range": "Den gespielten Bereich zeigen",
+  "Show the whole file": "Die ganze Datei zeigen",
+  "Shrink": "Verkleinern",
+  "Shrink grid?": "Raster verkleinern?",
+  "Space": "Leertaste",
+  "Standby back": "Standby zurück",
+  "Standby forward": "Standby vor",
+  "Start mode": "Start-Modus",
+  "Start on the left, end on the right; any number of steps in between.": "Start links, Ende rechts; dazwischen beliebig viele Schritte.",
+  "Start the standby cue": "Standby-Cue starten",
+  "Start value": "Startwert",
+  "Stereo downmix for the monitor: import or export a preset from the audio mixer": "Stereo-Downmix für den Monitor: Preset des Audio-Mixers importieren oder exportieren",
+  "Stop": "Stopp",
+  "Stop and change": "Stoppen und ändern",
+  "Stop everything on this cartwall": "Alles auf dieser Cartwall stoppen",
+  "Surround pan: position in the speaker ring": "Surround-Pan: Position im Lautsprecherring",
+  "Tap twice: stop everything": "Doppelt tippen: alles stoppen",
+  "Target": "Ziel",
+  "Test play": "Probe abspielen",
+  "Test play (Gate: hold to keep playing)": "Probe abspielen (Gate: gedrückt halten)",
+  "The file was changed. Save first, then edit the waveform.": "Die Datei wurde geändert. Zuerst speichern, dann die Wellenform bearbeiten.",
+  "The format is the one of the audio mixer: a preset with one matrix per format pair, <code>gains_db[output][input]</code>, muted as <code>\"-inf\"</code>. The monitor uses the matrices to <code>stereo</code>; for other formats the reference applies (ITU-R BS.775). The complete mixer settings with <code>presets</code> and <code>settings.downmix_set</code> are read as well.": "Das Format ist das des Audio-Mixers: ein Preset mit einer Matrix pro Formatpaar, <code>gains_db[Ausgang][Eingang]</code>, stumm als <code>\"-inf\"</code>. Der Monitor nutzt die Matrizen nach <code>stereo</code>; für andere Formate gilt die Referenz (ITU-R BS.775). Auch die ganzen Mixer-Einstellungen mit <code>presets</code> und <code>settings.downmix_set</code> werden gelesen.",
+  "The layer has changed in the meantime (another browser?). Close the editor and reopen it.": "Der Layer hat sich inzwischen geändert (anderer Browser?). Editor schliessen und neu öffnen.",
+  "The level was limited to −60 dB.": "Der Pegel wurde auf −60 dB begrenzt.",
+  "The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.": "Die Messung gilt für die ganze Datei, nicht nur für den gewählten Bereich. «Anwenden» setzt den Pegel auf Ziel minus gemessen.",
+  "The monitor stream did not appear (is MediaMTX running?)": "Der Monitor-Stream ist nicht erschienen (läuft MediaMTX?)",
+  "The player is running: the server rejects saving while anything is playing. Stop it first.": "Der Player läuft: Speichern wird vom Server abgelehnt, solange etwas spielt. Zuerst stoppen.",
+  "The preview stream did not appear (is MediaMTX running?)": "Der Vorhör-Stream ist nicht erschienen (läuft MediaMTX?)",
+  "The range is empty: Out must come after In.": "Der Bereich ist leer: Out muss nach In liegen.",
+  "The server requires a token for changes. It is only stored for this browser session.": "Der Server verlangt einen Token für Änderungen. Er wird nur in dieser Browser-Sitzung gespeichert.",
+  "The times of the points must be different and increasing.": "Die Zeiten der Punkte müssen verschieden sein und steigen.",
+  "There are no outputs yet.": "Es gibt noch keine Ausgänge.",
+  "There are no outputs yet. Create one first under «Outputs / Apply».": "Es gibt noch keine Ausgänge. Zuerst unter «Ausgänge / Apply» anlegen.",
+  "There is no cue-list player.": "Es gibt keinen Cue-List-Player.",
+  "These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.": "Diese Fades gelten beim Starten und Stoppen der Kachel. Fades am Anfang und Ende des gespielten Bereichs und die Kurve stehen im Wellenform-Editor.",
+  "This element cannot be assigned. Choose Go, Play, pad, Panic, level, Mute or Mode.": "Dieses Element lässt sich nicht zuordnen. Go, Play, Kachel, Panic, Pegel, Mute oder Mode wählen.",
+  "This file cannot be played": "Diese Datei ist nicht abspielbar",
+  "This player has no timecode. Set it up with «TC».": "Dieser Player hat keinen Timecode. Mit «TC» einrichten.",
+  "This player needs timecode (own mono LTC output)": "Dieser Player braucht Timecode (eigener LTC-Mono-Ausgang)",
+  "Time (s)": "Zeit (s)",
+  "Timecode active": "Timecode aktiv",
+  "Timecode keeps running": "Timecode läuft weiter",
+  "Timecode saved": "Timecode gespeichert",
+  "Timecode stops": "Timecode stoppt",
+  "Timecode: click for the large display": "Timecode: klicken für die Grossanzeige",
+  "To change the pads, playback of this cartwall will be stopped.": "Zum Ändern der Kacheln wird die Wiedergabe dieser Cartwall gestoppt.",
+  "Toggle mode": "Mode umschalten",
+  "Toggle: press to start, press again to stop": "Toggle: Druck startet, nochmal Druck stoppt",
+  "Tracks": "Spuren",
+  "UI text is English by default; German is a second language (dictionary DE, see \"i18n\").": "UI text is German (Swiss spelling, \"ss\" instead of \"ß\").",
+  "Upload files (WAV, 48 kHz)": "Dateien hochladen (WAV, 48 kHz)",
+  "Upload is locked in Show mode": "Upload ist im Show-Mode gesperrt",
+  "Value": "Wert",
+  "Waveform": "Wellenform",
+  "Waveform / Edit": "Wellenform / Bearbeiten",
+  "What should the player be able to do?": "Was soll der Player können?",
+  "Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.": "Welche Dateikanäle dieser Layer spielt, in dieser Reihenfolge (1-basiert), z. B. 7,8 oder 1-6. Leer = alle.",
+  "Zoom in": "Hineinzoomen",
+  "Zoom out": "Herauszoomen",
+  "all channels": "alle Kanäle",
+  "connected": "verbunden",
+  "connecting …": "verbinde …",
+  "disconnected": "getrennt",
+  "fading out": "ausklingend",
+  "fixed": "fest",
+  "loading …": "lädt …",
+  "locked": "gekoppelt",
+  "missing": "fehlt",
+  "muted": "stumm",
+  "no changes": "keine Änderung",
+  "no cue": "kein Cue",
+  "no device found": "kein Gerät gefunden",
+  "no mappings in the file": "keine Zuordnungen in der Datei",
+  "no timecode": "kein Timecode",
+  "none": "keine",
+  "not supported (Chrome or Edge, https or localhost)": "nicht unterstützt (Chrome oder Edge, https oder localhost)",
+  "off": "aus",
+  "on the pad: test play.": "auf der Kachel: Probe abspielen.",
+  "paused": "pausiert",
+  "ready": "bereit",
+  "running": "läuft",
+  "stopped": "gestoppt",
+  "tap again!": "nochmal tippen!",
+  "tap twice": "doppelt tippen",
+  "▶ Preview": "▶ Vorhören",
+};
+const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^«(.*?)» is used by (.*?) cue\\(s\\) \\((.*?)(.*?)\\)\\. The server rejects removing it while layers point to it\\. Mark it for removal anyway\\?$", "«$1» wird von $2 Cue(s) verwendet ($3$4). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?", "234"],
+  ["^The timecode is sent as an LTC signal on its own mono output \\(«(.*?) LTC»\\) and is routed in NMOS routing like any other source\\.$", "Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («$1 LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.", ""],
+  ["^Output «(.*?)» has (.*?) channels: panning needs 3, 6, 8, 10 or 12\\.$", "Ausgang «$1» hat $2 Kanäle: Panning braucht 3, 6, 8, 10 oder 12.", ""],
+  ["^No output with at least (.*?) channels\\. First create a suitable output under «Outputs / Apply»\\.$", "Kein Ausgang mit mindestens $1 Kanälen. Unter «Ausgänge / Apply» zuerst einen passenden Ausgang anlegen.", ""],
+  ["^This pad has (.*?) layers\\. Only the first is edited here, the others stay unchanged\\.$", "Diese Kachel hat $1 Layer. Hier wird der erste bearbeitet, die übrigen bleiben unverändert.", ""],
+  ["^«(.*?)» will be replaced by «(.*?)»\\. The current settings of the pad will be lost\\.$", "«$1» wird durch «$2» ersetzt. Die bisherigen Einstellungen der Kachel gehen verloren.", ""],
+  ["^(.*?) currently controls «(.*?)»\\. The new mapping replaces it\\.$", "$1 steuert bisher «$2». Die neue Zuordnung ersetzt sie.", "12"],
+  ["^Target (.*?) (.*?) − measured (.*?) (.*?) = (.*?) dB$", "Ziel $1 $2 − gemessen $3 $2 = $5 dB", ""],
+  ["^The level was limited to \\+12 dB \\(wanted (.*?) dB\\)\\. The target is not reached\\.$", "Der Pegel wurde auf +12 dB begrenzt (gewünscht $1 dB). Das Ziel wird nicht erreicht.", ""],
+  ["^Cannot be played: (.*?) kHz, only 48 kHz possible$", "Nicht abspielbar: $1 kHz, nur 48 kHz möglich", ""],
+  ["^«(.*?)»: now press the key or move the control \\(Esc cancels\\)\\.$", "«$1»: jetzt die Taste oder den Regler drücken (Esc bricht ab).", "1"],
+  ["^Cannot be played \\((.*?) kHz\\): (.*?)$", "Nicht abspielbar ($1 kHz): $2", ""],
+  ["^(.*?) channels do not fit on «(.*?)» \\((.*?) channels\\)\\.$", "$1 Kanäle passen nicht auf «$2» ($3 Kanäle).", ""],
+  ["^At this level the peak is at (.*?) dBFS: clipping possible\\.$", "Mit diesem Pegel liegt die Spitze bei $1 dBFS: Übersteuerung (Clipping) möglich.", ""],
+  ["^Azimuth (.*?)° \\(center 0°, right positive\\)$", "Azimut $1° (Mitte 0°, rechts positiv)", ""],
+  ["^Channels «(.*?)» do not fit the file \\((.*?) channels\\)\\.$", "Kanäle «$1» passen nicht zur Datei ($2 Kanäle).", ""],
+  ["^(.*?) pad\\(s\\) are outside the new grid and will be removed\\.$", "$1 Kachel(n) liegen ausserhalb des neuen Rasters und werden entfernt.", ""],
+  ["^(.*?) cannot be played \\((.*?) Hz, only 48 kHz\\)$", "$1 ist nicht abspielbar ($2 Hz, nur 48 kHz)", ""],
+  ["^«(.*?)» with (.*?) bank\\(s\\) will be deleted\\.$", "«$1» mit $2 Bank/Bänken wird gelöscht.", ""],
+  ["^«(.*?)» on cue (.*?) «(.*?)»$", "«$1» auf Cue $2 «$3»", ""],
+  ["^«(.*?)» with (.*?) cue\\(s\\) will be deleted\\.$", "«$1» mit $2 Cue(s) wird gelöscht.", ""],
+  ["^«(.*?)» with (.*?) pad\\(s\\) will be deleted\\.$", "«$1» mit $2 Kachel(n) wird gelöscht.", ""],
+  ["^Add player · (.*?) of (.*?): (.*?)$", "Player hinzufügen · $1 von $2: $3", "3"],
+  ["^Replace the current show with «(.*?)»\\? Continue\\?$", "Die aktuelle Show wird durch «$1» ersetzt. Fortfahren?", ""],
+  ["^Cue «(.*?)» created with (.*?) layer\\(s\\)$", "Cue «$1» mit $2 Layer(n) angelegt", ""],
+  ["^No output with at least (.*?) channels available\\.$", "Kein Ausgang mit mindestens $1 Kanälen vorhanden.", ""],
+  ["^(.*?) «(.*?)» created$", "$1 «$2» angelegt", ""],
+  ["^(.*?): only WAV, FLAC, MP3, AAC \\(m4a\\), Ogg$", "$1: nur WAV, FLAC, MP3, AAC (m4a), Ogg", ""],
+  ["^No output with at least (.*?) channels$", "Kein Ausgang mit mindestens $1 Kanälen", ""],
+  ["^(.*?) mapping\\(s\\) will be removed\\.$", "$1 Zuordnung(en) werden entfernt.", ""],
+  ["^«(.*?)» inserted as cue (.*?)$", "«$1» als Cue $2 eingefügt", ""],
+  ["^«(.*?)» will be removed from this pad\\.$", "«$1» wird von dieser Kachel entfernt.", ""],
+  ["^Channels: e\\.g\\. «7,8» or «1-6», at most (.*?)$", "Kanäle: z. B. «7,8» oder «1-6», höchstens $1", ""],
+  ["^«(.*?)» will be deleted from the library\\.$", "«$1» wird aus der Mediathek gelöscht.", ""],
+  ["^(.*?): only WAV files are supported$", "$1: nur WAV-Dateien werden unterstützt", ""],
+  ["^Peak (.*?) · Loudness (.*?) \\(whole file\\)$", "Spitze $1 · Lautheit $2 (ganze Datei)", ""],
+  ["^(.*?) ← (.*?)$", "$1 ← $2", "12"],
+  ["^«(.*?)» is on pad (.*?)$", "«$1» liegt auf Kachel $2", ""],
+  ["^Peak after level: (.*?) dBFS$", "Spitze nach Pegel: $1 dBFS", ""],
+  ["^Mapping (.*?): control invalid$", "Zuordnung $1: Steuerelement ungültig", ""],
+  ["^Surround pan: (.*?)$", "Surround-Pan: $1", ""],
+  ["^Not assigned: (.*?)$", "Nicht zugeordnet: $1", ""],
+  ["^Assign tracks: (.*?)$", "Spuren zuordnen: $1", ""],
+  ["^Mapping (.*?): target invalid$", "Zuordnung $1: Ziel ungültig", ""],
+  ["^(.*?) renamed$", "$1 umbenannt", ""],
+  ["^(.*?) channels(.*?)\\.$", "$1 Kanäle$2.", ""],
+  ["^\\(to stereo from: (.*?)\\)\\.$", "(nach Stereo aus: $1).", ""],
+  ["^(.*?) file\\(s\\) uploaded$", "$1 Datei(en) hochgeladen", ""],
+  ["^(.*?) removed$", "$1 entfernt", ""],
+  ["^Waveform of (.*?)$", "Wellenform von $1", ""],
+  ["^Downmix «(.*?)» loaded$", "Downmix «$1» geladen", ""],
+  ["^«(.*?)» as cue$", "«$1» als Cue", ""],
+  ["^Pad (.*?) · Settings$", "Kachel $1 · Einstellungen", ""],
+  ["^File for pad (.*?)$", "Datei für Kachel $1", ""],
+  ["^\\((.*?) points\\)$", "($1 Punkte)", ""],
+  ["^(.*?) new$", "$1 neu", ""],
+  ["^● (.*?) listening live$", "● $1 Hörer live", ""],
+  ["^(.*?) channels`$", "$1 Kanäle`", ""],
+  ["^Error (.*?)$", "Fehler $1", ""],
+  ["^Error (.*?)$", "Fehler $1", ""],
+  ["^all \\((.*?)\\)$", "alle ($1)", ""],
+];
+const DE_PREFIXES = [   // text that starts with a fixed part and goes on with a message
+  ["Access denied:", "Zugriff verweigert:"],
+  ["Active:", "Aktiv:"],
+  ["Could not load the waveform:", "Wellenform konnte nicht geladen werden:"],
+  ["Deleted:", "Gelöscht:"],
+  ["File missing:", "Datei fehlt:"],
+  ["File not in the library:", "Datei nicht in der Mediathek:"],
+  ["Import failed:", "Import fehlgeschlagen:"],
+  ["Key:", "Schlüssel:"],
+  ["Output missing:", "Ausgang fehlt:"],
+  ["Unexpected error:", "Unerwarteter Fehler:"],
+];
+const DE_MAP = new Map(Object.entries(DE));
+const DE_RE = DE_PATTERNS.map(([src, tpl, fl]) => [new RegExp(src, 's'), tpl, fl]);
+const DE_ACT = { Resume: 'Weiter', Stop: 'Stopp', 'Next cue': 'Nächster Cue', 'Previous cue': 'Voriger Cue' };
+const DE_TC = { 'Free-run': 'Free-Run', locked: 'gekoppelt', 'follows playback': 'folgt der Wiedergabe', running: 'läuft', stopped: 'gestoppt' };
+/** Patterns that need code: decimal commas, plurals, parts that are translated on their own. */
+const DE_MANUAL = [
+  [/^(\S+(?: DF)?) fps · (Free-run|locked|follows playback) · (running|stopped)$/, m => `${m[1].replace('.', ',')} fps · ${DE_TC[m[2]]} · ${DE_TC[m[3]]}`],
+  [/^(.*) \(maximum \+12 dB\)$/s, m => `${trDe(m[1])} (Maximum +12 dB)`],
+  [/^Apply: (.+)$/s, m => 'Apply: ' + m[1].split(', ').map(trDe).join(', ')],
+  [/^(\d+) devices? connected$/, m => `${m[1]} Gerät${m[1] > 1 ? 'e' : ''} verbunden`],
+  [/^(\d+) mapping\(s\) imported(?:, (\d+) discarded: (.*))?$/s, m => `${m[1]} Zuordnung(en) importiert` + (m[2] ? `, ${m[2]} verworfen: ${trDe(m[3])}` : '')],
+  [/^«(.*?)» is used by (\d+) cue\(s\) \((.*)\)\. The server rejects removing it while layers point to it\. Mark it for removal anyway\?$/s,
+    m => `«${m[1]}» wird von ${m[2]} Cue(s) verwendet (${m[3].replace(/ \/ Pad «/g, ' / Kachel «')}). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?`],
+  [/^Pan: (.*)$/s, m => 'Pan: ' + trDe(m[1])],
+  [/^(.*) \((\d+) points\)$/s, m => `${m[1]} (${m[2]} Punkte)`],
+];
+/** Names of controls and targets in the controls dialog ("Player: Cue 2 play", "Key Ctrl+Space"). */
+function deFragment(t) {
+  let m;
+  if ((m = /^(.*?): Cue (\d+) (select|play)$/s.exec(t))) return `${m[1]}: Cue ${m[2]} ${m[3] === 'select' ? 'wählen' : 'abspielen'}`;
+  if ((m = /^(.*?): Cue (\d+) Layer (\d+) (Level|Mute)$/s.exec(t))) return `${m[1]}: Cue ${m[2]} Layer ${m[3]} ${m[4] === 'Level' ? 'Pegel' : 'Mute'}`;
+  if ((m = /^(.*?): Pad «(.*)»$/s.exec(t))) return `${m[1]}: Kachel «${m[2]}»`;
+  if ((m = /^(.*?): (Resume|Stop|Next cue|Previous cue)$/s.exec(t))) return `${m[1]}: ${DE_ACT[m[2]]}`;
+  if ((m = /^Key ((?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:Cmd\+)?)(\S{1,12})$/.exec(t))) return 'Taste ' + m[1].replace('Ctrl+', 'Strg+').replace('Shift+', 'Umschalt+') + (m[2] === 'Space' ? 'Leertaste' : m[2]);
+  if ((m = /^(CC|Note|Pitch Bend)( \d+)? · Channel (\d+)$/.exec(t))) return `${m[1]}${m[2] || ''} · Kanal ${m[3]}`;
+  return undefined;
+}
+function deLookup(t) {
+  let d = DE_MAP.get(t);
+  if (d !== undefined) return d;
+  for (const [re, f] of DE_MANUAL) { const m = re.exec(t); if (m) return f(m); }
+  for (const [re, tpl, fl] of DE_RE) {
+    const m = re.exec(t);
+    if (m) return tpl.replace(/\$(\d)/g, (_, i) => fl.includes(i) ? trDe(m[i]) : m[i]);
+  }
+  for (const [en, de] of DE_PREFIXES) if (t === en || t.startsWith(en + ' ')) return de + (t.length > en.length ? ' ' + trDe(t.slice(en.length + 1)) : '');
+  return deFragment(t);
+}
+const deMemo = new Map();
+/** English -> German (whitespace around the text is kept; unknown text stays as it is). */
+function trDe(s) {
+  if (typeof s !== 'string' || !/[A-Za-z]{2}/.test(s) && !DE_MAP.has(s.trim())) return s;   // numbers, times, symbols
+  let r = deMemo.get(s);
+  if (r === undefined) {
+    const t = s.trim(), d = deLookup(t);
+    r = d === undefined ? s : s.slice(0, s.indexOf(t)) + d + s.slice(s.indexOf(t) + t.length);
+    if (deMemo.size > 3000) deMemo.clear();
+    deMemo.set(s, r);
+  }
+  return r;
+}
+/** For strings that never reach the DOM as text (confirm and the like). */
+function tr(s) { return lang === 'de' ? trDe(s) : s; }
+
+/* ---- the translator: text nodes, attributes, text with inline markup ---- */
+const ATTR_REC = new WeakMap();      // element -> {attr: {src, out}}
+const HTML_REC = new WeakMap();      // element -> {src, out}
+const TR_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+const TR_INLINE = new Set(['B', 'I', 'EM', 'STRONG', 'CODE', 'KBD', 'SMALL', 'SUB', 'SUP']);
+const TR_SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA']);
+const isBtnInput = el => el.tagName === 'INPUT' && /^(button|submit|reset)$/.test(el.type);
+
+function trText(n) {
+  const cur = n.data, rec = TXT.get(n);
+  const src = rec && cur === rec.out ? rec.src : cur;          // the app wrote new text: that is the new source
+  const out = lang === 'de' ? trDe(src) : src;
+  if (out !== cur) n.data = out;
+  if (out !== src) TXT.set(n, { src, out }); else if (rec) TXT.delete(n);
+}
+function trAttr(el, name) {
+  const cur = el.getAttribute(name);
+  if (cur == null) return;
+  let recs = ATTR_REC.get(el);
+  const rec = recs && recs[name];
+  const src = rec && cur === rec.out ? rec.src : cur;
+  const out = lang === 'de' ? trDe(src) : src;
+  if (out !== cur) el.setAttribute(name, out);
+  if (out !== src) { if (!recs) ATTR_REC.set(el, recs = {}); recs[name] = { src, out }; } else if (rec) delete recs[name];
+}
+/** An element whose children are text and inline markup only, like "Use <b>+ Player</b> to ...". */
+function inlineText(e) {
+  if (!e.firstElementChild) return false;
+  let text = false;
+  for (const c of e.childNodes) {
+    if (c.nodeType === 1) { if (!TR_INLINE.has(c.tagName)) return false; }
+    else if (c.nodeType === 3 && c.data.trim()) text = true;
+  }
+  return text;
+}
+function trHtml(e) {
+  const cur = e.innerHTML, rec = HTML_REC.get(e);
+  const src = rec && cur === rec.out ? rec.src : cur;
+  const t = src.trim(), d = lang === 'de' ? DE_MAP.get(t) : undefined;
+  if (d !== undefined) {
+    const out = src.slice(0, src.indexOf(t)) + d + src.slice(src.indexOf(t) + t.length);
+    if (out !== cur) e.innerHTML = out;
+    HTML_REC.set(e, { src, out });
+    return true;
+  }
+  if (rec) { if (cur !== src) e.innerHTML = src; HTML_REC.delete(e); }
+  return false;
+}
+function trWalk(n) {
+  if (n.nodeType === 3) { trText(n); return; }
+  if (n.nodeType !== 1 || TR_SKIP.has(n.tagName) || n.getAttribute('translate') === 'no') return;
+  for (const a of TR_ATTRS) if (n.hasAttribute(a)) trAttr(n, a);
+  if (isBtnInput(n)) trAttr(n, 'value');
+  if ((lang === 'de' || HTML_REC.has(n)) && inlineText(n) && trHtml(n)) return;
+  for (let c = n.firstChild; c; c = c.nextSibling) trWalk(c);
+}
+
+let trObs = null, trQueue = [], trFrame = 0;
+function trFlush() {
+  trFrame = 0;
+  const recs = trQueue; trQueue = [];
+  const done = new Set();
+  for (const r of recs) {
+    const t = r.target;
+    if (!t.isConnected) continue;
+    if (r.type === 'characterData') trText(t);
+    else if (r.type === 'attributes') { if (r.attributeName !== 'value' || isBtnInput(t)) trAttr(t, r.attributeName); }
+    else if (t.nodeType === 1 && inlineText(t) && trHtml(t)) continue;        // text with inline markup as a whole
+    else for (const n of r.addedNodes) if (n.isConnected && !done.has(n)) { done.add(n); trWalk(n); }
+  }
+  trObs.takeRecords();                                          // drop the records of our own writes
+}
+function setLang(l, user) {
+  lang = l === 'de' ? 'de' : 'en';
+  document.documentElement.lang = lang;
+  if (user) { try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* private mode */ } }
+  $$('#langSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  if (!trObs) trObs = new MutationObserver(recs => { trQueue.push(...recs); if (!trFrame) trFrame = requestAnimationFrame(trFlush); });
+  trObs.disconnect(); trQueue = []; deMemo.clear();
+  if (lang === 'de' || user) trWalk(document.body);             // English at start needs no pass
+  if (lang === 'de') trObs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [...TR_ATTRS, 'value'] });
+}
+function initialLang() {
+  try { const v = localStorage.getItem(LANG_KEY); if (v === 'en' || v === 'de') return v; } catch (e) { /* storage blocked */ }
+  return (navigator.language || '').toLowerCase().startsWith('de') ? 'de' : 'en';
+}
+$('#langSwitch').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== lang) setLang(b.dataset.lang, true); });
+
+/* =====================================================================
  * 10. Boot
  * ===================================================================== */
-window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Unerwarteter Fehler: ' + (e.reason && e.reason.message || e.reason), 'err'); });
+window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Unexpected error: ' + (e.reason && e.reason.message || e.reason), 'err'); });
 if (window.innerWidth < 1200) { $('#lib').hidden = true; $('#btnLib').setAttribute('aria-pressed', 'false'); }
+setLang(initialLang(), false);
 renderLibrary();
 refreshState();
 refreshLibrary();
