@@ -425,7 +425,7 @@ body.cwfull #lib{z-index:5}
         <input type="text" id="libSearch" placeholder="Suchen …" autocomplete="off" aria-label="Mediathek durchsuchen">
         <button id="btnUpload" class="lock" title="Dateien hochladen (WAV, 48 kHz)">Upload</button>
       </div>
-      <input type="file" id="fileInput" multiple accept=".wav,audio/wav,audio/x-wav" hidden>
+      <input type="file" id="fileInput" multiple accept=".wav,.flac,.mp3,.aac,.m4a,.mp4,.ogg,.oga,audio/*" hidden>
     </div>
     <div id="uploads"></div>
     <ul id="files"></ul>
@@ -2460,7 +2460,7 @@ function renderLibrary() {
   const ul = $('#files');
   ul.innerHTML = list.length ? list.map(f => `<li class="file${f.playable ? '' : ' bad'}" data-name="${esc(f.name)}" draggable="${f.playable}">
       <div class="fname" title="${esc(f.name)}">${esc(f.name)}</div>
-      <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
+      <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
       <div class="facts">${f.playable ? '<button data-act="fadd" title="Als Cue zu einem Player hinzufügen">+ Cue</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Datei löschen">${ic('x')}</button></div>
       ${f.playable ? '' : `<div class="reason">Nicht abspielbar: ${(f.sample_rate / 1000).toFixed(1)} kHz, nur 48 kHz möglich</div>`}</li>`).join('')
     : `<li class="empty">${lib.loaded ? (lib.files.length ? 'Keine Treffer' : 'Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.') : 'lädt …'}</li>`;
@@ -2517,8 +2517,8 @@ async function uploadFiles(files) {
     item.innerHTML = `<div class="n"></div><div class="bar"><i></i></div>`;
     $('.n', item).textContent = file.name;
     $('#uploads').appendChild(item);
-    if (!/\.wav$/i.test(file.name)) {
-      item.classList.add('err'); $('.n', item).textContent = file.name + ': nur .wav-Dateien';
+    if (!/\.(wav|flac|mp3|aac|m4a|mp4|ogg|oga)$/i.test(file.name)) {
+      item.classList.add('err'); $('.n', item).textContent = file.name + ': nur WAV, FLAC, MP3, AAC (m4a), Ogg';
       toast(`${file.name}: nur WAV-Dateien werden unterstützt`, 'err');
       setTimeout(() => item.remove(), 6000); continue;
     }

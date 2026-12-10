@@ -94,7 +94,7 @@ impl ClipCache {
         if let Some(c) = self.get(name) {
             return Ok(c);
         }
-        let clip = Clip::from_wav(&self.dir.join(name))
+        let clip = Clip::from_file(&self.dir.join(name))
             .map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
         let clip = Arc::new(clip);
         self.clips
