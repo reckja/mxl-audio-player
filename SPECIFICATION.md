@@ -401,7 +401,7 @@ Die Plattform betreibt Medienfunktionen als Container auf Kubernetes (Helm, Imag
 Die Plattform setzt Bildschirme aus Kacheln zusammen; eine Kachel ist das UI einer Funktion oder eines ihrer Widgets.
 
 - `GET /widgets` liefert eine Liste `{id, title, params (JSON-Schema), min_size {w, h}, version}`.
-- `GET /widget/<id>?<params>&theme=dark|light|transparent` rendert genau eine Komponente im selben Origin und mit derselben Anmeldung wie die App (`transparent` = kein eigener Hintergrund).
+- `GET /widget/<id>?<params>&theme=auto|dark|light|transparent` rendert genau eine Komponente im selben Origin und mit derselben Anmeldung wie die App (`transparent` = kein eigener Hintergrund).
 - Einbetten erlaubt die Funktion nur den Origins aus `WIDGET_FRAME_ANCESTORS` (Header `Content-Security-Policy: frame-ancestors …`, **kein** `X-Frame-Options`); die Plattform setzt die Variable. Ohne sie: nur `'self'`. Ein ungültiger Wert beendet mit Exit-Code 78.
 - CORS auf `/widgets` nur für diese Origins, mit `Vary: Origin`, und nie zusätzlich die CORS-Header der API (zwei `Access-Control-Allow-Origin` lässt der Browser scheitern).
 - Falscher Parameter → 400, unbekannte ID → 404, alles ausser GET auf `/widgets` → 405 mit `Allow: GET`.
