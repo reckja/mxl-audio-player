@@ -8,7 +8,7 @@ The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German,
 
 ## Status
 
-Steps 0 to 4 (first part): engine core, NMOS node, outputs with Apply, health and metrics, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`), a first web UI at `/` (outputs and Apply, cue-list players, Go and transport, meters, file library with upload). Cartwall, waveform editing, timecode, preview, show save/load and MIDI follow.
+Steps 0 to 4 (first part): engine core, NMOS node, outputs with Apply, health and metrics, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`, described in `docs/api.md`), a first web UI at `/` (outputs and Apply, cue-list players, Go and transport, meters, file library with upload). Cartwall, waveform editing, timecode, preview, show save/load and MIDI follow.
 
 Try it (needs libmxl; see `docker/Dockerfile` for how it is built):
 
