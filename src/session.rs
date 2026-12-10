@@ -156,6 +156,11 @@ pub struct LayerDef {
     pub fade_out_ms: u32,
     #[serde(default)]
     pub curve: crate::model::Curve,
+    /// Channels of the file the layer plays, counted from 0, in this order (for example
+    /// `[6, 7]` the seventh and eighth of a polyphonic file; `[0, 0]` a mono channel on
+    /// both sides). Default: all channels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<Vec<u8>>,
 }
 
 fn one() -> f32 {
@@ -648,10 +653,31 @@ impl Session {
                         out.key
                     )));
                 }
-                if clip.channels > out.channels {
+                let width = match &l.channels {
+                    None => clip.channels,
+                    Some(m) => {
+                        if m.is_empty() || m.len() > crate::model::MAX_CHANNELS {
+                            return Err(Error::Invalid(format!(
+                                "{}: pick 1 to {} channels",
+                                l.file,
+                                crate::model::MAX_CHANNELS
+                            )));
+                        }
+                        if let Some(bad) = m.iter().find(|c| usize::from(**c) >= clip.channels) {
+                            return Err(Error::Invalid(format!(
+                                "{} has {} channels, there is no channel {}",
+                                l.file,
+                                clip.channels,
+                                u32::from(*bad) + 1
+                            )));
+                        }
+                        m.len()
+                    }
+                };
+                if width > out.channels {
                     return Err(Error::Invalid(format!(
-                        "{} has {} channels, output {} only {}",
-                        l.file, clip.channels, out.key, out.channels
+                        "{}: {} channels do not fit output {} ({} channels)",
+                        l.file, width, out.key, out.channels
                     )));
                 }
                 if l.fade_in_ms > MAX_FADE_MS || l.fade_out_ms > MAX_FADE_MS {
@@ -827,6 +853,7 @@ impl Session {
             spec.fade_in = l.fade_in_ms.saturating_mul(48);
             spec.fade_out = l.fade_out_ms.saturating_mul(48);
             spec.curve = l.curve;
+            spec.channels = l.channels.clone();
             layers.push(spec);
         }
         let cue = Cue { layers };
@@ -1577,6 +1604,7 @@ pub(crate) mod tests {
                 fade_in_ms: 0,
                 fade_out_ms: 0,
                 curve: Default::default(),
+                channels: None,
             }],
         }
     }
@@ -2282,5 +2310,82 @@ mod timecode_tests {
         s.panic().unwrap();
         std::thread::sleep(Duration::from_millis(400));
         assert!(tc(&s).1, "still running after the fade tail is gone");
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::tests::*;
+    use super::*;
+
+    fn poly(dir: &std::path::Path) {
+        // eight channels, every channel a constant: 0.1 * (channel + 1)
+        let spec = hound::WavSpec {
+            channels: 8,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut w = hound::WavWriter::create(dir.join("poly.wav"), spec).unwrap();
+        for _ in 0..48_000 {
+            for c in 0..8 {
+                w.write_sample(0.1 * (c + 1) as f32).unwrap();
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    fn layer(ch: Option<Vec<u8>>, output: &str) -> LayerDef {
+        LayerDef {
+            channels: ch,
+            ..cue("x", "poly.wav", output).layers[0].clone()
+        }
+    }
+
+    #[test]
+    fn a_layer_plays_the_channels_it_is_given_in_that_order() {
+        let (mut s, d, rec) = session();
+        poly(d.path());
+        s.clips().load("poly.wav").unwrap();
+        s.create_player("p1", "P").unwrap();
+        // eight channels do not fit the stereo output, a pair does, in any order (the recorder sees the first channel of each output)
+        let all = CueDef {
+            name: "a".into(),
+            layers: vec![layer(None, "main")],
+        };
+        assert!(matches!(
+            s.set_cues("p1", vec![all]),
+            Err(Error::Invalid(_))
+        ));
+        for bad in [Some(vec![]), Some(vec![8]), Some(vec![0, 1, 2])] {
+            let c = CueDef {
+                name: "a".into(),
+                layers: vec![layer(bad, "main")],
+            };
+            assert!(matches!(s.set_cues("p1", vec![c]), Err(Error::Invalid(_))));
+        }
+        let c = CueDef {
+            name: "a".into(),
+            layers: vec![layer(Some(vec![6, 4]), "main"), layer(Some(vec![2]), "aux")],
+        };
+        s.set_cues("p1", vec![c]).unwrap();
+        s.start("p1", None, false).unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            let got = rec.0.lock().unwrap().clone();
+            if got.iter().any(|v| (v - 0.7).abs() < 1e-5) {
+                assert!(
+                    got.iter().any(|v| (v - 0.3).abs() < 1e-5),
+                    "channel 3 on aux"
+                );
+                assert!(
+                    !got.iter().any(|v| (v - 0.1).abs() < 1e-5),
+                    "channel 1 is not played"
+                );
+                break;
+            }
+            assert!(Instant::now() < until, "no audio");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

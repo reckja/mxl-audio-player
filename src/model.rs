@@ -79,9 +79,17 @@ pub struct LayerSpec {
     pub fade_in: u32,
     pub fade_out: u32,
     pub curve: Curve,
+    /// Which channels of the clip the layer plays, in this order (`None`: all, as they are).
+    /// A polyphonic file can feed several outputs, one layer per group of channels.
+    pub channels: Option<Vec<u8>>,
 }
 
 impl LayerSpec {
+    /// Channels the layer delivers to its output.
+    pub fn width(&self) -> usize {
+        self.channels.as_ref().map_or(self.clip.channels, Vec::len)
+    }
+
     /// The whole clip, unity gain.
     pub fn new(clip: Arc<Clip>, output: usize) -> Self {
         let out_frame = clip.frames;
@@ -95,6 +103,7 @@ impl LayerSpec {
             fade_in: 0,
             fade_out: 0,
             curve: Curve::Linear,
+            channels: None,
         }
     }
 
