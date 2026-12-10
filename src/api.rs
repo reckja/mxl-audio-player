@@ -59,6 +59,13 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/preview/{session}/pause", post(preview_pause))
         .route("/preview/{session}/resume", post(preview_resume))
         .route("/preview/{session}/seek", post(preview_seek))
+        .route("/monitor", get(monitor_info))
+        .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
+        .route("/players/{id}/live-mute", put(put_live_mute))
+        .route(
+            "/downmix",
+            get(get_downmix).put(put_downmix).delete(delete_downmix),
+        )
         .route("/library", get(get_library))
         .route(
             "/library/{*name}",
@@ -526,6 +533,106 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
     Ok(Json(serde_json::to_value(endpoint).unwrap_or_default()))
 }
 
+// ---- monitor (listening to the live playback) ------------------------------------
+
+#[derive(Deserialize, Default)]
+struct MonitorBody {
+    /// Every player, also those added later.
+    #[serde(default)]
+    all: bool,
+    /// Or these players.
+    #[serde(default)]
+    players: Vec<String>,
+}
+
+/// Who listens: browsers now, and per player how many.
+async fn monitor_info(State(app): Shared) -> Json<Value> {
+    let (n, per) = app.previews.listeners();
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    let players: serde_json::Map<String, Value> = s
+        .groups()
+        .into_iter()
+        .map(|(id, g)| (id, json!(per[usize::from(g)])))
+        .collect();
+    Json(json!({ "listeners": n, "players": players }))
+}
+
+/// Start the monitor of a browser session, or change what it listens to. With nothing selected the
+/// stream ends. The browser connects by WHEP to what the answer names (same as the preview), and
+/// sends the preview keepalive for the session id.
+async fn monitor_put(
+    State(app): Shared,
+    Path(session): Path<String>,
+    Json(b): Json<MonitorBody>,
+) -> Reply {
+    let mut wanted = crate::preview::monitor::Wanted::none();
+    wanted.all = b.all;
+    {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        for id in &b.players {
+            wanted.groups[usize::from(s.group_of(id)?)] = true;
+        }
+    }
+    if wanted.is_empty() {
+        let _ = app.previews.stop(&session);
+        return ok();
+    }
+    let hub = app.previews.hub(&app.shared)?;
+    if hub.set_wanted(&session, wanted) {
+        return Ok(Json(
+            serde_json::to_value(app.previews.endpoint(&session)).unwrap_or_default(),
+        ));
+    }
+    let feed = crate::preview::monitor::Feed::new(wanted);
+    hub.register(&session, feed.clone());
+    let endpoint = app.previews.start_live(&session, feed)?;
+    Ok(Json(serde_json::to_value(endpoint).unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct LiveMuteBody {
+    on: bool,
+}
+
+/// «Live stumm» of a player (also in show mode).
+async fn put_live_mute(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<LiveMuteBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_live_mute(&id, b.on))?;
+    app.publish_state();
+    ok()
+}
+
+fn stored_downmix(app: &AppState) -> crate::downmix::Downmix {
+    app.state_dir
+        .as_ref()
+        .and_then(|d| crate::state::load_downmix(d))
+        .unwrap_or_else(crate::downmix::defaults)
+}
+
+async fn get_downmix(State(app): Shared) -> Json<Value> {
+    Json(serde_json::to_value(stored_downmix(&app)).unwrap_or_default())
+}
+
+async fn put_downmix(State(app): Shared, Json(d): Json<crate::downmix::Downmix>) -> Reply {
+    d.validate().map_err(Error::Invalid)?;
+    if let Some(dir) = &app.state_dir {
+        crate::state::save_downmix(dir, &d).map_err(Error::Engine)?;
+    }
+    d.apply(&app.shared);
+    ok()
+}
+
+async fn delete_downmix(State(app): Shared) -> Reply {
+    if let Some(dir) = &app.state_dir {
+        let _ = std::fs::remove_file(dir.join("downmix.json"));
+    }
+    crate::downmix::defaults().apply(&app.shared);
+    ok()
+}
+
 async fn preview_status(State(app): Shared, Path(session): Path<String>) -> Reply {
     Ok(Json(
         serde_json::to_value(app.previews.status(&session)?).unwrap_or_default(),
@@ -833,12 +940,15 @@ pub async fn ticker(app: Arc<AppState>) {
             let changed = s.poll();
             let meters = s.meters();
             let snap = s.snapshot();
+            let (listeners, per) = app.previews.listeners();
             let players: Vec<Value> = snap
                 .players
                 .iter()
                 .map(|p| {
                     json!({
                         "id": p.id,
+                        "live_mute": p.live_mute,
+                        "monitoring": per[usize::from(p.group)],
                         "state": p.state,
                         "active": p.active,
                         "timecode": p.timecode.as_ref().map(|t| json!({ "value": t.value, "running": t.running })),
@@ -847,7 +957,7 @@ pub async fn ticker(app: Arc<AppState>) {
                 .collect();
             (
                 changed,
-                json!({ "type": "tick", "players": players, "meters": meters }),
+                json!({ "type": "tick", "players": players, "meters": meters, "monitor_listeners": listeners }),
             )
         };
         if changed {
@@ -883,6 +993,10 @@ async fn openapi() -> Json<Value> {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
             "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,channel,offset}; the answer says where to WHEP-connect", true) },
+            "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
+            "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
+            "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
+            "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix {format: mxl-audio-player-downmix, version: 1, layouts: {\"6\": {left: [..], right: [..]}}}", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
@@ -1183,6 +1297,74 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn monitor_live_mute_and_downmix_api() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"P"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        // «Live stumm» is in the state and can be set
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/live-mute",
+            json!({"on":true}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, b) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(b["players"][0]["live_mute"], true);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/nope/live-mute",
+            json!({"on":true}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        // a monitor for an unknown player is refused; for a known one it starts a stream
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/monitor/s1-mon",
+            json!({"players":["nope"]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/monitor/s1-mon",
+            json!({"players":["p1"]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["path"], "mxl-audio-player/s1-mon");
+        let (_, b) = call(&app, "GET", "/api/v1/monitor", Value::Null, None).await;
+        assert!(b["players"]["p1"].is_number(), "{b}");
+        let (st, _) = call(&app, "PUT", "/api/v1/monitor/s1-mon", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        // downmix: defaults, a valid change, a wrong one
+        let (_, b) = call(&app, "GET", "/api/v1/downmix", Value::Null, None).await;
+        assert_eq!(b["layouts"]["6"]["left"].as_array().unwrap().len(), 6);
+        let bad = json!({"format":"mxl-audio-player-downmix","version":1,"layouts":{"6":{"left":[1],"right":[1]}}});
+        let (st, _) = call(&app, "PUT", "/api/v1/downmix", bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let good = json!({"format":"mxl-audio-player-downmix","version":1,"layouts":{"3":{"left":[1,0,0.5],"right":[0,1,0.5]}}});
+        let (st, _) = call(&app, "PUT", "/api/v1/downmix", good, None).await;
+        assert_eq!(st, StatusCode::OK);
     }
 
     #[tokio::test]

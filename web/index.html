@@ -63,13 +63,13 @@ body.show .edit-only{display:none!important}
 body.show .cue .grip{display:flex!important;visibility:hidden}
 
 /* ---------- header ---------- */
-#top{display:flex;align-items:center;gap:14px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:relative}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:relative}
 #top::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--mode)}
 body.show #top{background:linear-gradient(#2b2212,#1d1a14)}
 .brand{display:flex;align-items:baseline;gap:10px;margin-right:6px}
 .brand b{white-space:nowrap;font-size:17px;letter-spacing:.14em;text-transform:uppercase;font-weight:650}
 .brand span{color:var(--dim);font-size:12px;letter-spacing:.08em}
-.seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:#10141a}
+.seg{display:inline-flex;flex:none;border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:#10141a}
 .seg button{border:0;border-radius:0;min-width:92px;background:transparent;font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
 .seg button[aria-pressed=true][data-mode=edit]{background:#27496b;color:#fff}
 .seg button[aria-pressed=true][data-mode=show]{background:var(--show);color:#1b1304}
@@ -120,8 +120,8 @@ main{flex:1;overflow:auto;min-width:0;padding:14px 16px 18px}
 /* ---------- player card ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card.playing{border-color:#2d6e56}
-.chead{display:flex;align-items:center;gap:8px}
-.chead h3{margin:0;font-size:17px;font-weight:650;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.chead h3{margin:0;font-size:17px;font-weight:650;flex:1 1 140px;min-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:3px 8px;border-radius:99px;background:var(--raised2);color:var(--dim)}
 .badge.playing{background:#17382c;color:var(--run)}
 .badge.paused{background:#3a2e14;color:var(--warn)}
@@ -394,6 +394,10 @@ body.cwfull #lib{z-index:5}
   .cue .cdur,.cue .cstat{display:none}
   .cwgrid{gap:6px}
 }
+#monCount{font-size:12px;color:var(--run);white-space:nowrap}
+button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:#17433a;border-color:var(--run);color:#fff}
+button.lm.on{background:#5a1f1c;border-color:var(--danger);color:#fff}
+.card.livemuted{outline:2px solid var(--danger)}
 </style>
 </head>
 <body class="edit">
@@ -408,6 +412,8 @@ body.cwfull #lib{z-index:5}
   </div>
   <button id="panic" title="Doppelt tippen: alles stoppen"><span>PANIC</span><small>doppelt tippen</small></button>
   <div class="spacer"></div>
+  <button id="btnMonAll" aria-pressed="false" title="Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören">Monitor</button>
+  <span id="monCount" hidden title="Browser, die gerade live mithören"></span>
   <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)">Learn</button>
   <button id="btnControls" title="Zuordnungen von MIDI und Tastatur">Steuerung</button>
   <button id="btnWf" class="show-only" aria-pressed="false" title="Wellenformen in den geöffneten Cues anzeigen oder ausblenden">Wellenform</button>
@@ -654,11 +660,13 @@ function applyTick(m) {
     const p = player(t.id);
     if (!p) continue;
     p.state = t.state; p.active = t.active || [];
+    p.live_mute = t.live_mute; p.monitoring = t.monitoring;
     if (t.timecode && p.timecode) Object.assign(p.timecode, t.timecode);
     const c = cards.get(p.id);
     if (c) paintPlayer(c, p, false);
   }
   paintMeters(m.meters || {});
+  Mon.listeners(m.monitor_listeners || 0);
 }
 
 /* ---- WebSocket with automatic reconnect ---- */
@@ -768,6 +776,8 @@ function createCard(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
+      <button data-act="mon" aria-pressed="false" title="Diesen Player hier im Browser mithören (er spielt weiter live)">Monitor</button>
+      <button data-act="livemute" class="lm" aria-pressed="false" title="Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören">Live stumm</button>
       <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
       <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
@@ -946,8 +956,15 @@ function usersOf(key) {
     || (p.cues || []).some(c => c.layers.some(l => l.output === key))
     || (p.banks || []).some(b => b.pads.some(pd => pd.cue.layers.some(l => l.output === key))));
 }
+function paintMon(c, p) {
+  const m = $('[data-act=mon]', c.el), l = $('[data-act=livemute]', c.el);
+  if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt(m, 'Monitor' + (p.monitoring ? ' · ' + p.monitoring : '')); }
+  if (l) { l.setAttribute('aria-pressed', String(!!p.live_mute)); l.classList.toggle('on', !!p.live_mute); }
+  c.el.classList.toggle('livemuted', !!p.live_mute);
+}
 function paintPlayer(c, p, full) {
   c.el.style.setProperty('--pc', playerColor(p.id));
+  paintMon(c, p);
   paintTc(c, p);
   if (c.kind === 'cartwall') return paintCw(c, p);
   const r = c.refs, st = p.state;
@@ -1037,6 +1054,8 @@ host.addEventListener('click', async e => {
       syncCard(cards.get(p.id), p, true);
       return;
     }
+    case 'mon': return Mon.toggle(p.id);
+    case 'livemute': return done(call('PUT', base + '/live-mute', { on: !p.live_mute }));
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
     case 'rename': {
@@ -1366,6 +1385,8 @@ function createCw(p) {
     <div class="chead">
       <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: klicken für die Grossanzeige"><span class="v" data-r="tcv">--:--:--:--</span></div>
+      <button data-act="mon" aria-pressed="false" title="Diesen Player hier im Browser mithören (er spielt weiter live)">Monitor</button>
+      <button data-act="livemute" class="lm" aria-pressed="false" title="Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören">Live stumm</button>
       <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
       <button class="cw-stop" data-act="stop" title="Alles auf dieser Cartwall stoppen">${ic('stop')} Stopp</button>
       <button data-cw="full" title="Vollbild">${ic('full')}<span class="lbl">Vollbild</span></button>
@@ -1889,6 +1910,63 @@ async function addPlayerDialog() {
  *     with the normal PUT of cues or banks. The audio file itself is never changed.
  * ===================================================================== */
 const WF_MINLEN = 48;                              // shortest played range: 1 ms
+/* ---- Monitor: listen to the live playback in this browser (per player or the whole window). The server
+ *      mixes the players' stereo downmix into an Opus stream; we play it via WHEP. Several browsers can listen. ---- */
+const Mon = (() => {
+  const session = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('') + '-mon';
+  let pc = null, audio = null, ka = 0, all = false;
+  const ids = new Set();
+  let busy = Promise.resolve();
+  const url = ep => ep.whep_url || `${location.protocol}//${location.hostname}:${ep.whep_port}/${ep.path}/whep`;
+  async function connect(ep) {
+    pc = new RTCPeerConnection({ iceServers: [] });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    audio = new Audio(); audio.autoplay = true;
+    pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => {}); };
+    pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { toast('Monitor: Verbindung verloren', 'err'); reset(); } };
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== 'complete')
+      await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(url(ep), { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+      if (r.status === 404 || r.status === 503) { await new Promise(r => setTimeout(r, 250)); continue; }
+      if (!r.ok) throw new Error('WHEP: HTTP ' + r.status);
+      await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+      return;
+    }
+    throw new Error('Der Monitor-Stream ist nicht erschienen (läuft MediaMTX?)');
+  }
+  function teardown() {
+    clearInterval(ka); ka = 0;
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (audio) { audio.srcObject = null; audio = null; }
+  }
+  function paint() {
+    const b = $('#btnMonAll'); if (b) b.setAttribute('aria-pressed', String(all));
+    for (const [id, c] of cards) { const p = player(id); if (p) paintMon(c, p); }
+  }
+  function reset() { teardown(); all = false; ids.clear(); paint(); }
+  async function sync() {
+    for (const id of [...ids]) if (!player(id)) ids.delete(id);
+    try {
+      if (!all && !ids.size) { teardown(); await api('PUT', `/monitor/${session}`, {}); return; }
+      const ep = await api('PUT', `/monitor/${session}`, { all, players: all ? [] : [...ids] });
+      if (!pc) {
+        await connect(ep);
+        ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => { toast('Monitor: Stream beendet', 'err'); reset(); }), 5000);
+      }
+    } catch (e) { toast('Monitor: ' + e.message, 'err'); reset(); }
+  }
+  const queue = () => { busy = busy.then(sync); return busy; };
+  return {
+    has: id => all || ids.has(id),
+    toggle(id) { if (all) { all = false; ids.clear(); for (const p of S.players) if (p.id !== id) ids.add(p.id); } else ids.has(id) ? ids.delete(id) : ids.add(id); paint(); return queue(); },
+    toggleAll() { all = !all; if (all) ids.clear(); paint(); return queue(); },
+    listeners(n) { const e = $('#monCount'); if (e) { e.hidden = n < 1; txt(e, `● ${n} Hörer live`); } },
+  };
+})();
+$('#btnMonAll').addEventListener('click', () => Mon.toggleAll());
+
 /* ---- Preview listening (PFL): the server renders a stereo Opus stream into MediaMTX, we play it via WHEP.
  *      It never touches an output or a meter, and works in show mode, too. ---- */
 const PFL = (() => {
