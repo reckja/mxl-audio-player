@@ -55,6 +55,12 @@ A small click-through dialog when adding a player, replacing the plain name prom
 - MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
 Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
+## Idea from Jan: monitoring the live playback in the browser (10 Dec, to be thought through)
+
+Wanted: a «Monitor» button per player or cartwall, and one for the whole browser window. With it on, a normal Play sounds live (on the MXL outputs) and also in this browser. A second button «Live stumm» per player keeps the sound off the live outputs while it is still heard in the browser (rehearsal, check before the cue goes out).
+
+Sketch: the engine writes a stereo downmix of each player's voices (after layer gain and mute, before the output routing) into a lock-free ring; a monitor thread per listening browser session encodes it as Opus and publishes it through the same MediaMTX and WHEP path as the file preview. «Live stumm» is a flag of the player in the engine (its voices skip the output buffers, the monitor ring still gets them; state in the show file, shown in red on the card and in the meter bridge, available in show mode but behind a deliberate press; the LTC is not affected). The monitor is not sample-aligned with the outputs (tens of milliseconds late) and is for listening only. Open questions for Jan: should «Live stumm» survive a restart or always come back off; one browser per monitor or several at once; downmix of 5.1 and 7.1.4 to stereo (ITU or just front plus half of the centre).
+
 ## Formats status
 
 Done: decoders and resampler (see CHANGELOG). Not yet: Broadcast WAV track map (several players' worth of channels in one file), RF64, iXML track names; decoding runs when a clip is loaded into RAM (long MP3s take a moment at the first load; the length shown in the library is remembered per file).
