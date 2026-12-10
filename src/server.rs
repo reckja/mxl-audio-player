@@ -39,6 +39,8 @@ pub struct AppState {
     /// The built-in MediaMTX (when no shared one is configured).
     pub mediamtx: Arc<crate::preview::mediamtx::Child>,
     pub mediamtx_builtin: bool,
+    /// `WIDGET_FRAME_ANCESTORS`: who may embed the widgets.
+    pub widget_frame_ancestors: String,
 }
 
 impl AppState {
@@ -76,6 +78,11 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .nest("/api/v1", crate::api::router(state.clone()))
         .route("/", get(index))
+        .route(
+            "/widgets",
+            get(crate::widgets::list).fallback(crate::widgets::not_allowed),
+        )
+        .route("/widget/{id}", get(crate::widgets::page))
         .route("/livez", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))

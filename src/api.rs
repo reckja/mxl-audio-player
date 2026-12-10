@@ -1012,7 +1012,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
-            "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, pos 0 front .. 1 back}) and sit between the front and back pairs of a 4, 6, 8 or 12 channel output (constant power)", true), "parameters": id },
+            "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only}) and sit on the speaker ring of a 3, 6, 8, 10 or 12 channel output", true), "parameters": id },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
@@ -1049,7 +1049,7 @@ async fn openapi() -> Json<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::session::tests::session;
     use axum::body::Body;
@@ -1058,7 +1058,7 @@ mod tests {
     use std::sync::Mutex;
     use tower::ServiceExt;
 
-    fn app(token: Option<&str>) -> (Arc<AppState>, tempfile::TempDir) {
+    pub(crate) fn app(token: Option<&str>) -> (Arc<AppState>, tempfile::TempDir) {
         let (s, dir, _rec) = session();
         let shared = s.shared();
         let app = Arc::new(AppState {
@@ -1079,6 +1079,7 @@ mod tests {
             )),
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
+            widget_frame_ancestors: "'self'".into(),
         });
         (app, dir)
     }
@@ -1633,6 +1634,7 @@ mod show_api_tests {
             )),
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
+            widget_frame_ancestors: "'self'".into(),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();

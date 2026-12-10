@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MXL Audio Player Widget</title>
+<style>
+:root{--bg:#14171c;--panel:#1d222a;--line:#2e3540;--fg:#e8ecf1;--dim:#8d97a5;--acc:#2a9d8f;--bad:#e5484d;--ok:#3fb950;--warn:#e0a030}
+html.light{--bg:#f4f5f7;--panel:#fff;--line:#cfd5dc;--fg:#1b2027;--dim:#5b6573;--acc:#17756a}
+html.transparent{--bg:transparent;--panel:rgba(20,23,28,.55)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,sans-serif}
+#root{height:100%;display:flex;flex-direction:column;padding:8px;gap:8px;position:relative}
+#off{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;font-weight:600;z-index:5;color:#fff}
+body.offline #off{display:flex}
+h1{margin:0;font-size:13px;font-weight:600;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:8px;font:inherit;font-weight:600;cursor:pointer;touch-action:manipulation}
+button:active{filter:brightness(1.3)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:nowrap}.row>*{flex:1}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.err{color:var(--bad);margin:auto;text-align:center}
+.big{font:600 clamp(24px,12vw,64px)/1 ui-monospace,monospace;text-align:center;margin:auto;font-variant-numeric:tabular-nums}
+.grid{display:grid;gap:6px;flex:1;min-height:0}
+.pad{min-height:0;padding:4px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;border-width:2px}
+.pad.act{outline:3px solid var(--ok)}
+.pad small{font-weight:400;color:inherit;opacity:.8}
+.list{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}
+.list div{flex:1;min-height:0;border:1px solid var(--line);border-radius:6px;padding:2px 8px;display:flex;align-items:center;gap:8px;background:var(--panel);overflow:hidden;white-space:nowrap}
+.list div.sb{border-color:var(--acc)}.list div.pl{background:var(--acc);color:#fff}
+.mt{display:flex;gap:10px;flex:1;min-height:0;align-items:stretch;justify-content:center}
+.mo{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.mo .ch{display:flex;gap:2px;flex:1;min-height:0}
+.mo .b{width:12px;background:var(--line);position:relative;border-radius:2px;overflow:hidden}
+.mo .b i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top,var(--ok) 0 70%,var(--warn) 70% 90%,var(--bad) 90%)}
+.mo .b u{position:absolute;left:0;right:0;height:2px;background:#fff}
+.mo span{font-size:11px;color:var(--dim);max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="root"><div id="off">Offline – verbinde …</div><div id="main" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0"></div></div>
+<script>
+const CFG=/*WIDGET_CONFIG*/null;
+document.documentElement.classList.add(CFG.theme);
+const P=CFG.params, main=document.getElementById('main');
+let S=null, ws=null, backoff=500, ready=false, last=0, tick=null, meterData={};
+const $=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='style')e.style.cssText=v;else if(x==='class')e.className=v;else e[x]=v;}e.append(...k);return e;};
+const token=()=>{try{return sessionStorage.getItem('mxl-token')||'';}catch(e){return '';}};
+// server-driven: a click only sends the command; the screen changes when the server reports the new state
+async function call(path,method='POST',body){
+  const h={};const t=token();if(t)h.Authorization='Bearer '+t;if(body)h['Content-Type']='application/json';
+  try{await fetch('/api/v1'+path,{method,headers:h,body:body?JSON.stringify(body):undefined});}catch(e){}
+}
+const player=()=>S&&S.players.find(p=>p.id===(P.player))||null;
+const cartwall=()=>S&&(P.player?S.players.find(p=>p.id===P.player):S.players.find(p=>p.kind==='cartwall'))||null;
+const fmt=f=>{const s=Math.floor(f/48000),m=Math.floor(s/60);return m+':'+String(s%60).padStart(2,'0');};
+const post=m=>{try{parent.postMessage(m,'*');}catch(e){}};
+
+const W={
+transport(){
+  const t=$('h1'),pos=$('div',{class:'big'},'–'),bar=$('div',{class:'bar'},$('i'));
+  const mk=(l,fn)=>$('button',{onclick:fn},l);
+  const go=mk('GO',()=>call(`/players/${P.player}/go`)),pl=mk('Play',()=>call(`/players/${P.player}/play`)),pa=mk('Pause',()=>call(`/players/${P.player}/pause`)),st=mk('Stop',()=>call(`/players/${P.player}/stop`));
+  main.append(t,pos,bar,$('div',{class:'row'},go,pl,pa,st),$('div',{class:'row'},mk('◀ Zurück',()=>call(`/players/${P.player}/prev`)),mk('Weiter ▶',()=>call(`/players/${P.player}/next`))));
+  return ()=>{const p=player();if(!p){t.textContent='Player «'+P.player+'» fehlt';return;}
+    t.textContent=p.name+' · '+(p.cues[p.standby]?.name||'–');
+    const a=p.active[0];pos.textContent=a?fmt(a.position)+' / '+fmt(a.length):p.state;
+    bar.firstChild.style.width=a&&a.length?Math.min(100,100*a.position/a.length)+'%':'0';
+    pa.classList.toggle('on',p.state==='paused');pl.classList.toggle('on',p.state==='playing');};
+},
+cartwall(){
+  const t=$('h1'),g=$('div',{class:'grid'});main.append(t,g);let key='';
+  return ()=>{const p=cartwall();const b=p&&p.banks[P.bank-1];
+    if(!b){g.replaceChildren($('div',{class:'err'},'Bank '+P.bank+' fehlt'));key='';return;}
+    t.textContent=p.name+' · '+b.name;
+    const k=p.id+b.rows+'x'+b.cols+JSON.stringify(b.pads.map(x=>[x.index,x.label,x.color]));
+    if(k!==key){key=k;g.style.gridTemplateColumns=`repeat(${b.cols},1fr)`;g.style.gridTemplateRows=`repeat(${b.rows},1fr)`;
+      g.replaceChildren(...Array.from({length:b.rows*b.cols},(_,i)=>{const d=b.pads.find(x=>x.index===i);
+        if(!d)return $('div');const e=$('button',{class:'pad'},d.label||d.cue.name);e.dataset.i=i;
+        if(/^#[0-9a-f]{6}$/i.test(d.color))e.style.background=d.color;
+        const url=`/players/${p.id}/pads/${P.bank-1}/${i}/`;
+        e.onpointerdown=ev=>{e.setPointerCapture(ev.pointerId);call(url+'press');};
+        e.onpointerup=e.onpointercancel=()=>call(url+'release');
+        return e;}));}
+    const act=new Set(p.active.filter(a=>a.pad&&a.pad[0]===P.bank-1).map(a=>a.pad[1]));
+    for(const e of g.children)if(e.dataset&&e.dataset.i)e.classList.toggle('act',act.has(+e.dataset.i));};
+},
+playlist(){
+  const t=$('h1'),l=$('div',{class:'list'});main.append(t,l);
+  return ()=>{const p=player();if(!p){t.textContent='Player «'+P.player+'» fehlt';return;}t.textContent=p.name;
+    const playing=new Set(p.active.map(a=>a.cue));
+    l.replaceChildren(...p.cues.map((c,i)=>{const d=$('div',{class:(i===p.standby?'sb ':'')+(playing.has(i)?'pl':''),onclick:()=>call(`/players/${p.id}/select`,'POST',{cue:i})},(i+1)+'  '+c.name);return d;}));};
+},
+timecode(){
+  const t=$('h1'),v=$('div',{class:'big'},'--:--:--:--');main.append(t,v);
+  return ()=>{const p=player();if(!p){t.textContent='Player «'+P.player+'» fehlt';return;}t.textContent=p.name+' · Timecode';
+    const tc=p.timecode;v.textContent=tc?tc.value:'kein Timecode';v.style.opacity=tc&&tc.running?1:.5;};
+},
+meters(){
+  const t=$('h1','','Meter'),box=$('div',{class:'mt'});main.append(t,box);let key='',bars=[];
+  const keys=()=>{if(P.outputs)return P.outputs;const p=player();if(!p)return[];const s=new Set();
+    const add=c=>c.layers.forEach(l=>s.add(l.output));p.cues.forEach(add);p.banks.forEach(b=>b.pads.forEach(d=>add(d.cue)));return[...s];};
+  const paint=()=>{const now=performance.now();for(const b of bars){const v=meterData[b.k]?.[b.i];const db=v==null?-120:v;
+    b.l=db>b.l?db:Math.max(db,b.l-3);if(db>=b.p){b.p=db;b.t=now;}else if(now-b.t>1500)b.p=Math.max(db,b.p-1);
+    const f=x=>Math.max(0,Math.min(1,(x+60)/60))*100;b.e.style.height=f(b.l)+'%';b.u.style.bottom=f(b.p)+'%';b.u.style.opacity=b.p>-59?1:0;}};
+  W._paint=paint;
+  return ()=>{const ks=keys(),o=(S.outputs||[]).filter(x=>ks.includes(x.key)),k=o.map(x=>x.key+x.channels).join();
+    if(k===key)return;key=k;bars=[];
+    box.replaceChildren(...o.map(x=>{const ch=$('div',{class:'ch'});
+      for(let i=0;i<x.channels;i++){const e=$('i'),u=$('u');ch.append($('div',{class:'b'},e,u));bars.push({k:x.key,i,e,u,l:-120,p:-120,t:0});}
+      return $('div',{class:'mo'},ch,$('span',{},x.label));}));
+    if(!o.length)box.append($('div',{class:'err'},'Keine Ausgänge'));};
+}};
+
+const render=W[CFG.id]();
+function draw(){if(S)render();}
+function size(){post({type:'widget-size',w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight});}
+new ResizeObserver(size).observe(document.body);
+async function load(){try{const r=await fetch('/api/v1/state');S=await r.json();draw();if(!ready){ready=true;post({type:'widget-ready'});size();}}catch(e){}}
+function connect(){
+  try{ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/api/v1/ws');}catch(e){return retry();}
+  ws.onopen=()=>{backoff=500;last=Date.now();document.body.classList.remove('offline');load();};
+  ws.onmessage=ev=>{last=Date.now();let m;try{m=JSON.parse(ev.data);}catch(e){return;}
+    if(m.type==='state'){S=m.state;draw();if(!ready){ready=true;post({type:'widget-ready'});size();}}
+    else if(m.type==='tick'&&S){meterData=m.meters||{};
+      for(const t of m.players||[]){const p=S.players.find(x=>x.id===t.id);if(p){p.state=t.state;p.active=t.active;if(t.timecode&&p.timecode)Object.assign(p.timecode,t.timecode);}}
+      draw();}};
+  ws.onerror=()=>{try{ws.close();}catch(e){}};
+  ws.onclose=()=>{document.body.classList.add('offline');meterData={};retry();};
+}
+function retry(){setTimeout(connect,backoff);backoff=Math.min(backoff*1.6,5000);}
+setInterval(()=>{if(ws&&ws.readyState===1&&Date.now()-last>3000)ws.close();},1000);
+(function raf(){if(W._paint)W._paint();setTimeout(()=>requestAnimationFrame(raf),50);})();
+document.body.classList.add('offline');connect();
+</script>
+</body>
+</html>
