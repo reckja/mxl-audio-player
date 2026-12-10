@@ -38,7 +38,44 @@ docker build -f docker/Dockerfile -t mxl-audio-player .
 
 ## Settings
 
-All settings are listed in one table in [SPECIFICATION.md](SPECIFICATION.md), section "Einstellungen". The table moves here once the defaults are decided.
+Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FILE`, then the default. Players, outputs, layout and cues are not settings; they are part of the show. A wrong value stops the start with exit code 78 and names the setting.
+
+| Setting | Default | Meaning | Takes effect |
+| --- | --- | --- | --- |
+| `HOST_ID` | host name | Instance name; default for `NMOS_LABEL` and the start of `NMOS_SEED` | restart |
+| `STATE_DIR` | `/config` | State directory: show, outputs seed, downmix, NMOS connections (JSON files, V11, D5) | restart |
+| `LIBRARY_DIR` | `/data/library` | Media library: original files (V11); chunked uploads go to `.uploads/` | restart |
+| `WEB_PORT` | `8200` | Web UI, REST, WebSocket, `/livez`, `/readyz`, `/metrics`, widgets | restart |
+| `NMOS_PORT` | `3352` | NMOS node (IS-04, IS-05); the NMOS WebSocket is on `NMOS_PORT`+1 | restart |
+| `NMOS_SEED` | `<HOST_ID>-player` | Base of all NMOS and flow IDs (UUIDv5) | restart |
+| `NMOS_LABEL` | `<HOST_ID>` | Label of the NMOS node | restart |
+| `NMOS_TAGS` | `{}` | JSON object tag name → list of strings, on node and device | restart |
+| `NMOS_HOST_ADDRESS` | first non-loopback IPv4 | IP literal that is announced (V5) | restart |
+| `NMOS_REGISTRY_ADDRESS` | unset | Address of the registration API; unset: no registration | restart |
+| `NMOS_REGISTRY_PORT` | unset | Port of the registration API | restart |
+| `NMOS_QUERY_ADDRESS` | registry address | Address of the Query API | restart |
+| `NMOS_QUERY_PORT` | registration port + 1 | Port of the Query API | restart |
+| `NMOS_DNS_SD` | `false` | `false` turns discovery and the mDNS announcement off (V4) | restart |
+| `MXL_DOMAIN_SCAN_PATH` | `/Volumes/mxl` | Parent directory of the MXL domains | restart |
+| `MXL_OUTPUT_DOMAIN_DIR` | `<scan path>/player-<first 8 hex of the domain id>` | Own output domain, directly below the scan path | restart |
+| `MXL_OUTPUT_DOMAIN_ID` | UUIDv5 of `NMOS_SEED` | ID of the own output domain | restart |
+| `MXL_HISTORY_DURATION_NS` | `200000000` (200 ms) | History duration of the flows in nanoseconds | restart |
+| `MXL_CLEANUP_ON_EXIT` | `false` | Remove the own output domain on SIGTERM (as the mixer does) | restart |
+| `SHUTDOWN_TIMEOUT_S` | `10` | Time for a clean shutdown (V8) | restart |
+| `PLAYER_RT_PRIORITY` | off | SCHED_FIFO priority of the audio thread, at most 49 (V12) | restart |
+| `PRELOAD_RESERVE_MB` | `512` | Memory in MiB the preload check leaves free (V12); name and default are open decision O1 | restart |
+| `API_TOKEN` | unset (off) | If set, mutating calls need `Authorization: Bearer <token>`. A secret: never in the log, the exports or `GET` answers | restart |
+| `WIDGET_FRAME_ANCESTORS` | `'self'` | Origins that may embed widgets (V13) | restart |
+| `PREVIEW_PUBLISH_URL` | unset | RTSP base of a shared MediaMTX. Unset: built-in MediaMTX | restart |
+| `PREVIEW_PATH_PREFIX` | `mxl-audio-player` | Path prefix of all preview streams | restart |
+| `PREVIEW_WHEP_URL` | unset | Public WHEP base for the browser; unset with the built-in MediaMTX: the page host and `MEDIAMTX_WHEP_PORT` | restart |
+| `MEDIAMTX_API_URL` | unset | API of a shared MediaMTX, to count listeners | restart |
+| `MEDIAMTX_RTSP_PORT` | `8964` | RTSP port of the built-in MediaMTX (127.0.0.1 only) | restart |
+| `MEDIAMTX_WHEP_PORT` | `8609` | WHEP port of the built-in MediaMTX | restart |
+| `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC ICE UDP port of the built-in MediaMTX | restart |
+| `MEDIAMTX_BIN` | `mediamtx` | Program of the built-in MediaMTX | restart |
+| `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |
+| `PLAYER_CONFIG_FILE` | unset | JSON object with any of these settings; the environment wins over the file | restart |
 
 ## Real time and resources
 

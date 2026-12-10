@@ -143,6 +143,8 @@ body.show .edit-only{display:none!important}
 body.show .cue .grip{display:flex!important;visibility:hidden}
 
 /* ---------- header ---------- */
+#timingWarn{padding:8px 16px;background:var(--warn-soft);color:var(--warn-soft-text);border-bottom:1px solid var(--warn-soft-line);font-weight:600}
+#timingWarn[hidden]{display:none}
 #top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));padding-top:max(8px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line);position:relative}
 #top::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--mode)}
 body.show #top{background:var(--show-head)}
@@ -577,6 +579,7 @@ button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
 
 <!-- ========== Header bar ========== -->
 <div id="learnBar"><b>Learn mode</b><span id="learnMsg">Click a control (Go, Play, pad, Panic, level, Mute …).</span><button id="learnEnd">Done (Esc)</button></div>
+<div id="timingWarn" role="alert" hidden>Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).</div>
 <header id="top">
   <div class="brand"><b>MXL Audio Player</b><span id="modeNote"></span></div>
   <div class="seg" id="modeSwitch" role="group" aria-label="Operating mode">
@@ -904,12 +907,19 @@ function setConn(kind, text) {
   c.className = kind;
   txt($('span', c), text);
 }
+async function checkTiming() {
+  try {
+    const r = await fetch('/readyz', { cache: 'no-store' });
+    const j = await r.json();
+    document.getElementById('timingWarn').hidden = j.timing_trusted !== false;
+  } catch (e) { /* offline: the connection badge says so */ }
+}
 function connect() {
   clearTimeout(reconnectTimer);
   setConn('wait', 'connecting …');
   try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`); }
   catch (e) { scheduleReconnect(); return; }
-  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); };
+  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); checkTiming(); };
   ws.onmessage = ev => {
     lastMsg = Date.now();
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -3812,6 +3822,7 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).": "Zeitbasis nicht vertrauenswürdig: Der TAI-Offset des Kernels ist nicht 37 s, darum stimmt jeder MXL-Zeitstempel nicht. TAI-Offset auf dem Host setzen (dmf-mxl/mxl#609).",
   "Show mode not released": "Show-Mode nicht freigegeben",
   "Not enough memory for the preload": "Nicht genug Speicher für das Preload",
   "Files are missing or not supported": "Dateien fehlen oder werden nicht unterstützt",
