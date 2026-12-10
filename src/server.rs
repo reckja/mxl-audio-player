@@ -116,6 +116,20 @@ fn metric(out: &mut String, name: &str, help: &str, kind: &str, value: impl std:
     ));
 }
 
+/// Escape a Prometheus label value: backslash, double quote and line feed.
+pub fn escape_label(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn render_metrics(app: &AppState) -> String {
     let s = &app.shared;
     let mut out = String::new();
@@ -165,6 +179,88 @@ pub fn render_metrics(app: &AppState) -> String {
         "gauge",
         u8::from(s.realtime.load(Ordering::Relaxed)),
     );
+    let audio_cpu = s.audio_cpu.load(Ordering::Relaxed);
+    metric(
+        &mut out,
+        "audio_cpu",
+        "First CPU the audio thread is pinned to, -1 when it is not pinned.",
+        "gauge",
+        audio_cpu,
+    );
+    metric(
+        &mut out,
+        "cpu_pinned",
+        "1 when the audio thread is pinned to a CPU.",
+        "gauge",
+        u8::from(audio_cpu >= 0),
+    );
+    let (show, players, preload_bytes, limit, output_keys) = {
+        let session = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            session.mode() == crate::session::Mode::Show,
+            session.player_states(),
+            session.clips().loaded_bytes(),
+            session.clips().limits().limit,
+            session
+                .outputs()
+                .into_iter()
+                .map(|o| o.key)
+                .collect::<Vec<_>>(),
+        )
+    };
+    metric(
+        &mut out,
+        "show_mode",
+        "1 in show mode, 0 in edit mode.",
+        "gauge",
+        u8::from(show),
+    );
+    metric(
+        &mut out,
+        "preload_bytes",
+        "RAM held by decoded clips (the preload data).",
+        "gauge",
+        preload_bytes,
+    );
+    if let Some(limit) = limit {
+        metric(
+            &mut out,
+            "memory_limit_bytes",
+            "Memory limit of the container the preload check uses (cgroup, else MemTotal).",
+            "gauge",
+            limit,
+        );
+    }
+    out.push_str("# HELP mxl_audio_player_player_state State of each player: 1 for the current state, 0 for the others.\n# TYPE mxl_audio_player_player_state gauge\n");
+    for (id, now) in &players {
+        for (name, state) in [
+            ("playing", crate::session::Transport::Playing),
+            ("paused", crate::session::Transport::Paused),
+            ("stopped", crate::session::Transport::Stopped),
+        ] {
+            out.push_str(&format!(
+                "mxl_audio_player_player_state{{player=\"{}\",state=\"{name}\"}} {}\n",
+                escape_label(id),
+                u8::from(*now == state)
+            ));
+        }
+    }
+    if let Some(node) = &app.node {
+        out.push_str("# HELP mxl_audio_player_sender_enabled IS-05 master_enable of each sender (the flow keeps being written when it is 0).\n# TYPE mxl_audio_player_sender_enabled gauge\n");
+        for key in &output_keys {
+            let on = node
+                .active(mxl_nmos::Role::Sender, key)
+                .is_some_and(|a| a.master_enable);
+            out.push_str(&format!(
+                "mxl_audio_player_sender_enabled{{output=\"{}\"}} {}\n",
+                escape_label(key),
+                u8::from(on)
+            ));
+        }
+    }
+    // mxl_audio_player_buffer_fill: not exported. The audio thread writes each block
+    // just before its deadline and has no queue whose fill could be read; the
+    // late-block counter above (`audio_late_blocks_total`) is the underrun signal.
     metric(
         &mut out,
         "timing_trusted",
@@ -196,6 +292,7 @@ pub fn render_metrics(app: &AppState) -> String {
             s.rejected_commands.load(Ordering::Relaxed),
         ),
         ("leaked", s.leaked.load(Ordering::Relaxed)),
+        ("preload_refused", s.preload_refused.load(Ordering::Relaxed)),
     ] {
         out.push_str(&format!(
             "mxl_audio_player_errors_total{{cause=\"{cause}\"}} {n}\n"

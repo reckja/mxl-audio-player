@@ -31,12 +31,12 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V4 | Registry without DNS-SD | Partly | `mxl-nmos` crate via `Config::nmos_settings` (`src/config.rs`). Not yet tested against a real registry |
 | V5 | IP literals only in announced addresses | Partly | `mxl-nmos` rejects loopback and names for `NMOS_HOST_ADDRESS` (`src/config.rs` test). Not yet tested on a multi-homed host |
 | V6 | All ports configurable, exit code 75 on bind failure | Fulfilled | `src/main.rs:17-19,55-65`; `tests/process.rs` (busy port exits 75, no domain left) |
-| V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Partly | `src/server.rs:38,65`; `tests/process.rs`. Gap: state per player, show/edit mode, preload memory (steps 3 to 5) |
-| V8 | Clean shutdown on SIGTERM, exit code 143 | Partly | `src/main.rs:211,230`; `tests/process.rs` (SIGTERM exits 143, domain removed). Gap: background jobs (step 5), preview child (step 8) |
-| V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | Senders carry `mxl_domain_id` and `mxl_flow_id` (`src/outputs.rs`). Gap: `master_enable` false is accepted but not applied; routing display (step 4) |
+| V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Partly | `src/server.rs` (`render_metrics`); unit tests in `src/api.rs` (`metrics_show_mode_players_memory_and_pinning`, label escaping, `preload_refused`); `tests/process.rs`. Now exported: state per player, show/edit mode, preload bytes, memory limit, errors by cause incl. `preload_refused`, `sender_enabled`, `audio_cpu`, `cpu_pinned`. Gap: buffer fill is not available (the audio thread has no queue to measure; `audio_late_blocks_total` is the underrun signal), so the rule is not fully met; the owner decides whether late blocks are enough (O2). `/readyz` unchanged (outputs and registration) |
+| V8 | Clean shutdown on SIGTERM, exit code 143 | Fulfilled (registry DELETE untested, see V4) | `src/main.rs` (runtime ends with `shutdown_timeout`, web drain capped at 2 s); `tests/process.rs`: SIGTERM exits 143 and removes the domain, `a_stalled_upload_does_not_delay_the_exit`, `the_built_in_mediamtx_is_terminated_with_the_player`; `src/rt.rs` unit test: a running blocking job does not hold the runtime. Limit: a job that holds the session lock is waited for until `SHUTDOWN_TIMEOUT_S` (none is long today) |
+| V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | `master_enable` false is applied as "reported inactive": the `mxl-nmos` node keeps it and reports it in IS-04 `subscription.active` and IS-05 `/active`; the activation hook logs it; metric `sender_enabled`. The audio engine and the flow are not stopped by design (a player must not stop for a routing change; owner may revise, O3). Test: `tests/process.rs` `master_enable_false_reports_the_sender_inactive_and_the_engine_keeps_running`. Gap: routing display via the Query API (step 4), real registry untested |
 | V10 | Config export and import (JSON), package export (ZIP) | Gap | – |
 | V11 | State and library separated, SQLite online backup, chunked uploads | Gap | – |
-| V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
+| V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Partly | Done and tested here: affinity choice (`src/rt.rs`: SMT pairs, no SMT, one CPU, empty mask, sysfs fixture), capability raise logic (`raise_in`) and the real `capget`/`capset` call, SCHED_FIFO with warning and `realtime` 0 as fallback (`src/engine.rs`), cgroup v2/v1/meminfo parsing with fixture files, preload estimate and refusal, `409` bodies, `GET /preload` (`src/preload.rs`, `src/api.rs` tests), `PRELOAD_RESERVE_MB` (`src/config.rs`). Image: uid/gid 1000, `setcap cap_sys_nice+p` (checked by reading, `docker build` not run here). `deploy/compose` with `read_only` and `tmpfs`, `deploy/k8s/audio-player.yaml`. Waits for hardware: real SCHED_FIFO under load and with CPU isolation, real cgroup limits and Guaranteed QoS in Kubernetes, an image build with the file capability as uid 1000 |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Done (automated tests + headless render; embedding test in a real panel open) | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
@@ -97,13 +97,13 @@ Limits: loudness is measured over the whole file, not the played range; the enve
 
 Done: pads and banks in the show (`kind: cartwall`), modes oneshot/loop/gate/toggle, retrigger restart/stop/ignore, choke groups, fades, press/release API, UI with tiles, settings dialog, library drop, fullscreen. Loop and fade-in are engine features (`PlayOpts`).
 
-Not yet: PFL button on tiles, keyboard and MIDI triggers (step 10), several layers and in/out points per pad in the UI (the API accepts them), moving pads by drag, RAM preload check for the show mode (step 5 rest). "Ausklingend" is shown by the browser for the fade-out time.
+Not yet: PFL button on tiles, keyboard and MIDI triggers (step 10), several layers and in/out points per pad in the UI (the API accepts them), moving pads by drag, RAM preload check for the show mode (done, see V12). "Ausklingend" is shown by the browser for the fade-out time.
 
 ## Step 5 status
 
 Done: show file (`show.json`, version 1) saved atomically after every change, restored at start with missing files tolerated (playing such a cue says which file is missing), `GET`/`PUT /api/v1/show`, UI buttons. `outputs.json` is only the seed while no show exists (D3 ends here).
 
-Open: ZIP package with audio and checksums, analysis (peak/LUFS), RAM preload check and reserve (`PRELOAD_RESERVE`), chunked upload, resampling and FLAC/MP3 decoding, layout in the show (with the free layout in step 4).
+Open: ZIP package with audio and checksums, analysis (peak/LUFS), chunked upload, resampling and FLAC/MP3 decoding, layout in the show (with the free layout in step 4).
 
 ## Step 4 status
 
@@ -133,6 +133,14 @@ Not tested: registration against a real registry (none in the sandbox; the crate
 ## Deviations from the specification
 
 None yet. Number each deviation here (D1, D2, ...).
+
+## Open decisions (numbered, for the owner)
+
+- **O1: name and default of the preload reserve.** SPECIFICATION.md says `PRELOAD_RESERVE` = `TODO_`. The agent proposes `PRELOAD_RESERVE_MB` (MiB, integer, 0 allowed) with the default `512`. It is in the settings table in code and README only, not in SPECIFICATION.md. Owner to confirm or rename; then the specification table is updated.
+- **O2: buffer fill metric (V7).** The audio thread renders each block just before its deadline and has no queue, so there is no real fill level. Not exported instead of inventing a value. `audio_late_blocks_total` is the underrun signal. Owner decides whether this meets the rule or whether another measure (for example the margin to the deadline) is wanted.
+- **O3: `master_enable` false on a sender (V9).** Applied as "reported inactive", the flow keeps being written and the engine keeps playing. The alternative, stopping the MXL writer for that output, would silence a running show on a routing change; not done without a decision.
+- **O4: CPU placement of other threads.** The runtime workers and the blocking pool (analysis, decoding, Opus encoding) and the MediaMTX child are restricted to the CPUs of the mask that the audio thread does not use. The audio thread keeps its own core only by convention: nothing else is pinned to it, but the kernel may still run interrupts there. With a one-core SMT mask the audio thread takes one sibling and the rest shares the other.
+- **O5: memory estimate unit and scope.** Sizes are decoded 48 kHz float32 (frames x channels x 4); `MB` in the UI is MiB. The check counts each show file once, plus clips in memory that no cue uses; it does not count the process's own heap (the reserve covers it). It runs on `PUT /mode` to show only; a show restored in show mode after a restart is not re-checked (its files are loaded at start).
 
 ## Platform facts (mxl-stack, 9 December 2026)
 

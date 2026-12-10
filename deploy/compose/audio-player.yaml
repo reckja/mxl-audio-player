@@ -12,6 +12,9 @@
     user: "1000:1000"
     depends_on: [registry, mediamtx]
     cap_add: [SYS_NICE]              # SCHED_FIFO for the audio thread (PLAYER_RT_PRIORITY)
+    # Do not set `no-new-privileges`: it disables the file capability (setcap) of the binary.
+    read_only: true                  # writable: /config, /data/library, the MXL root and /tmp
+    tmpfs: [/tmp]
     environment:
       <<: [*nmos, *preview]
       NMOS_SEED: ${STACK_ID:-stack}-player

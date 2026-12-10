@@ -43,6 +43,7 @@ fn layers_start_at_the_same_index_in_every_flow() {
     let mut engine = Engine::start(EngineConfig {
         commit_samples: COMMIT,
         rt_priority: None,
+        audio_cpus: Vec::new(),
     })
     .unwrap();
 

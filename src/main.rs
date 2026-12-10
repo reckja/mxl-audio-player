@@ -11,7 +11,9 @@ use mxl_audio_player::config::{Config, MXL_REVISION};
 use mxl_audio_player::engine::{Engine, EngineConfig};
 use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
 use mxl_audio_player::outputs::{NmosBackend, Outputs};
+use mxl_audio_player::preload;
 use mxl_audio_player::preview;
+use mxl_audio_player::rt;
 use mxl_audio_player::server::{self, AppState};
 use mxl_audio_player::session::{ClipCache, Session};
 use mxl_audio_player::{state, timing};
@@ -28,8 +30,11 @@ fn fail(code: u8, message: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(code)
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// Grace for the runtime threads after the clean shutdown. Running blocking jobs
+/// (decoding, analysis) are not waited for (V8).
+const RUNTIME_GRACE: std::time::Duration = std::time::Duration::from_millis(200);
+
+fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -39,6 +44,40 @@ async fn main() -> ExitCode {
         println!("mxl-audio-player {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    // CPU placement (V12): the audio thread gets its CPU(s) in `Engine::start`; every
+    // other thread of the process (the runtime workers and the blocking pool for
+    // analysis, decoding and the preview encoders, and the MediaMTX child) is kept
+    // on the remaining CPUs of the mask. Without a second CPU nothing is changed.
+    let (cpus, cpu_error) = rt::CpuPlan::detect();
+    if let Some(e) = cpu_error {
+        tracing::warn!("CPU pinning off: {e}");
+    }
+    if !cpus.audio.is_empty() {
+        if let Err(e) = rt::set_current_thread_cpus(&cpus.others) {
+            tracing::warn!("cannot keep other threads off the audio CPU: {e}");
+        }
+    }
+    let others = cpus.others.clone();
+    let keep_off = !cpus.audio.is_empty();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .on_thread_start(move || {
+            if keep_off {
+                let _ = rt::set_current_thread_cpus(&others);
+            }
+        })
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => return fail(EX_UNAVAILABLE, format!("cannot start the runtime: {e}")),
+    };
+    let code = runtime.block_on(run(cpus));
+    // `drop` would wait for blocking jobs; this does not.
+    runtime.shutdown_timeout(RUNTIME_GRACE);
+    code
+}
+
+async fn run(cpus: rt::CpuPlan) -> ExitCode {
     let config = match Config::load() {
         Ok(c) => Arc::new(c),
         Err(e) => return fail(EX_CONFIG, format!("invalid configuration: {e}")),
@@ -138,40 +177,71 @@ async fn main() -> ExitCode {
             return fail(EX_UNAVAILABLE, e);
         }
     };
+    // `SYS_NICE` must be effective before the audio thread is set to SCHED_FIFO.
+    if config.rt_priority.is_some() {
+        match rt::raise_sys_nice() {
+            Ok(rt::Raise::Already | rt::Raise::Raised) => {}
+            Ok(rt::Raise::NotPermitted) => tracing::warn!(
+                "CAP_SYS_NICE is not permitted (file capability or SYS_NICE missing); real time is off"
+            ),
+            Err(e) => tracing::warn!("cannot raise CAP_SYS_NICE: {e}; real time is off"),
+        }
+    }
     let engine = match Engine::start(EngineConfig {
         commit_samples: COMMIT_SAMPLES,
         rt_priority: config.rt_priority,
+        audio_cpus: cpus.audio.clone(),
     }) {
         Ok(e) => e,
         Err(e) => return fail(EX_UNAVAILABLE, e),
     };
     let shared = engine.shared().clone();
+    if config.rt_priority.is_some() && !shared.realtime.load(std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!("real time is off (realtime=0): the audio thread runs with SCHED_OTHER");
+    }
+    if cpus.audio.is_empty() {
+        tracing::info!("audio thread not pinned (one CPU in the mask, or the mask is unknown)");
+    } else {
+        tracing::info!(audio = ?cpus.audio, others = ?cpus.others, "CPU placement");
+    }
     if let Some(d) = state::load_downmix(&config.state_dir) {
         d.apply(&shared);
     }
     let mut engine = engine;
 
-    // NMOS node: IS-04 and IS-05 on NMOS_PORT. Sender activations are accepted;
-    // the flows exist whether or not the sender is enabled (see the plan, V9).
+    // NMOS node: IS-04 and IS-05 on NMOS_PORT. The node keeps `master_enable` and
+    // reports it (IS-04 `subscription.active`, IS-05 `/active`, metric
+    // `sender_enabled`). The audio engine is never stopped by it: the flow keeps
+    // being written whether or not the sender is enabled (see the plan, V9).
     let scan = config.scan_path.clone();
     let own_dir = config.output_domain_dir.clone();
     let state_dir = config.state_dir.clone();
-    let implementation = NodeImplementation::new(|_activation| Box::pin(async { Ok(()) }))
-        .domains(move || {
-            domain::scan(&scan, &own_dir)
-                .into_iter()
-                .map(|d| MxlDomain {
-                    id: d.id,
-                    label: d.label,
-                    path: d.path,
-                })
-                .collect()
+    let implementation = NodeImplementation::new(|activation| {
+        Box::pin(async move {
+            tracing::info!(
+                sender = %activation.key,
+                master_enable = activation.master_enable,
+                cause = ?activation.cause,
+                "IS-05 activation"
+            );
+            Ok(())
         })
-        .on_connections_changed(move |all| {
-            if let Err(e) = state::save_connections(&state_dir, &all) {
-                tracing::error!("saving the IS-05 connections failed: {e}");
-            }
-        });
+    })
+    .domains(move || {
+        domain::scan(&scan, &own_dir)
+            .into_iter()
+            .map(|d| MxlDomain {
+                id: d.id,
+                label: d.label,
+                path: d.path,
+            })
+            .collect()
+    })
+    .on_connections_changed(move |all| {
+        if let Err(e) = state::save_connections(&state_dir, &all) {
+            tracing::error!("saving the IS-05 connections failed: {e}");
+        }
+    });
     let node = match Node::new(config.nmos_settings(), implementation) {
         Ok(n) => n,
         Err(e) => return fail(EX_CONFIG, format!("NMOS: {e}")),
@@ -185,10 +255,21 @@ async fn main() -> ExitCode {
         return fail(EX_CONFIG, format!("outputs: {e}"));
     }
     let output_count = outputs.len();
+    let (limits, limit_source) =
+        preload::Limits::detect(&preload::MemPaths::default(), config.preload_reserve_mb);
+    match (limits.limit, limit_source) {
+        (Some(l), Some(src)) => tracing::info!(
+            limit_mib = l / (1024 * 1024),
+            reserve_mib = config.preload_reserve_mb,
+            source = src,
+            "memory limit for the preload check"
+        ),
+        _ => tracing::warn!("memory limit unknown: the preload check cannot test memory"),
+    }
     let session = Arc::new(Mutex::new(Session::new(
         engine,
         Box::new(NmosBackend::new(outputs, node.clone())),
-        Arc::new(ClipCache::new(config.library_dir.clone())),
+        Arc::new(ClipCache::new(config.library_dir.clone()).with_limits(limits)),
     )));
     if let Some(show) = &stored_show {
         let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
@@ -263,7 +344,8 @@ async fn main() -> ExitCode {
         if let Some(t) = mediamtx_task {
             let _ = t.await;
         }
-        let _ = web.await;
+        // Open connections (WebSocket, a stalled upload) must not hold the exit.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), web).await;
     };
     if tokio::time::timeout(config.shutdown_timeout, shutdown)
         .await

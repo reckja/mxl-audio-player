@@ -76,6 +76,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         )
         .route("/panic", post(panic))
         .route("/mode", get(get_mode).put(set_mode))
+        .route("/preload", get(get_preload))
         .route("/outputs", get(get_outputs).put(put_outputs))
         .route("/players", get(get_players).post(create_player))
         .route("/players/{id}", put(rename_player).delete(delete_player))
@@ -168,12 +169,54 @@ struct ModeBody {
     mode: Mode,
 }
 
-async fn set_mode(State(app): Shared, Json(b): Json<ModeBody>) -> Reply {
+/// Switch the mode. Show mode first runs the preload check (missing and
+/// unsupported files, memory against the container limit) and decodes what is not
+/// in memory yet; a failed check answers 409 with the details and changes nothing.
+async fn set_mode(State(app): Shared, Json(b): Json<ModeBody>) -> Result<Json<Value>, Response> {
+    let to_show = b.mode == Mode::Show;
+    if to_show && get_mode_now(&app) == Mode::Edit {
+        let (clips, files) = preload_input(&app);
+        let report =
+            tokio::task::spawn_blocking(move || crate::preload::check_and_load(&clips, &files))
+                .await
+                .map_err(|e| ApiError(Error::Engine(e.to_string())).into_response())?;
+        if let Some(body) = report.refusal() {
+            app.shared
+                .preload_refused
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tracing::warn!(
+                missing = report.missing.len(),
+                unsupported = report.unsupported.len(),
+                "show mode refused by the preload check"
+            );
+            return Err((StatusCode::CONFLICT, Json(body)).into_response());
+        }
+    }
     with_session(&app, |s| {
         s.set_mode(b.mode);
         Ok(())
-    })?;
-    ok()
+    })
+    .map_err(IntoResponse::into_response)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+fn get_mode_now(app: &AppState) -> Mode {
+    app.session.lock().unwrap_or_else(|e| e.into_inner()).mode()
+}
+
+fn preload_input(app: &AppState) -> (Arc<crate::session::ClipCache>, Vec<String>) {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    (s.clips().clone(), s.files_in_use())
+}
+
+/// The preload estimate for the current cues and pads (read-only, edit and show mode).
+async fn get_preload(State(app): Shared) -> Result<Json<Value>, ApiError> {
+    let (clips, files) = preload_input(&app);
+    let report =
+        tokio::task::spawn_blocking(move || crate::preload::Report::estimate(&clips, &files))
+            .await
+            .map_err(|e| Error::Engine(e.to_string()))?;
+    Ok(Json(report.to_json(50)))
 }
 
 async fn panic(State(app): Shared) -> Reply {
@@ -1026,7 +1069,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
-            "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}", true) },
+            "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}. Show mode runs the preload check first and decodes the files; on failure 409 with {error, needed_bytes, available_bytes, limit_bytes, reserve_bytes, files (largest 10), missing, unsupported}", true) },
+            "/api/v1/preload": { "get": op("Preload estimate of the current cues and pads: needed_bytes (all files of the show, once), to_load_bytes, loaded_bytes, other_bytes (loaded, not used), available_bytes (limit minus reserve), limit_bytes, reserve_bytes, the 50 largest files, missing, unsupported, ok (read-only, also in show mode)", false) },
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
             "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
@@ -1087,7 +1131,7 @@ pub(crate) mod tests {
         (app, dir)
     }
 
-    async fn call(
+    pub(crate) async fn call(
         app: &Arc<AppState>,
         method: &str,
         uri: &str,
@@ -1644,5 +1688,142 @@ mod show_api_tests {
         let show = crate::state::load_show(state.path()).unwrap().unwrap();
         assert_eq!(show.players[0].id, "p1");
         assert_eq!(show.outputs.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod preload_api_tests {
+    use super::tests::{app, call};
+    use super::*;
+
+    fn limit(app: &Arc<AppState>, limit: u64, reserve: u64) {
+        let s = app.session.lock().unwrap();
+        s.clips().set_limits(crate::preload::Limits {
+            limit: Some(limit),
+            reserve,
+        });
+    }
+
+    async fn two_cues(app: &Arc<AppState>) {
+        call(
+            app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"P"}),
+            None,
+        )
+        .await;
+        let cues = json!({"cues":[
+            {"name":"A","layers":[{"file":"long.wav","output":"main"}]},
+            {"name":"B","layers":[{"file":"short.wav","output":"aux"}]}]});
+        let (st, b) = call(app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+
+    #[tokio::test]
+    async fn preload_reports_the_estimate_in_edit_mode() {
+        let (app, _d) = app(None);
+        two_cues(&app).await;
+        limit(&app, 100_000_000, 10_000_000);
+        let (st, b) = call(&app, "GET", "/api/v1/preload", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        // long.wav: 2 ch x 5 s, short.wav: 1 ch x 480 frames, both loaded by the cues
+        let long = 2 * 48_000 * 5 * 4;
+        assert_eq!(b["loaded_bytes"], long + 480 * 4);
+        assert_eq!(b["needed_bytes"], long + 480 * 4);
+        assert_eq!(b["to_load_bytes"], 0);
+        assert_eq!(b["other_bytes"], 0);
+        assert_eq!(b["available_bytes"], 90_000_000);
+        assert_eq!(b["limit_bytes"], 100_000_000);
+        assert_eq!(b["reserve_bytes"], 10_000_000);
+        assert_eq!(b["files"][0]["name"], "long.wav");
+        assert_eq!(b["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn show_mode_is_refused_when_the_memory_is_not_enough() {
+        let (app, d) = app(None);
+        two_cues(&app).await;
+        // forget the decoded clips, then allow less than the show needs
+        app.session.lock().unwrap().clips().retain(&[]);
+        limit(&app, 2_000_000, 500_000);
+        let (st, b) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
+        assert_eq!(b["error"], "not enough memory for the preload");
+        assert_eq!(b["needed_bytes"], 2 * 48_000 * 5 * 4 + 480 * 4);
+        assert_eq!(b["available_bytes"], 1_500_000);
+        assert_eq!(b["limit_bytes"], 2_000_000);
+        assert_eq!(b["reserve_bytes"], 500_000);
+        assert_eq!(b["files"][0]["name"], "long.wav");
+        assert_eq!(b["missing"], json!([]));
+        assert_eq!(b["unsupported"], json!([]));
+        // still edit mode, nothing loaded, the refusal is counted
+        let (_, m) = call(&app, "GET", "/api/v1/mode", Value::Null, None).await;
+        assert_eq!(m["mode"], "edit");
+        assert_eq!(app.session.lock().unwrap().clips().loaded_bytes(), 0);
+        assert!(crate::server::render_metrics(&app)
+            .contains("mxl_audio_player_errors_total{cause=\"preload_refused\"} 1"));
+        // with room it works and decodes everything
+        limit(&app, 100_000_000, 500_000);
+        let (st, b) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(
+            app.session.lock().unwrap().clips().loaded_bytes(),
+            2 * 48_000 * 5 * 4 + 480 * 4
+        );
+        drop(d);
+    }
+
+    #[tokio::test]
+    async fn show_mode_is_refused_for_missing_and_unsupported_files() {
+        let (app, d) = app(None);
+        two_cues(&app).await;
+        std::fs::remove_file(d.path().join("short.wav")).unwrap();
+        std::fs::write(d.path().join("long.wav"), b"junk").unwrap();
+        app.session.lock().unwrap().clips().retain(&[]);
+        let (st, b) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
+        assert_eq!(b["missing"], json!(["short.wav"]));
+        assert_eq!(b["unsupported"], json!(["long.wav"]));
+        let (_, g) = call(&app, "GET", "/api/v1/preload", Value::Null, None).await;
+        assert_eq!(g["ok"], false);
+        assert_eq!(g["missing"], json!(["short.wav"]));
+        let (_, m) = call(&app, "GET", "/api/v1/mode", Value::Null, None).await;
+        assert_eq!(m["mode"], "edit");
+    }
+
+    #[tokio::test]
+    async fn metrics_show_mode_players_memory_and_pinning() {
+        let (app, _d) = app(None);
+        two_cues(&app).await;
+        limit(&app, 123_456_789, 0);
+        let m = crate::server::render_metrics(&app);
+        for line in [
+            "mxl_audio_player_show_mode 0",
+            "mxl_audio_player_memory_limit_bytes 123456789",
+            "mxl_audio_player_player_state{player=\"p1\",state=\"stopped\"} 1",
+            "mxl_audio_player_player_state{player=\"p1\",state=\"playing\"} 0",
+            "mxl_audio_player_player_state{player=\"p1\",state=\"paused\"} 0",
+            "mxl_audio_player_errors_total{cause=\"preload_refused\"} 0",
+            "mxl_audio_player_cpu_pinned ",
+            "mxl_audio_player_audio_cpu ",
+        ] {
+            assert!(m.contains(line), "missing {line:?} in\n{m}");
+        }
+        assert!(m.contains(&format!(
+            "mxl_audio_player_preload_bytes {}",
+            2 * 48_000 * 5 * 4 + 480 * 4
+        )));
+        assert!(!m.contains("mxl_audio_player_buffer_fill "));
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert!(crate::server::render_metrics(&app).contains("mxl_audio_player_show_mode 1"));
+        call(&app, "POST", "/api/v1/players/p1/go", json!({}), None).await;
+        assert!(crate::server::render_metrics(&app)
+            .contains("mxl_audio_player_player_state{player=\"p1\",state=\"playing\"} 1"));
+    }
+
+    #[test]
+    fn label_values_are_escaped() {
+        assert_eq!(crate::server::escape_label("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
     }
 }
