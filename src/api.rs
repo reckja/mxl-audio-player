@@ -642,9 +642,16 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .replace('\\', "/");
+                let tracks = if info.channels > 2 {
+                    crate::decode::track_names(&path)
+                } else {
+                    Vec::new()
+                };
                 out.push(json!({
                     "name": name,
                     "channels": info.channels,
+                    // iXML track names (index = file channel), only for files with more than 2 channels
+                    "tracks": tracks,
                     // the file's own rate; frames and duration are those of the 48 kHz clip
                     "sample_rate": info.sample_rate,
                     "frames": frames,

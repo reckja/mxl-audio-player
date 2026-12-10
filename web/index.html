@@ -815,7 +815,7 @@ function renderPlayers() {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve])]),
+  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null])]),
     S.outputs.map(o => [o.key, o.label, o.channels]), open, lib.files.length, lib.loaded]);
 }
 
@@ -893,7 +893,8 @@ function panelHtml(p, cue, i) {
       if (!names.includes(l.file)) names.unshift(l.file);
       return `<div class="layer" data-l="${j}">
         <select class="lock" data-f="file" title="Datei">${names.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <select class="lock" data-f="output" title="Ausgang">${outputOptions(l.output, f ? f.channels : 0)}</select>
+        <select class="lock" data-f="output" title="Ausgang">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0)}</select>
+        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" style="grid-column:1/3" title="Welche Dateikanäle dieser Layer spielt, in dieser Reihenfolge (1-basiert), z. B. 7,8 oder 1-6. Leer = alle.">Kanäle <input type="text" data-f="chans" style="width:150px" placeholder="alle (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"> ${f.tracks && f.tracks.length ? `<span style="color:var(--dim)">${esc(f.tracks.map((n, k) => (k + 1) + ' ' + n).join(' · '))}</span>` : ''}</label>` : ''}
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
         <div style="display:flex;gap:6px;justify-content:flex-end"><button class="mute" data-act="mute">Mute</button><button class="icon lock danger" data-act="dellayer" title="Layer entfernen">${ic('x')}</button></div>
@@ -905,6 +906,21 @@ function panelHtml(p, cue, i) {
     <div><button class="lock" data-act="addlayer">+ Layer</button></div>
   </div>`;
 }
+
+/** "1-6, 9" -> [0,1,2,3,4,5,8] (0-based); "" -> null; invalid -> false. */
+function parseChans(t) {
+  t = t.trim(); if (!t) return null;
+  const out = [];
+  for (const part of t.split(/[,;\s]+/).filter(Boolean)) {
+    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
+    if (!m) return false;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b < a || out.length + (b - a + 1) > 64) return false;
+    for (let k = a; k <= b; k++) out.push(k - 1);
+  }
+  return out;
+}
+const fmtChans = a => a.map(c => c + 1).join(',');
 
 function outputOptions(sel, channels) {
   let o = S.outputs.filter(x => x.ltc == null).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(x.label)} (${x.channels} ch)</option>`).join('');
@@ -1083,8 +1099,13 @@ host.addEventListener('change', e => {
   const v = e.target.value;
   const secs = x => x === '' ? null : Math.max(0, Math.round(parseFloat(x) * SR));
   if (f === 'cname') editCues(p.id, cues => { cues[i].name = v.trim() || cues[i].name; });
-  else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; });
+  else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; });
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
+  else if (f === 'chans') {
+    const ch = parseChans(v), fl = lib.map[p.cues[i].layers[j].file];
+    if (ch === false || (ch && fl && ch.some(c => c >= fl.channels))) { toast('Kanäle: z. B. «7,8» oder «1-6», höchstens ' + (fl ? fl.channels : '?'), 'err'); invalidate(p.id); return; }
+    editCues(p.id, cues => { if (ch) cues[i].layers[j].channels = ch; else delete cues[i].layers[j].channels; });
+  }
   else if (f === 'in') editCues(p.id, cues => { cues[i].layers[j].in_frame = secs(v); });
   else if (f === 'out') editCues(p.id, cues => { cues[i].layers[j].out_frame = secs(v); });
   else if (f === 'gain') { e.target._busy = false; sendGain(p, i, j, e.target, true); }

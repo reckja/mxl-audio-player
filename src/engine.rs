@@ -613,7 +613,8 @@ impl Core {
                         continue;
                     }
                     let clip_ch = layer.clip.channels;
-                    for c in 0..clip_ch.min(out.channels) {
+                    for c in 0..layer.width().min(out.channels) {
+                        let src = layer.channels.as_ref().map_or(c, |m| usize::from(m[c]));
                         let dst = &mut out.buf[c * commit..(c + 1) * commit];
                         for k in k0..k1 {
                             let frame = layer.in_frame + (pos + k - done) as usize;
@@ -635,7 +636,7 @@ impl Core {
                             if let Some(f) = voice.fade_in {
                                 g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
                             }
-                            dst[k as usize] += layer.clip.data[frame * clip_ch + c] * g;
+                            dst[k as usize] += layer.clip.data[frame * clip_ch + src] * g;
                         }
                     }
                 }

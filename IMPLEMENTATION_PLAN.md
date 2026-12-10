@@ -63,7 +63,7 @@ Sketch: the engine writes a stereo downmix of each player's voices (after layer 
 
 ## Formats status
 
-Done: decoders and resampler (see CHANGELOG). Not yet: Broadcast WAV track map (several players' worth of channels in one file), RF64, iXML track names; decoding runs when a clip is loaded into RAM (long MP3s take a moment at the first load; the length shown in the library is remembered per file).
+Done: decoders and resampler (see CHANGELOG). Broadcast WAV: per-layer channel selection and iXML track names are done (see CHANGELOG). Not yet: a dialog that splits a polyphonic file into layers in one go, RF64, `bext`; decoding runs when a clip is loaded into RAM (long MP3s take a moment at the first load; the length shown in the library is remembered per file).
 
 ## Step 10 status
 

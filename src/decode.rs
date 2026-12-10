@@ -49,6 +49,69 @@ type InfoCache =
     std::collections::HashMap<(std::path::PathBuf, u64, Option<std::time::SystemTime>), Info>;
 
 /// Channels, rate and length without decoding when the container says so.
+/// Track names from the iXML chunk of a (Broadcast) WAV, indexed by channel (empty string when a
+/// channel has no name). Best effort: any problem gives an empty list.
+pub fn track_names(path: &Path) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut head = [0u8; 12];
+    if f.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return Vec::new();
+    }
+    loop {
+        let mut h = [0u8; 8];
+        if f.read_exact(&mut h).is_err() {
+            return Vec::new();
+        }
+        let size = u64::from(u32::from_le_bytes([h[4], h[5], h[6], h[7]]));
+        if &h[0..4] == b"iXML" {
+            if size > 4 << 20 {
+                return Vec::new();
+            }
+            let mut buf = vec![0u8; size as usize];
+            if f.read_exact(&mut buf).is_err() {
+                return Vec::new();
+            }
+            return ixml_track_names(&String::from_utf8_lossy(&buf));
+        }
+        if f.seek(SeekFrom::Current((size + (size & 1)) as i64))
+            .is_err()
+        {
+            return Vec::new();
+        }
+    }
+}
+
+fn ixml_track_names(xml: &str) -> Vec<String> {
+    fn tag<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+        let a = s.find(&format!("<{name}>"))? + name.len() + 2;
+        let b = s[a..].find(&format!("</{name}>"))? + a;
+        Some(s[a..b].trim())
+    }
+    let mut names: Vec<String> = Vec::new();
+    let mut rest = xml;
+    while let Some(a) = rest.find("<TRACK>") {
+        let Some(len) = rest[a..].find("</TRACK>") else {
+            break;
+        };
+        let t = &rest[a..a + len];
+        if let (Some(i), Some(n)) = (tag(t, "INTERLEAVE_INDEX"), tag(t, "NAME")) {
+            if let Ok(i) = i.parse::<usize>() {
+                if (1..=64).contains(&i) {
+                    if names.len() < i {
+                        names.resize(i, String::new());
+                    }
+                    names[i - 1] = n.to_string();
+                }
+            }
+        }
+        rest = &rest[a + len..];
+    }
+    names
+}
+
 pub fn info(path: &Path) -> Result<Info, String> {
     if is_wav(path) {
         let r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
@@ -278,5 +341,11 @@ mod tests {
         assert!(info(&p).is_err());
         assert!(decode(&p).is_err());
         assert!(!is_audio(Path::new("a.txt")) && is_audio(Path::new("A.FLAC")));
+    }
+
+    #[test]
+    fn ixml_track_names_are_read_by_interleave_index() {
+        let xml = "<BWFXML><TRACK_LIST><TRACK_COUNT>2</TRACK_COUNT><TRACK><CHANNEL_INDEX>1</CHANNEL_INDEX><INTERLEAVE_INDEX>1</INTERLEAVE_INDEX><NAME>L</NAME></TRACK><TRACK><CHANNEL_INDEX>2</CHANNEL_INDEX><INTERLEAVE_INDEX>3</INTERLEAVE_INDEX><NAME>Click</NAME></TRACK></TRACK_LIST></BWFXML>";
+        assert_eq!(ixml_track_names(xml), vec!["L", "", "Click"]);
     }
 }
