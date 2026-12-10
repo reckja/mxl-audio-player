@@ -142,9 +142,9 @@ pub async fn page(
         )
             .into_response();
     }
-    let theme = q.get("theme").map_or("dark", String::as_str);
-    if !["dark", "light", "transparent"].contains(&theme) {
-        return bad("theme: dark, light or transparent");
+    let theme = q.get("theme").map_or("auto", String::as_str);
+    if !["auto", "dark", "light", "transparent"].contains(&theme) {
+        return bad("theme: auto, dark, light or transparent");
     }
     let lang = q.get("lang").map_or("en", String::as_str);
     if !["en", "de"].contains(&lang) {
@@ -258,6 +258,13 @@ mod tests {
         assert!(h.get("x-frame-options").is_none());
         assert!(body.contains(r#""id":"transport""#) && body.contains(r#""theme":"light""#));
         assert!(!body.contains("/*WIDGET_CONFIG*/null"));
+        // default theme follows the browser; every listed value is accepted
+        let (_, _, body) = req(&app, "GET", "/widget/transport?player=cl", None).await;
+        assert!(body.contains(r#""theme":"auto""#));
+        for th in ["auto", "dark", "light", "transparent"] {
+            let url = format!("/widget/transport?player=cl&theme={th}");
+            assert_eq!(req(&app, "GET", &url, None).await.0, StatusCode::OK);
+        }
         assert_eq!(
             req(&app, "GET", "/widget/nope", None).await.0,
             StatusCode::NOT_FOUND
