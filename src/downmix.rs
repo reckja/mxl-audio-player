@@ -103,7 +103,7 @@ pub fn channels_of(format: &str) -> Option<usize> {
 }
 
 /// Reference gains (linear) of a format into left and right.
-/// Orders: 5.1 `L R C LFE Ls Rs`; 7.1 adds `Lb Rb`; 5.1.4 `L R C LFE Ls Rs Ltf Rtf Ltr Rtr`;
+/// Orders: 5.1 `L R C LFE Ls Rs`; 7.1 `L R C LFE Lss Rss Lrs Rrs`; 5.1.4 `L R C LFE Ls Rs Ltf Rtf Ltr Rtr`;
 /// 7.1.4 `L R C LFE Lss Rss Lrs Rrs Ltf Rtf Ltr Rtr`.
 fn reference_rows(n: usize) -> (Vec<f32>, Vec<f32>) {
     let h = 0.5;
