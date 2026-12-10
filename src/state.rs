@@ -69,3 +69,16 @@ pub fn load_outputs(dir: &Path) -> Result<Vec<OutputDef>, String> {
         Err(e) => Err(format!("outputs.json: {e}")),
     }
 }
+
+/// The stereo downmix of the monitor; `None` when there is none (the defaults apply).
+pub fn load_downmix(dir: &Path) -> Option<crate::downmix::Downmix> {
+    let d: crate::downmix::Downmix =
+        serde_json::from_slice(&std::fs::read(dir.join("downmix.json")).ok()?).ok()?;
+    d.validate().ok()?;
+    Some(d)
+}
+
+pub fn save_downmix(dir: &Path, d: &crate::downmix::Downmix) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(d).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("downmix.json"), &json)
+}

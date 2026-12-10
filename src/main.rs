@@ -146,6 +146,9 @@ async fn main() -> ExitCode {
         Err(e) => return fail(EX_UNAVAILABLE, e),
     };
     let shared = engine.shared().clone();
+    if let Some(d) = state::load_downmix(&config.state_dir) {
+        d.apply(&shared);
+    }
     let mut engine = engine;
 
     // NMOS node: IS-04 and IS-05 on NMOS_PORT. Sender activations are accepted;

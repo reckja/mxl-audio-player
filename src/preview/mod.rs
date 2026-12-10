@@ -9,6 +9,7 @@
 //! browser for [`GRACE`] stops by itself.
 
 pub mod mediamtx;
+pub mod monitor;
 pub mod rtsp;
 
 use std::collections::HashMap;
@@ -168,6 +169,7 @@ pub struct Previews {
     whep_port: u16,
     max: usize,
     sessions: Mutex<HashMap<String, Arc<Ctl>>>,
+    hub: std::sync::OnceLock<Option<Arc<monitor::Hub>>>,
 }
 
 pub fn valid_session(id: &str) -> bool {
@@ -190,6 +192,7 @@ impl Previews {
             whep_port: config.mediamtx_whep_port,
             max: config.max_preview_streams,
             sessions: Mutex::new(HashMap::new()),
+            hub: std::sync::OnceLock::new(),
         }
     }
 
@@ -227,6 +230,22 @@ impl Previews {
         self.lock().values().filter(|c| c.running()).count()
     }
 
+    /// The monitor hub of this engine (started at the first use).
+    pub fn hub(&self, shared: &Arc<crate::engine::Shared>) -> Result<Arc<monitor::Hub>, Error> {
+        self.hub
+            .get_or_init(|| monitor::Hub::start(shared.clone()))
+            .clone()
+            .ok_or_else(|| Error::Engine("the monitor is not available".into()))
+    }
+
+    /// Listening browsers and, per monitor group, how many listen to it (zeros before the hub ran).
+    pub fn listeners(&self) -> (usize, Vec<u32>) {
+        self.hub
+            .get()
+            .and_then(|h| h.as_ref())
+            .map_or((0, vec![0; crate::engine::MAX_GROUPS]), |h| h.listeners())
+    }
+
     /// Start (or restart) the stream of a browser session.
     pub fn start(&self, id: &str, spec: PreviewSpec) -> Result<Endpoint, Error> {
         if !valid_session(id) {
@@ -237,6 +256,27 @@ impl Previews {
         if spec.is_empty() || spec.offset >= spec.len() {
             return Err(Error::Invalid("nothing to play in that range".into()));
         }
+        let (length, offset) = (spec.len() as u64, spec.offset as u64);
+        self.start_source(id, Source::File(spec), length, offset)
+    }
+
+    /// Start (or restart) the live monitor stream of a browser session.
+    pub fn start_live(&self, id: &str, feed: Arc<monitor::Feed>) -> Result<Endpoint, Error> {
+        if !valid_session(id) {
+            return Err(Error::Invalid(
+                "session: a-z 0-9 -, 1 to 40 characters".into(),
+            ));
+        }
+        self.start_source(id, Source::Live(feed), 0, 0)
+    }
+
+    fn start_source(
+        &self,
+        id: &str,
+        source: Source,
+        length: u64,
+        offset: u64,
+    ) -> Result<Endpoint, Error> {
         let mut sessions = self.lock();
         if let Some(old) = sessions.remove(id) {
             old.stop.store(true, Ordering::Relaxed);
@@ -252,9 +292,9 @@ impl Previews {
             stop: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             seek: AtomicI64::new(-1),
-            pos: AtomicU64::new(spec.offset as u64),
+            pos: AtomicU64::new(offset),
             state: AtomicU8::new(CONNECTING),
-            length: spec.len() as u64,
+            length,
             error: Mutex::new(String::new()),
             born: Instant::now(),
             seen: AtomicU64::new(0),
@@ -264,7 +304,7 @@ impl Previews {
         let worker = ctl.clone();
         std::thread::Builder::new()
             .name(format!("preview-{id}"))
-            .spawn(move || run(&url, spec, &worker))
+            .spawn(move || run(&url, source, &worker))
             .map_err(|e| Error::Engine(format!("cannot start the preview thread: {e}")))?;
         sessions.insert(id.to_string(), ctl);
         Ok(self.endpoint(id))
@@ -337,8 +377,25 @@ fn fail(ctl: &Ctl, message: String) {
     ctl.state.store(FAILED, Ordering::Relaxed);
 }
 
+/// What a stream plays.
+enum Source {
+    File(PreviewSpec),
+    Live(Arc<monitor::Feed>),
+}
+
 /// The thread of one stream: render, encode, send, 10 ms at a time.
-fn run(url: &str, spec: PreviewSpec, ctl: &Ctl) {
+fn run(url: &str, source: Source, ctl: &Ctl) {
+    let feed = match &source {
+        Source::Live(f) => Some(f.clone()),
+        Source::File(_) => None,
+    };
+    run_stream(url, source, ctl);
+    if let Some(f) = feed {
+        f.closed.store(true, Ordering::Relaxed);
+    }
+}
+
+fn run_stream(url: &str, source: Source, ctl: &Ctl) {
     let mut publisher = match rtsp::Publisher::connect(url, CONNECT_TIMEOUT) {
         Ok(p) => p,
         Err(e) => return fail(ctl, format!("cannot publish to {url}: {e}")),
@@ -351,7 +408,11 @@ fn run(url: &str, spec: PreviewSpec, ctl: &Ctl) {
     let _ = encoder.set_bitrate(opus::Bitrate::Bits(BITRATE));
     ctl.state.store(PLAYING, Ordering::Relaxed);
 
-    let mut pos = spec.offset;
+    let (spec, feed) = match source {
+        Source::File(s) => (Some(s), None),
+        Source::Live(f) => (None, Some(f)),
+    };
+    let mut pos = spec.as_ref().map_or(0, |s| s.offset);
     let mut frame = Box::new([0.0f32; FRAME * 2]);
     let mut packet = [0u8; 1500];
     let mut t0 = Instant::now();
@@ -374,19 +435,25 @@ fn run(url: &str, spec: PreviewSpec, ctl: &Ctl) {
         if jump >= 0 {
             pos = jump as usize;
         }
-        if ctl.paused.load(Ordering::Relaxed) {
-            frame.fill(0.0);
-        } else if pos < spec.len() {
-            spec.render(pos, &mut frame);
-            pos += FRAME;
-        } else if tail > 0 {
-            frame.fill(0.0);
-            tail -= 1;
-        } else {
-            ctl.state.store(FINISHED, Ordering::Relaxed);
-            break;
+        if let Some(feed) = &feed {
+            feed.pop(&mut frame[..]);
+        } else if let Some(spec) = &spec {
+            if ctl.paused.load(Ordering::Relaxed) {
+                frame.fill(0.0);
+            } else if pos < spec.len() {
+                spec.render(pos, &mut frame);
+                pos += FRAME;
+            } else if tail > 0 {
+                frame.fill(0.0);
+                tail -= 1;
+            } else {
+                ctl.state.store(FINISHED, Ordering::Relaxed);
+                break;
+            }
         }
-        ctl.pos.store(pos.min(spec.len()) as u64, Ordering::Relaxed);
+        if let Some(spec) = &spec {
+            ctl.pos.store(pos.min(spec.len()) as u64, Ordering::Relaxed);
+        }
         let n = match encoder.encode_float(&frame[..], &mut packet) {
             Ok(n) => n,
             Err(e) => return fail(ctl, format!("Opus: {e}")),

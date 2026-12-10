@@ -1,9 +1,11 @@
 //! MXL Audio Player: engine core (step 1 of SPECIFICATION.md).
+#![recursion_limit = "256"]
 
 pub mod analysis;
 pub mod api;
 pub mod config;
 pub mod decode;
+pub mod downmix;
 pub mod engine;
 pub mod ltc;
 pub mod model;

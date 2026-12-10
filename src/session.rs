@@ -338,6 +338,10 @@ struct Player {
     standby: usize,
     active: Vec<Active>,
     timecode: Option<TimecodeCfg>,
+    /// Monitor group of the engine (listening in the browser); not stored in the show.
+    group: u8,
+    /// «Live stumm»: stays off the outputs, still monitored. Always off after a start.
+    live_mute: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -363,6 +367,9 @@ pub struct PlayerState {
     pub state: Transport,
     pub active: Vec<ActiveState>,
     pub timecode: Option<TimecodeState>,
+    /// Monitor group slot (engine side) and «Live stumm».
+    pub group: u8,
+    pub live_mute: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -594,9 +601,14 @@ impl Session {
         if self.players.len() >= MAX_PLAYERS {
             return Err(Error::Conflict(format!("more than {MAX_PLAYERS} players")));
         }
+        let group = (0..MAX_PLAYERS as u8)
+            .find(|g| self.players.values().all(|p| p.group != *g))
+            .ok_or_else(|| Error::Conflict("no free monitor group".into()))?;
         self.players.insert(
             id.to_string(),
             Player {
+                group,
+                live_mute: false,
                 kind,
                 banks: Vec::new(),
                 name: name.to_string(),
@@ -621,8 +633,34 @@ impl Session {
         for voice in voices {
             self.send(Command::Stop { id: voice })?;
         }
-        self.players.remove(id);
+        if let Some(p) = self.players.remove(id) {
+            self.shared().live_mute[usize::from(p.group)]
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         Ok(())
+    }
+
+    /// «Live stumm»: the player's voices stay off the outputs and are still monitored.
+    /// Allowed in show mode (it is a performance control).
+    pub fn set_live_mute(&mut self, id: &str, on: bool) -> Result<(), Error> {
+        let p = self.player_mut(id)?;
+        p.live_mute = on;
+        let g = usize::from(p.group);
+        self.shared().live_mute[g].store(on, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Monitor group slot of a player.
+    pub fn group_of(&self, id: &str) -> Result<u8, Error> {
+        Ok(self.player(id)?.group)
+    }
+
+    /// Player ids with their monitor group slots.
+    pub fn groups(&self) -> Vec<(String, u8)> {
+        self.players
+            .iter()
+            .map(|(k, p)| (k.clone(), p.group))
+            .collect()
     }
 
     /// Check a cue list against the loaded clips and the given outputs.
@@ -812,10 +850,14 @@ impl Session {
     }
 
     fn install_players(&mut self, show: &ShowFile) {
+        for f in &self.shared().live_mute {
+            f.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         self.players = show
             .players
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(n, p)| {
                 (
                     p.id.clone(),
                     Player {
@@ -826,6 +868,8 @@ impl Session {
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         active: Vec::new(),
                         timecode: p.timecode.clone(),
+                        group: (n % MAX_PLAYERS) as u8,
+                        live_mute: false,
                     },
                 )
             })
@@ -874,6 +918,7 @@ impl Session {
             .get(index)
             .ok_or_else(|| Error::NotFound(format!("cue {index}")))?
             .clone();
+        let group = self.player(id)?.group;
         let tc = match &self.player(id)?.timecode {
             Some(cfg) if cfg.mode == TcMode::Follow => Some(TcLink {
                 tc: cfg.generator,
@@ -886,6 +931,7 @@ impl Session {
             &def,
             PlayOpts {
                 tc,
+                group: Some(group),
                 ..PlayOpts::default()
             },
         )?;
@@ -1179,6 +1225,7 @@ impl Session {
             looping: pad.mode == PadMode::Loop,
             fade_in: pad.fade_in_ms.saturating_mul(48),
             tc: None,
+            group: Some(self.player(id)?.group),
         };
         let (voice, length) = self.launch(&pad.cue, opts)?;
         self.player_mut(id)?.active.push(Active {
@@ -1419,6 +1466,8 @@ impl Session {
                     standby: p.standby,
                     state,
                     active,
+                    group: p.group,
+                    live_mute: p.live_mute,
                     timecode: p.timecode.as_ref().map(|cfg| {
                         let (value, running) = self.tc_value(cfg);
                         TimecodeState {
