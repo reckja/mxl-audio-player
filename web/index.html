@@ -324,6 +324,9 @@ body.cwfull #lib{z-index:5}
 #meters{background:var(--panel);border-top:1px solid var(--line);padding:8px 14px 6px;display:flex;gap:20px;overflow-x:auto;min-height:116px;align-items:flex-end}
 #meters .none{color:var(--faint);font-size:13px;align-self:center}
 .mgrp{display:flex;flex-direction:column;align-items:flex-start;gap:3px;flex:none}
+.mgrp{border-top:3px solid var(--pc,transparent);padding-top:3px}
+.pdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.card{border-top:3px solid var(--pc,transparent)}
 .mgrp .ml{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mbars{display:flex;gap:4px;height:70px}
 .mbar{position:relative;width:14px;height:100%;background:linear-gradient(to top,#2fae6e 0%,#2fae6e 68%,#e3c23a 74%,#e3c23a 88%,#e0453d 92%,#e0453d 100%);border-radius:2px;overflow:hidden}
@@ -918,7 +921,17 @@ function paintTc(c, p) {
   txt(r.tcv, t ? t.value : '--:--:--:--');
   if (r.tcl) txt(r.tcl, t ? `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-Run' : 'gekoppelt'} · ${t.running ? 'läuft' : 'gestoppt'}` : 'kein Timecode');
 }
+/* Player colours: one per player in the order they were added; cards, meters and the output labels share them. */
+const PCOLORS = ['#4fa3ff', '#ffb454', '#5fd38d', '#e06cd6', '#ef6b6b', '#4fd1c5', '#c3a6ff', '#d7e05a'];
+const playerColor = id => { const i = S.players.findIndex(p => p.id === id); return PCOLORS[(i < 0 ? 0 : i) % PCOLORS.length]; };
+/** Players that send to the output `key` (cues, pads, or the timecode). */
+function usersOf(key) {
+  return S.players.filter(p => (p.timecode && p.timecode.output === key)
+    || (p.cues || []).some(c => c.layers.some(l => l.output === key))
+    || (p.banks || []).some(b => b.pads.some(pd => pd.cue.layers.some(l => l.output === key))));
+}
 function paintPlayer(c, p, full) {
+  c.el.style.setProperty('--pc', playerColor(p.id));
   paintTc(c, p);
   if (c.kind === 'cartwall') return paintCw(c, p);
   const r = c.refs, st = p.state;
@@ -2717,7 +2730,8 @@ const meterBox = $('#meters');
 const dbFrac = d => Math.max(0, Math.min(1, ((d == null || !isFinite(d) ? -120 : d) + 60) / 60));
 
 function renderMeterGroups() {
-  const sig = JSON.stringify(S.outputs);
+  const users = o => usersOf(o.key).map(p => p.id + playerColor(p.id) + p.name);
+  const sig = JSON.stringify([S.outputs, S.outputs.map(users)]);
   if (sig === meterSig) return;
   meterSig = sig;
   meters.clear();
@@ -2728,7 +2742,11 @@ function renderMeterGroups() {
     const g = document.createElement('div');
     g.className = 'mgrp';
     const names = o.channels === 2 ? ['L', 'R'] : o.channels === 1 ? ['M'] : null;
-    g.innerHTML = `<div class="ml" title="${esc(o.label)}">${esc(o.label)}</div>
+    const us = usersOf(o.key);
+    if (us.length === 1) g.style.setProperty('--pc', playerColor(us[0].id));
+    const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
+    g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
+    g.innerHTML = `<div class="ml" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
       <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
     meterBox.appendChild(g);
