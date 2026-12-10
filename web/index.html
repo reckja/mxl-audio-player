@@ -778,6 +778,7 @@ function createCard(p) {
       <h3 data-r="name"></h3><span class="badge" data-r="badge">gestoppt</span>
       <button data-act="mon" aria-pressed="false" title="Diesen Player hier im Browser mithören (er spielt weiter live)">Monitor</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören">Live stumm</button>
+      <button class="lock" data-act="panset" title="Panning dieses Players: aus, feste Position oder über die Zeit">Pan</button>
       <button class="lock" data-act="tcset" title="Timecode und LTC-Ausgang einstellen">TC</button>
       <button class="icon lock" data-act="rename" title="Umbenennen">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Player löschen">${ic('x')}</button>
@@ -825,8 +826,8 @@ function renderPlayers() {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null])]),
-    S.outputs.map(o => [o.key, o.label, o.channels]), open, lib.files.length, lib.loaded]);
+  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
+    S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, lib.files.length, lib.loaded]);
 }
 
 function syncCard(c, p, force) {
@@ -911,6 +912,7 @@ function panelHtml(p, cue, i) {
         <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Pegel"><span class="db mono"></span></div>
         <div class="wfrow"><canvas class="wfthumb" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Wellenform von ${esc(l.file)}"></canvas>
           <button class="edit-only wfbtn" data-act="editlayer" title="Bereich, Fades, Pegel und Normalisieren">${ic('wave')} Wellenform / Bearbeiten</button></div>
+        ${p.panning && p.panning !== 'off' ? `<div class="gain"><button class="lock" data-act="panlayer" title="Position zwischen vorderem und hinterem Lautsprecherpaar">Pan: ${esc(panText(l.pan))}</button></div>` : ''}
       </div>`;
     }).join('')}
     <div><button class="lock" data-act="addlayer">+ Layer</button></div>
@@ -1055,6 +1057,8 @@ host.addEventListener('click', async e => {
       return;
     }
     case 'mon': return Mon.toggle(p.id);
+    case 'panset': return panModeDialog(p.id);
+    case 'panlayer': return layerPanDialog(p, i, +btn.closest('.layer').dataset.l);
     case 'livemute': return done(call('PUT', base + '/live-mute', { on: !p.live_mute }));
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
@@ -1160,7 +1164,8 @@ async function putLayer(p, i, j, gain, mute, quiet) {
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
-  fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear' });
+  fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
+  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -1826,11 +1831,70 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cwUi.full && !$$('.overlay').length) leaveFull(); });
 
 /* ---- add player ---- */
+/** Short text for the position of a layer. */
+function panText(keys) {
+  if (!keys || !keys.length) return 'aus';
+  const t = v => v <= 0.02 ? 'vorne' : v >= 0.98 ? 'hinten' : Math.round(v * 100) + ' % hinten';
+  return keys.length === 1 ? t(keys[0].pos) : `${t(keys[0].pos)} → ${t(keys[keys.length - 1].pos)} (${keys.length} Punkte)`;
+}
+
+async function panModeDialog(pid) {
+  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  const p = player(pid);
+  const m = modal({ title: `Panning: ${p.name}`,
+    html: `<p>Layer des Players lassen sich zwischen dem vorderen und dem hinteren Lautsprecherpaar ihres Ausgangs positionieren (4, 6, 8 oder 12 Kanäle; Mono- und Stereo-Dateien).</p>
+      <div class="form"><label>Panning<select id="panMode"><option value="off">Aus</option><option value="static">Feste Position pro Layer</option><option value="timed">Verlauf über die Zeit (Stützpunkte)</option></select></label></div>`,
+    buttons: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', onclick: async (_m, btn) => {
+      btn.disabled = true;
+      try { await api('PUT', `/players/${pid}/panning`, { mode: $('#panMode', m.root).value }); m.close(true); refreshState(); }
+      catch (e) { m.error(e.message); btn.disabled = false; }
+    } }] });
+  $('#panMode', m.root).value = p.panning || 'off';
+}
+
+/** Position of one layer: one value (static) or key points over the played range (timed). */
+async function layerPanDialog(p, i, j) {
+  if (!isEdit()) { toast('Im Show-Mode gesperrt', 'err'); return; }
+  const l = p.cues[i].layers[j], timed = p.panning === 'timed';
+  let keys = (l.pan && l.pan.length ? l.pan : [{ frame: 0, pos: 0 }]).map(k => ({ ...k }));
+  const f = lib.map[l.file], total = f ? ((l.out_frame != null ? l.out_frame : f.frames) - (l.in_frame || 0)) / SR : 0;
+  const m = modal({ title: `Position: ${esc(baseName(l.file))}`, cls: 'wide',
+    html: `<p class="small">0 % = vorderes Paar, 100 % = hinteres Paar (Gleichleistung). ${timed ? 'Die Position wandert zwischen den Stützpunkten in einer Geraden, davor und danach bleibt sie stehen.' : ''}</p><div id="panRows"></div>${timed ? '<p><button id="panAdd">+ Stützpunkt</button></p>' : ''}`,
+    buttons: [{ label: 'Abbrechen', value: null },
+      { label: 'Pan aus', onclick: () => { editCues(p.id, cues => { delete cues[i].layers[j].pan; }); m.close(true); } },
+      { label: 'Speichern', cls: 'primary', onclick: save }] });
+  function draw() {
+    $('#panRows', m.root).innerHTML = keys.map((k, n) => `<div class="form" style="display:grid;grid-template-columns:${timed ? '110px ' : ''}1fr 64px ${timed ? '40px' : ''};gap:8px;align-items:center;margin:6px 0">
+      ${timed ? `<label>Zeit (s)<input type="number" step="0.01" min="0" data-n="${n}" data-w="t" value="${(k.frame / SR).toFixed(2)}"></label>` : ''}
+      <input type="range" min="0" max="100" step="1" data-n="${n}" data-w="p" value="${Math.round(k.pos * 100)}" aria-label="Position">
+      <span class="mono" data-pv="${n}">${Math.round(k.pos * 100)} %</span>
+      ${timed && keys.length > 1 ? `<button class="icon danger" data-n="${n}" data-w="x" title="Stützpunkt entfernen">${ic('x')}</button>` : ''}</div>`).join('');
+  }
+  m.root.addEventListener('input', e => {
+    const n = +e.target.dataset.n;
+    if (e.target.dataset.w === 'p') { keys[n].pos = e.target.value / 100; $(`[data-pv="${n}"]`, m.root).textContent = e.target.value + ' %'; }
+    if (e.target.dataset.w === 't') keys[n].frame = Math.max(0, Math.round(parseFloat(e.target.value || '0') * SR));
+  });
+  m.root.addEventListener('click', e => {
+    const x = e.target.closest('[data-w=x]');
+    if (x) { keys.splice(+x.dataset.n, 1); draw(); }
+    if (e.target.closest('#panAdd')) { const last = keys[keys.length - 1]; keys.push({ frame: last.frame + Math.round(Math.max(1, total / 4) * SR), pos: last.pos }); draw(); }
+  });
+  function save() {
+    keys.sort((a, b) => a.frame - b.frame);
+    if (!timed) keys = [{ frame: 0, pos: keys[0].pos }];
+    for (let n = 1; n < keys.length; n++) if (keys[n].frame <= keys[n - 1].frame) { m.error('Die Zeiten der Stützpunkte müssen verschieden sein.'); return; }
+    editCues(p.id, cues => { cues[i].layers[j].pan = keys; });
+    m.close(true);
+  }
+  draw();
+}
+
 async function addPlayerDialog() {
   if (!isEdit()) return;
   // A small click-through wizard. Only questions the server can act on are asked;
   // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
-  const a = { kind: 'cue', name: '', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
+  const a = { kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
   const steps = [
     { title: 'Art des Players', html: () => `<p>Was soll der Player können?</p>
       <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-List-Player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Raster aus grossen Touch-Kacheln für Instant-Playback">Cartwall</button></div>
@@ -1839,6 +1903,10 @@ async function addPlayerDialog() {
     { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
       bind: root => { const i = $('#wzName', root); i.focus(); i.select(); i.oninput = () => { a.name = i.value; }; i.onkeydown = e => { if (e.key === 'Enter') next(); }; },
       check: () => a.name.trim() ? null : 'Bitte einen Namen eingeben.' },
+    { title: 'Panning', html: () => `<p>Sollen Layer zwischen den Lautsprecherpaaren (vorne, hinten) positioniert werden? Zum Beispiel ein Stereo-Signal im 5.1-Player von hinten nach vorne.</p>
+      <div class="tpls">${[['off', 'Kein Panning'], ['static', 'Feste Position'], ['timed', 'Über die Zeit']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
+      <p class="small">Gleichleistungs-Panning (die Lautstärke bleibt gleich) zwischen Ausgangs-Paaren von 4-, 6-, 8- oder 12-Kanal-Ausgängen. Der Verlauf wird pro Layer im Cue eingestellt.</p>`,
+      bind: root => $$('[data-pan]', root).forEach(b => b.onclick = () => { a.pan = b.dataset.pan; show(); }) },
     { title: 'Timecode', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> Dieser Player braucht Timecode (eigener LTC-Mono-Ausgang)</label>
       <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -1879,6 +1947,7 @@ async function addPlayerDialog() {
     try {
       await api('POST', '/players', cart ? { id, name, kind: 'cartwall' } : { id, name });
       // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
+      if (a.pan !== 'off') await api('PUT', `/players/${id}/panning`, { mode: a.pan });
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
       if (a.tc) {
         const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));

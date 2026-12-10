@@ -40,7 +40,7 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
-## Idea from Jan: panning (not yet specified)
+## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 
 A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. Jan agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
 
