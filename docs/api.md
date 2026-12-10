@@ -1,32 +1,32 @@
-# API des MXL Audio Players
+# MXL Audio Player API
 
-Alles, was das Web UI kann, läuft über diese offene API. Das Web UI ist ein Client wie jeder andere. Gedacht für den Audio-Mixer, Bridges (zum Beispiel Fairlight-Panel, Stream Deck, Bitfocus Companion) und eigene Skripte.
+Everything the web UI can do runs through this open API. The web UI is a client like any other. It is meant for the audio mixer, bridges (for example a Fairlight panel, Stream Deck or Bitfocus Companion) and your own scripts.
 
-- Basis: `http://<host>:<WEB_PORT>/api/v1` (Standard-Port 8200)
-- Maschinenlesbar: `GET /api/v1/openapi.json`
-- Format: JSON. Fehler kommen als `{"error":"…"}`. Erfolg bei Befehlen: `{"ok":true}`
-- Statuscodes: `400` ungültige Eingabe, `401` Token fehlt oder falsch, `404` unbekannte ID, `409` falscher Zustand (zum Beispiel Konfiguration im Show-Mode), `503` Audio-Engine nicht erreichbar
+- Base: `http://<host>:<WEB_PORT>/api/v1` (default port 8200)
+- Machine readable: `GET /api/v1/openapi.json`
+- Format: JSON. Errors come as `{"error":"…"}`. Success of a command: `{"ok":true}`
+- Status codes: `400` invalid input, `401` token missing or wrong, `404` unknown ID, `409` wrong state (for example configuration in show mode), `503` audio engine not reachable
 
-## Zugriff und Token
+## Access and token
 
-Lesen (GET) ist immer offen. Ist `API_TOKEN` gesetzt, braucht jede Änderung (POST, PUT, DELETE) den Header `Authorization: Bearer <token>`. Der Token wird mit konstanter Zeit verglichen.
+Reading (GET) is always open. If `API_TOKEN` is set, every change (POST, PUT, DELETE) needs the header `Authorization: Bearer <token>`. The token is compared in constant time.
 
 ```
 curl -X POST -H "Authorization: Bearer $TOKEN" http://player:8200/api/v1/players/cl/go
 ```
 
-## Modi
+## Modes
 
-| Modus | Erlaubt |
+| Mode | Allowed |
 |---|---|
-| `edit` | alles |
-| `show` | Transport, Pads, Panic, Live stumm, Timecode starten und stoppen, Pegel und Mute einer Ebene, Monitor, Downmix, Vorhören, Lesen |
+| `edit` | everything |
+| `show` | transport, pads, panic, live mute, start and stop timecode, gain and mute of a layer, monitor, downmix, preview, reading |
 
-Im Show-Mode geben alle Konfigurationsaufrufe `409` zurück (Ausgänge, Cues, Banks, Panning, Player anlegen oder löschen, Bibliothek ändern, Show laden, Timecode einrichten). Moduswechsel: `PUT /mode` mit `{"mode":"edit"|"show"}`, lesen mit `GET /mode`.
+In show mode every configuration call returns `409` (outputs, cues, banks, panning, creating or deleting players, changing the library, loading a show, setting up timecode). Change the mode with `PUT /mode` and `{"mode":"edit"|"show"}`, read it with `GET /mode`.
 
-## Zustand lesen
+## Reading the state
 
-`GET /state` liefert den ganzen Zustand:
+`GET /state` returns the whole state:
 
 ```json
 { "mode": "show",
@@ -40,103 +40,103 @@ Im Show-Mode geben alle Konfigurationsaufrufe `409` zurück (Ausgänge, Cues, Ba
     "panning": "off", "group": 0, "live_mute": false } ] }
 ```
 
-- `kind`: `cuelist` oder `cartwall`
+- `kind`: `cuelist` or `cartwall`
 - `state`: `stopped`, `playing`, `paused`
-- `position` und `length` sind Frames bei 48 kHz (durch 48000 = Sekunden)
-- `active[].pad` ist `[bank, index]` bei Cartwall-Pads, sonst `null` (beide ab 0)
-- Name der Standby-Cue: `players[i].cues[standby].name`
+- `position` and `length` are frames at 48 kHz (divide by 48000 for seconds)
+- `active[].pad` is `[bank, index]` for cartwall pads, otherwise `null` (both from 0)
+- Name of the standby cue: `players[i].cues[standby].name`
 
-## WebSocket (Rückmeldung für LEDs, Anzeigen, Bridges)
+## WebSocket (feedback for LEDs, displays, bridges)
 
-`ws://<host>:<port>/api/v1/ws`. Der Server sendet sofort nach dem Verbinden den vollen Zustand und danach:
+`ws://<host>:<port>/api/v1/ws`. Right after connecting the server sends the full state, then:
 
-| `type` | Wann | Inhalt |
+| `type` | When | Content |
 |---|---|---|
-| `state` | bei jeder Änderung (Cues, Modus, Ausgänge, Standby …) | ganzer Zustand wie `GET /state`, ersetzt den bisherigen |
-| `tick` | 10 mal pro Sekunde | `players: [{id, state, active, timecode:{value,running}, live_mute, monitoring}]`, `meters: {outputKey: [dBFS pro Kanal]}`, `monitor_listeners` |
+| `state` | on every change (cues, mode, outputs, standby …) | the whole state like `GET /state`, replaces the previous one |
+| `tick` | 10 times per second | `players: [{id, state, active, timecode:{value,running}, live_mute, monitoring}]`, `meters: {outputKey: [dBFS per channel]}`, `monitor_listeners` |
 
-Empfehlungen für Clients:
-- Zustand nur aus diesen Meldungen ableiten, nicht aus dem eigenen Befehl («server-driven»).
-- Bei Verbindungsabbruch mit Backoff neu verbinden. Kommt 3 Sekunden nichts, ist die Verbindung tot (der Tick läuft immer).
-- Nach jedem Neuverbinden gilt die erste `state`-Meldung als neuer Stand.
-- Das Senden vom Client wird ignoriert; Befehle gehen über REST.
+Recommendations for clients:
+- Derive the state only from these messages, not from your own command ("server-driven").
+- Reconnect with backoff when the connection drops. If nothing arrives for 3 seconds the connection is dead (the tick always runs).
+- After every reconnect the first `state` message is the new truth.
+- Anything the client sends over the socket is ignored; commands go through REST.
 
 ## Transport
 
-Alle `POST /players/{id}/…`, ohne Body, sofern nicht anders angegeben. Funktionieren in Edit und Show.
+All `POST /players/{id}/…`, without a body unless noted. They work in edit and show mode.
 
-| Pfad | Wirkung |
+| Path | Effect |
 |---|---|
-| `go` | Cue-Liste: Standby-Cue starten und auf die nächste weiterschalten |
-| `play` | aktuelle Cue starten |
-| `pause`, `resume` | pausieren, fortsetzen |
-| `stop` | stoppen (kurzer Fade, kein Klick) |
-| `next`, `prev` | Standby-Cue verschieben |
-| `select` | `{"cue":n}` Standby-Cue wählen (ab 0) |
+| `go` | cue list: start the standby cue and move on to the next one |
+| `play` | start the current cue |
+| `pause`, `resume` | pause, continue |
+| `stop` | stop (short fade, no click) |
+| `next`, `prev` | move the standby cue |
+| `select` | `{"cue":n}` choose the standby cue (from 0) |
 | `seek` | `{"position":frames}` |
-| `pads/{bank}/{index}/press` | Cartwall-Pad drücken (Bank und Index ab 0, Index = Position im Raster, Zeile für Zeile) |
-| `pads/{bank}/{index}/release` | Pad loslassen (wichtig für Gate- und Halte-Pads) |
-| `timecode/start`, `timecode/stop` | Timecode des Players starten (optional `{"from":"HH:MM:SS:FF"}`) oder stoppen |
+| `pads/{bank}/{index}/press` | press a cartwall pad (bank and index from 0, index = position in the grid, row by row) |
+| `pads/{bank}/{index}/release` | release the pad (needed for gate and hold pads) |
+| `timecode/start`, `timecode/stop` | start the player's timecode (optional `{"from":"HH:MM:SS:FF"}`) or stop it |
 
-Weitere Aufrufe, ohne Player:
-- `POST /panic`: alles stoppen und Ausgänge leeren (auch im Show-Mode)
-- `PUT /players/{id}/live-mute` mit `{"on":true|false}`: Live stumm, der Player bleibt hörbar im Monitor und ist nach einem Neustart wieder aus
+More calls, not tied to a transport:
+- `POST /panic`: stop everything and empty the outputs (also in show mode)
+- `PUT /players/{id}/live-mute` with `{"on":true|false}`: live mute. The player stays audible in the monitor and is off again after a restart.
 
-## Konfiguration (nur Edit-Mode)
+## Configuration (edit mode only)
 
-| Aufruf | Zweck |
+| Call | Purpose |
 |---|---|
-| `GET`/`PUT /outputs` | Ausgänge `{outputs:[{key,label,channels,ltc?}]}`; PUT ist «Apply», legt NMOS-Sender und Flows an oder entfernt sie |
-| `GET /players`, `POST /players` | Player anlegen `{id,name,kind}` |
-| `PUT`/`DELETE /players/{id}` | umbenennen, löschen |
-| `PUT /players/{id}/cues` | Cue-Liste ersetzen `{cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame,channels,pan,…}]}]}` |
-| `PUT /players/{id}/banks` | Cartwall-Banks ersetzen `{banks:[{name,rows,cols,pads:[{index,label,color,cue,mode,retrigger,group,fade_in_ms,fade_out_ms}]}]}`; `mode`: `oneshot`, `loop`, `gate`, `toggle`; `retrigger`: `restart`, `stop`, `ignore` |
-| `PUT /players/{id}/cues/{cue}/layers/{layer}` | Pegel und Mute einer Ebene `{gain,mute}`, auch im Show-Mode |
-| `PUT /players/{id}/panning` | `{mode:"off"|"static"|"timed"}`; die Keys stehen in `layer.pan` (`frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only`) |
-| `PUT`/`DELETE /players/{id}/timecode` | LTC-Generator `{generator,output,fps,start,mode,on_panic}` |
-| `GET`/`PUT /show` | ganze Show (Ausgänge, Player, Cues, Banks) holen oder laden; die Dateien müssen in der Bibliothek liegen |
+| `GET`/`PUT /outputs` | outputs `{outputs:[{key,label,channels,ltc?}]}`; PUT is "Apply" and creates or removes NMOS senders and flows |
+| `GET /players`, `POST /players` | create a player `{id,name,kind}` |
+| `PUT`/`DELETE /players/{id}` | rename, delete |
+| `PUT /players/{id}/cues` | replace the cue list `{cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame,channels,pan,…}]}]}` |
+| `PUT /players/{id}/banks` | replace the cartwall banks `{banks:[{name,rows,cols,pads:[{index,label,color,cue,mode,retrigger,group,fade_in_ms,fade_out_ms}]}]}`; `mode`: `oneshot`, `loop`, `gate`, `toggle`; `retrigger`: `restart`, `stop`, `ignore` |
+| `PUT /players/{id}/cues/{cue}/layers/{layer}` | level and mute of a layer `{gain,mute}`, also in show mode |
+| `PUT /players/{id}/panning` | `{mode:"off"|"static"|"timed"}`; the keys are in `layer.pan` (`frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only`) |
+| `PUT`/`DELETE /players/{id}/timecode` | LTC generator `{generator,output,fps,start,mode,on_panic}` |
+| `GET`/`PUT /show` | get or load the whole show (outputs, players, cues, banks); the files must be in the library |
 
-## Bibliothek
+## Library
 
-- `GET /library`: `{files:[{name,channels,sample_rate,frames,duration,size,playable,converted,tracks}]}`; `tracks` enthält die iXML-Spurnamen bei Mehrkanal-Dateien
-- `PUT /library/{name}`: Upload, Body ist die rohe Datei (WAV), nur im Edit-Mode
+- `GET /library`: `{files:[{name,channels,sample_rate,frames,duration,size,playable,converted,tracks}]}`; `tracks` holds the iXML track names of multichannel files
+- `PUT /library/{name}`: upload, the body is the raw file (WAV), edit mode only
 - `DELETE /library/{name}`
-- `GET /analysis?file=…&from=&to=&buckets=&stats=1`: Wellenform-Hüllkurve (Min und Max pro Bucket, Standard 1000, höchstens 20000) und mit `stats=1` Spitzenpegel und Lautheit (LUFS)
+- `GET /analysis?file=…&from=&to=&buckets=&stats=1`: waveform envelope (min and max per bucket, default 1000, at most 20000) and, with `stats=1`, peak and loudness (LUFS)
 
-## Vorhören und Monitor (WebRTC)
+## Preview and monitor (WebRTC)
 
-Vorhören (PFL) und Monitor liefern Audio per WHEP im Browser. Beide brauchen eine eigene Session-ID, die der Client wählt (zufällig, pro Browser; PFL und Monitor müssen verschiedene IDs haben).
+Preview (PFL) and monitor deliver audio to the browser through WHEP. Both need their own session ID, chosen by the client (random, per browser; the PFL and monitor IDs must differ).
 
 - `GET /preview`, `POST /preview` `{session,file,in_frame?,out_frame?,gain?}`, `GET`/`DELETE /preview/{session}`, `POST /preview/{session}/keepalive|pause|resume|seek`
-- `GET /monitor`, `PUT /monitor/{session}` `{all?:bool, players?:[id]}`, `DELETE /monitor/{session}`; Keepalive über `/preview/{session}/keepalive`
-- Downmix für den Monitor: `GET`/`PUT`/`DELETE /downmix`, Format wie beim Audio-Mixer
+- `GET /monitor`, `PUT /monitor/{session}` `{all?:bool, players?:[id]}`, `DELETE /monitor/{session}`; keepalive through `/preview/{session}/keepalive`
+- Downmix for the monitor: `GET`/`PUT`/`DELETE /downmix`, same format as in the audio mixer
 
 ## Widgets
 
-`GET /widgets` (Liste, Parameter als JSON-Schema) und `GET /widget/{id}?…` (Seite zum Einbetten in ein `<iframe>`), siehe SPECIFICATION.md, Abschnitt Widgets. Ausserhalb von `/api/v1`.
+`GET /widgets` (list, parameters as JSON Schema) and `GET /widget/{id}?…` (a page to embed in an `<iframe>`), see the widgets section of SPECIFICATION.md. Outside of `/api/v1`.
 
-## Weitere Endpunkte (ausserhalb von `/api/v1`)
+## Other endpoints (outside `/api/v1`)
 
-- `GET /livez`, `GET /readyz`: Health
+- `GET /livez`, `GET /readyz`: health
 - `GET /metrics`: Prometheus
-- NMOS: IS-04/IS-05 auf `NMOS_PORT`
+- NMOS: IS-04/IS-05 on `NMOS_PORT`
 
-## Beispiel für eine Bridge
+## Example for a bridge
 
 ```js
-// Zustand halten
+// keep the state
 const ws = new WebSocket('ws://player:8200/api/v1/ws')
 let state
 ws.onmessage = (ev) => {
   const m = JSON.parse(ev.data)
   if (m.type === 'state') state = m.state
   else if (m.type === 'tick' && state) for (const t of m.players) Object.assign(state.players.find(p => p.id === t.id), t)
-  // LED Play = state.players[i].state === 'playing'
+  // Play LED = state.players[i].state === 'playing'
 }
-// Taste Play -> Befehl
+// Play key -> command
 fetch('http://player:8200/api/v1/players/cl/play', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
 ```
 
-## Stabilität
+## Stability
 
-Pfade, Feldnamen und Zustandswerte dieser Seite gelten ab v1.0.0 als stabil. Neue Felder können dazukommen; Clients sollen unbekannte Felder ignorieren.
+Paths, field names and state values on this page are stable from v1.0.0. New fields may be added; clients should ignore unknown fields.
