@@ -566,6 +566,7 @@ body.cwfull #lib{z-index:5}
   body.edit .tile.has .tbtns{right:6px;bottom:8px}
   body.edit .cwgrid{grid-template-rows:repeat(var(--rows,2),minmax(150px,1fr))}
 }
+ul.plist{margin:4px 0 10px;padding-left:20px;max-height:30vh;overflow:auto;font-size:13px}
 #monCount{font-size:12px;color:var(--run);white-space:nowrap}
 button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
 button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
@@ -594,9 +595,9 @@ button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
     <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)">Learn</button>
     <button id="btnControls" title="MIDI and keyboard assignments">Controls</button>
     <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues">Waveform</button>
-    <button id="btnShowExport" title="Save the show as a JSON file">Export show</button>
-    <button id="btnShowImport" class="lock" title="Load a show from a JSON file (Edit mode, nothing may be playing)">Load show</button>
-    <input type="file" id="showFile" accept="application/json,.json" hidden>
+    <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio">Export show</button>
+    <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)">Load show</button>
+    <input type="file" id="showFile" accept="application/json,.json,application/zip,.zip" hidden>
     <button id="btnOutputs" class="lock">Outputs / Apply</button>
     <div class="seg" id="themeSwitch" role="group" aria-label="Theme">
       <button data-th="auto" aria-pressed="true" title="Theme: follow the system setting"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg><span class="tl">Auto</span></button>
@@ -995,25 +996,88 @@ $('#btnLib').addEventListener('click', () => {
 $('#btnOutputs').addEventListener('click', () => outputsDialog());
 
 // ---- Show: export and load (the show is also saved on the server after every change)
-$('#btnShowExport').addEventListener('click', async () => {
-  const show = await call('GET', '/show');
-  if (!show) return;
+const dateStamp = () => new Date().toISOString().slice(0, 10);
+function downloadUrl(url, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(show, null, 2)], { type: 'application/json' }));
-  a.download = 'show-' + new Date().toISOString().slice(0, 10) + '.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+$('#btnShowExport').addEventListener('click', async () => {
+  if (!isEdit()) { toast('Export is locked in Show mode', 'err'); return; }
+  const choice = await modal({ title: 'Export show',
+    html: '<p>Structure: one JSON file with players, cues, banks and references to the audio files (name, size, checksum). No audio and no secrets.</p><p>Package: a ZIP file with the JSON and all audio files unchanged.</p>',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Structure (JSON)', value: 'json' }, { label: 'Package with audio (ZIP)', value: 'zip', cls: 'primary' }] }).done;
+  // plain links: the browser streams the file to disk, however large it is
+  if (choice === 'json') downloadUrl('/api/v1/config/export', `show-${dateStamp()}.json`);
+  if (choice === 'zip') downloadUrl('/api/v1/config/package', `show-${dateStamp()}.zip`);
 });
 $('#btnShowImport').addEventListener('click', () => $('#showFile').click());
+
+/** Raw request with a body (JSON text or a file): the token is asked for on 401. Resolves {status, data}. */
+async function rawRequest(method, path, body, contentType) {
+  for (let attempt = 0; ; attempt++) {
+    const headers = { 'Content-Type': contentType };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    let res;
+    try { res = await fetch('/api/v1' + path, { method, headers, body }); }
+    catch (e) { throw new Error('No connection to the server'); }
+    if (res.status === 401 && attempt < 2) {
+      if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
+      const t = await askToken();
+      if (!t) throw new Error('Not possible without an API token');
+      token = t; sessionStorage.setItem('mxl-token', t);
+      continue;
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* empty body */ }
+    return { status: res.status, data };
+  }
+}
+
+/** A dialog that lists what is missing, changed or in conflict. Resolves with the chosen button value. */
+function problemsDialog(d, buttons) {
+  const list = (title, items) => items && items.length
+    ? `<h3>${esc(title)}</h3><ul class="plist">${items.map(x => `<li translate="no">${esc(x)}</li>`).join('')}</ul>` : '';
+  return modal({ title: 'The show cannot be loaded',
+    html: `<p>${esc(d.error || '')}</p>`
+      + list('Missing files', d.missing)
+      + list('Files that changed', (d.mismatch || []).map(x => x.name))
+      + list('Files with the same name and other content', d.conflicts),
+    buttons: [{ label: 'Close', value: null }, ...buttons] }).done;
+}
+
 $('#showFile').addEventListener('change', async (ev) => {
   const f = ev.target.files[0];
   ev.target.value = '';
   if (!f) return;
-  let show;
-  try { show = JSON.parse(await f.text()); } catch (e) { toast('Not a valid JSON file', 'err'); return; }
-  if (!confirm(tr(`Replace the current show with «${f.name}»? Continue?`))) return;
-  const r = await call('PUT', '/show', show);
-  if (r) { toast('Show loaded', 'ok'); refreshLibrary && refreshLibrary(); }
+  if (!isEdit()) { toast('Loading is locked in Show mode', 'err'); return; }
+  const zip = /\.zip$/i.test(f.name);
+  let body = f, type = 'application/zip', path = '/config/package';
+  if (!zip) {
+    try { JSON.parse(body = await f.text()); } catch (e) { toast('Not a valid JSON file', 'err'); return; }
+    type = 'application/json'; path = '/config/import';
+  }
+  if (!await ask('Load show', tr(`Replace the current show with «${f.name}»? Continue?`), 'Load')) return;
+  try {
+    let q = '';
+    for (;;) {
+      toast(zip ? 'Loading the package …' : 'Loading …');
+      const r = await rawRequest('POST', path + q, body, type);
+      if (r.status >= 200 && r.status < 300) {
+        toast('Show loaded', 'ok'); await refreshState(); refreshLibrary();
+        if (r.data && r.data.renamed && Object.keys(r.data.renamed).length) toast('Some files were stored under new names', 'info');
+        return;
+      }
+      if (r.status !== 409 || !r.data || !(r.data.missing || r.data.mismatch || r.data.conflicts)) throw new Error((r.data && r.data.error) || `Error ${r.status}`);
+      const d = r.data, again = [];
+      if (d.conflicts && d.conflicts.length) again.push({ label: 'Store under new names', value: 'rename', cls: 'primary' });
+      else if (!(d.missing && d.missing.length) && d.mismatch && d.mismatch.length && !zip) again.push({ label: 'Load anyway', value: 'ignore', cls: 'primary' });
+      const c = await problemsDialog(d, again);
+      if (c === 'rename') q = '?on_conflict=rename';
+      else if (c === 'ignore') q = '?ignore_checksum=1';
+      else return;
+    }
+  } catch (e) { toast(e.message, 'err'); }
 });
 $('#btnAddPlayer').addEventListener('click', () => addPlayerDialog());
 
@@ -3138,24 +3202,59 @@ async function splitDialog(file) {
   draw();
 }
 
-/* ---- upload: raw body PUT with progress (XHR, fetch has no upload progress) ---- */
+/* ---- upload: 8 MiB chunks with Content-Range, resumable (XHR: fetch has no upload progress) ---- */
 $('#btnUpload').addEventListener('click', () => $('#fileInput').click());
 $('#fileInput').addEventListener('change', e => { uploadFiles(Array.from(e.target.files)); e.target.value = ''; });
 
-function xhrUpload(file, onProgress) {
+const CHUNK = 8 * 1024 * 1024;
+const upUrl = (file, what = 'library') => `/api/v1/${what}/` + file.name.split('/').map(encodeURIComponent).join('/');
+
+function xhrChunk(file, start, end, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', '/api/v1/library/' + file.name.split('/').map(encodeURIComponent).join('/'));
+    xhr.open('PUT', upUrl(file));
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
-    xhr.upload.onprogress = ev => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
-    xhr.onerror = () => reject(new Error('No connection to the server'));
+    if (file.size > 0) xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${file.size}`);
+    xhr.upload.onprogress = ev => { if (ev.lengthComputable) onProgress(start + ev.loaded); };
+    const fail = (msg, status = 0, received = null) => { const err = new Error(msg); err.status = status; err.received = received; reject(err); };
+    xhr.onerror = () => fail('No connection to the server');
+    xhr.ontimeout = () => fail('No connection to the server');
     xhr.onload = () => {
       let d = null; try { d = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(d);
-      else { const err = new Error((d && d.error) || `Error ${xhr.status}`); err.status = xhr.status; reject(err); }
+      else fail((d && d.error) || `Error ${xhr.status}`, xhr.status, d && typeof d.received === 'number' ? d.received : null);
     };
-    xhr.send(file);
+    xhr.send(file.slice(start, end));
   });
+}
+
+/** Where does the server stand with this file? (for resuming) */
+async function uploadedBytes(file) {
+  try {
+    const r = await fetch(upUrl(file, 'uploads'));
+    if (r.ok) return (await r.json()).received || 0;
+  } catch (e) { /* offline */ }
+  return null;
+}
+
+async function xhrUpload(file, onProgress) {
+  let pos = 0, failures = 0;
+  const report = n => onProgress(file.size ? n / file.size : 1);
+  do {
+    const end = Math.min(pos + CHUNK, file.size);
+    try {
+      await xhrChunk(file, pos, end, report);
+      pos = end; failures = 0; report(pos);
+    } catch (e) {
+      if (e.status === 401 || (e.status >= 400 && e.status < 500 && e.status !== 409)) throw e;
+      if (++failures > 3) throw e;
+      // 409 tells how much the server has; after a lost connection ask for it
+      const have = e.received != null ? e.received : await uploadedBytes(file);
+      await new Promise(r => setTimeout(r, 400 * failures));
+      if (have != null && have <= file.size) pos = have;
+    }
+  } while (pos < file.size);
+  return { ok: true };
 }
 
 async function uploadFiles(files) {
@@ -3822,6 +3921,25 @@ const DE = {
   "Exit fullscreen (Esc)": "Vollbild beenden (Esc)",
   "Export": "Exportieren",
   "Export show": "Show exportieren",
+  "Export is locked in Show mode": "Export ist im Show-Mode gesperrt",
+  "Loading is locked in Show mode": "Laden ist im Show-Mode gesperrt",
+  "Structure: one JSON file with players, cues, banks and references to the audio files (name, size, checksum). No audio and no secrets.": "Struktur: eine JSON-Datei mit Playern, Cues, Bänken und Verweisen auf die Audiodateien (Name, Grösse, Prüfsumme). Kein Audio und keine Geheimnisse.",
+  "Package: a ZIP file with the JSON and all audio files unchanged.": "Paket: eine ZIP-Datei mit der JSON-Datei und allen Audiodateien, unverändert.",
+  "Structure (JSON)": "Struktur (JSON)",
+  "Package with audio (ZIP)": "Paket mit Audio (ZIP)",
+  "Load": "Laden",
+  "Loading the package …": "Paket wird geladen …",
+  "Loading …": "Wird geladen …",
+  "Some files were stored under new names": "Einige Dateien wurden unter neuen Namen gespeichert",
+  "Store under new names": "Unter neuen Namen speichern",
+  "The library does not match the configuration": "Die Mediathek passt nicht zur Konfiguration",
+  "Load anyway": "Trotzdem laden",
+  "The show cannot be loaded": "Die Show kann nicht geladen werden",
+  "Missing files": "Fehlende Dateien",
+  "Files that changed": "Geänderte Dateien",
+  "Files with the same name and other content": "Dateien mit gleichem Namen und anderem Inhalt",
+  "Save the show as a JSON file or as a ZIP package with the audio": "Show als JSON-Datei oder als ZIP-Paket mit Audio speichern",
+  "Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)": "Show aus einer JSON-Datei oder einem ZIP-Paket laden (Edit-Mode, nichts darf spielen)",
   "Fade-in and fade-out together are longer than the played range.": "Fade-in und Fade-out sind zusammen länger als der gespielte Bereich.",
   "Fades and curve": "Fades und Kurve",
   "File": "Datei",

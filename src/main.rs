@@ -266,6 +266,8 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         ),
         _ => tracing::warn!("memory limit unknown: the preload check cannot test memory"),
     }
+    // uploads and packages in flight cannot survive a restart
+    mxl_audio_player::config_io::cleanup_uploads(&config.library_dir);
     let session = Arc::new(Mutex::new(Session::new(
         engine,
         Box::new(NmosBackend::new(outputs, node.clone())),

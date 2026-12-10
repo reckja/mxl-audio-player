@@ -109,11 +109,16 @@ More calls, not tied to a transport:
 | `PUT /players/{id}/panning` | `{mode:"off"|"static"|"timed"}`; the keys are in `layer.pan` (`frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only`) |
 | `PUT`/`DELETE /players/{id}/timecode` | LTC generator `{generator,output,fps,start,mode,on_panic}` |
 | `GET`/`PUT /show` | get or load the whole show (outputs, players, cues, banks); the files must be in the library |
+| `GET /config/export` | the whole configuration as one JSON document: `{format:"mxl-audio-player-config", version:1, settings, outputs, players, files:[{name,size,sha256}]}`; no audio, no secrets; edit mode only |
+| `POST /config/import` | restore such a document (the old bare show works too). 409 with `{missing:[…], mismatch:[{name,expected,found}]}` and no change when the library does not match; `?ignore_checksum=1` accepts changed files |
+| `GET /config/package` | ZIP with `config.json` and `audio/<name>` for every used file (unchanged), streamed |
+| `POST /config/package` | import a ZIP (raw body). Files already in the library with the same SHA-256 are skipped. A file with the same name and other content gives 409 `{conflicts:[…]}`, or with `?on_conflict=rename` it is stored under a free name (`a-2.wav`) and the references are rewritten |
 
 ## Library
 
 - `GET /library`: `{files:[{name,channels,sample_rate,frames,duration,size,playable,converted,tracks}]}`; `tracks` holds the iXML track names of multichannel files
-- `PUT /library/{name}`: upload, the body is the raw file (WAV), edit mode only
+- `PUT /library/{name}`: upload, the body is the raw file, edit mode only. The file is written to the hidden `.uploads` directory and moves into the library only after it was analysed. Chunks: send `Content-Range: bytes <first>-<last>/<total>`; every chunk but the last answers `202 {received,total}`, the last one `200`. A chunk that does not follow the data received gives `409` with the header `Content-Range: bytes */<received>` and `{received}`, so the client can resume
+- `GET /uploads/{name}`: `{received}`, how many bytes of an unfinished upload the server holds (0 when none)
 - `DELETE /library/{name}`
 - `GET /analysis?file=…&from=&to=&buckets=&stats=1`: waveform envelope (min and max per bucket, default 1000, at most 20000) and, with `stats=1`, peak and loudness (LUFS)
 

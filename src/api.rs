@@ -5,9 +5,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Request, State};
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -67,6 +68,10 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/downmix",
             get(get_downmix).put(put_downmix).delete(delete_downmix),
         )
+        .route("/config/export", get(config_export))
+        .route("/config/import", post(config_import))
+        .route("/config/package", get(package_export).post(package_import))
+        .route("/uploads/{*name}", get(upload_state))
         .route("/library", get(get_library))
         .route(
             "/library/{*name}",
@@ -482,6 +487,11 @@ async fn get_show(State(app): Shared) -> Json<Value> {
 
 /// Load a show (edit mode, nothing playing). The files must be in the library.
 async fn put_show(State(app): Shared, Json(show): Json<crate::session::ShowFile>) -> Reply {
+    import_show(&app, show).await
+}
+
+/// Decode the files, then load the show like an Apply.
+async fn import_show(app: &Arc<AppState>, show: crate::session::ShowFile) -> Reply {
     let clips = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
         s.clips().clone()
@@ -502,6 +512,201 @@ async fn put_show(State(app): Shared, Json(show): Json<crate::session::ShowFile>
         "removed": report.removed,
         "relabelled": report.relabelled,
     })))
+}
+
+// ---- Configuration export and import (V10) ---------------------------------------
+
+/// The whole configuration as one JSON document (structure and file references, no audio, no
+/// secrets). Edit mode only, like save and load.
+async fn config_export(State(app): Shared) -> Reply {
+    need_edit(&app)?;
+    let (show, dir) = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        (s.export_show(), s.clips().dir().to_path_buf())
+    };
+    let doc = tokio::task::spawn_blocking(move || crate::config_io::export_doc(show, &dir))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    Ok(Json(serde_json::to_value(doc).unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct ImportQuery {
+    /// `1`: a changed checksum does not stop the import.
+    ignore_checksum: Option<u8>,
+}
+
+/// Missing or changed files stop an import: 409 with the names, nothing changes.
+fn file_problems(report: crate::config_io::FileReport) -> Option<Response> {
+    if report.missing.is_empty() && report.mismatch.is_empty() {
+        return None;
+    }
+    Some(
+        (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "The library does not match the configuration",
+                "missing": report.missing,
+                "mismatch": report.mismatch,
+            })),
+        )
+            .into_response(),
+    )
+}
+
+async fn config_import(
+    State(app): Shared,
+    axum::extract::Query(q): axum::extract::Query<ImportQuery>,
+    Json(doc): Json<Value>,
+) -> Result<Response, ApiError> {
+    need_edit(&app)?;
+    let (show, refs) = crate::config_io::parse_doc(doc)?;
+    let dir = library_dir(&app);
+    let needed = show.files();
+    let checksums = q.ignore_checksum != Some(1);
+    let report = {
+        let (needed, refs) = (needed.clone(), refs.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::config_io::check_files(&dir, &needed, &refs, checksums)
+        })
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?
+    };
+    if let Some(r) = file_problems(report) {
+        return Ok(r);
+    }
+    let _ = import_show(&app, show).await?;
+    Ok(Json(json!({ "ok": true, "files": needed.len() })).into_response())
+}
+
+/// A scratch file in the library's hidden upload directory.
+fn scratch(app: &AppState, what: &str) -> Result<std::path::PathBuf, Error> {
+    let dir = crate::config_io::uploads_dir(&library_dir(app))
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    Ok(dir.join(format!("{what}-{}.zip", uuid::Uuid::new_v4())))
+}
+
+/// The package: `config.json` and `audio/<name>` for every used file, streamed from a scratch
+/// file that is already unlinked.
+async fn package_export(State(app): Shared) -> Result<Response, ApiError> {
+    need_edit(&app)?;
+    let (show, dir) = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        (s.export_show(), s.clips().dir().to_path_buf())
+    };
+    let out = scratch(&app, "package")?;
+    let target = out.clone();
+    tokio::task::spawn_blocking(move || {
+        let doc = crate::config_io::export_doc(show, &dir);
+        if let Some(missing) = doc.files.iter().find(|f| f.sha256.is_empty()) {
+            return Err(format!("{} is missing in the library", missing.name));
+        }
+        crate::config_io::build_package(&doc, &dir, &target)
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))?
+    .map_err(|e| {
+        let _ = std::fs::remove_file(&out);
+        Error::Conflict(e)
+    })?;
+    let file = tokio::fs::File::open(&out)
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let _ = tokio::fs::remove_file(&out).await;
+    let stream = tokio_util::io::ReaderStream::with_capacity(file, 1 << 20);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"show.zip\"".to_string(),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct PackageQuery {
+    /// `rename`: a file with the same name and other content is stored under a free name.
+    on_conflict: Option<String>,
+}
+
+/// Import a package: the raw ZIP as the body.
+async fn package_import(
+    State(app): Shared,
+    axum::extract::Query(q): axum::extract::Query<PackageQuery>,
+    body: Body,
+) -> Result<Response, ApiError> {
+    use http_body_util::BodyExt;
+    use tokio::io::AsyncWriteExt;
+    need_edit(&app)?;
+    let rename = match q.on_conflict.as_deref() {
+        None | Some("fail") => false,
+        Some("rename") => true,
+        Some(o) => {
+            return Err(Error::Invalid(format!("on_conflict: {o:?} is not fail or rename")).into())
+        }
+    };
+    let zip_path = scratch(&app, "import")?;
+    let written: Result<(), String> = async {
+        let mut file = tokio::fs::File::create(&zip_path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut body = body;
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| e.to_string())?;
+            if let Some(data) = frame.data_ref() {
+                file.write_all(data).await.map_err(|e| e.to_string())?;
+            }
+        }
+        file.flush().await.map_err(|e| e.to_string())
+    }
+    .await;
+    let library = library_dir(&app);
+    let extracted = {
+        let (zip_path, library) = (zip_path.clone(), library.clone());
+        tokio::task::spawn_blocking(move || {
+            written.map_err(crate::config_io::PackageError::Invalid)?;
+            crate::config_io::extract_package(&zip_path, &library, rename)
+        })
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?
+    };
+    let _ = tokio::fs::remove_file(&zip_path).await;
+    let extracted = match extracted {
+        Ok(e) => e,
+        Err(crate::config_io::PackageError::Invalid(m)) => return Err(Error::Invalid(m).into()),
+        Err(crate::config_io::PackageError::Conflicts(names)) => {
+            return Ok((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "files with the same name and other content are in the library",
+                    "conflicts": names,
+                })),
+            )
+                .into_response())
+        }
+    };
+    let show = extracted.show.clone().unwrap_or_else(|| unreachable!());
+    match import_show(&app, show).await {
+        Ok(_) => Ok(Json(json!({
+            "ok": true,
+            "stored": extracted.created.len(),
+            "skipped": extracted.skipped,
+            "renamed": extracted.renamed,
+        }))
+        .into_response()),
+        Err(e) => {
+            for p in &extracted.created {
+                let _ = tokio::fs::remove_file(p).await;
+            }
+            Err(e)
+        }
+    }
 }
 
 // ---- Preview listening (PFL) -----------------------------------------------------
@@ -796,6 +1001,9 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
         };
         for e in rd.flatten() {
             let path = e.path();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue; // hidden: uploads in flight
+            }
             if path.is_dir() && depth < 4 {
                 walk(root, &path, out, depth + 1);
             } else if is_wav(&path) {
@@ -860,18 +1068,64 @@ async fn get_library(State(app): Shared) -> Json<Value> {
     Json(json!({ "files": files }))
 }
 
-/// Upload: the raw file as the body. The file is checked after the last byte and
-/// removed again when it is not a WAV the player can read.
+/// Names of uploads running now: the same name twice at once is refused.
+static UPLOADING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+struct UploadGuard(String);
+
+impl UploadGuard {
+    fn take(name: &str) -> Result<Self, Error> {
+        let mut set = UPLOADING.lock().unwrap_or_else(|e| e.into_inner());
+        if set.insert(name.to_string()) {
+            Ok(Self(name.to_string()))
+        } else {
+            Err(Error::Conflict(format!("{name} is being uploaded already")))
+        }
+    }
+}
+
+impl Drop for UploadGuard {
+    fn drop(&mut self) {
+        UPLOADING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+/// The part file of an upload. It keeps the real file name at its end so that the format is
+/// recognised by its extension.
+fn part_path(library: &std::path::Path, name: &str) -> std::path::PathBuf {
+    library
+        .join(crate::config_io::UPLOADS)
+        .join(format!("part-{}", name.replace('/', "%2F")))
+}
+
+/// `bytes 0-8388607/52428800`
+fn parse_content_range(h: &str) -> Option<(u64, u64, u64)> {
+    let r = h.trim().strip_prefix("bytes ")?;
+    let (range, total) = r.split_once('/')?;
+    let (a, b) = range.split_once('-')?;
+    let (a, b, t) = (a.parse().ok()?, b.parse().ok()?, total.parse().ok()?);
+    (a <= b && b < t).then_some((a, b, t))
+}
+
+/// Upload: the raw file as the body, in one piece or in chunks (`Content-Range`). Everything is
+/// written to the hidden upload directory first; the file moves into the library only after it
+/// was analysed, so an aborted or broken upload leaves nothing behind.
 async fn put_library(
     State(app): Shared,
     Path(name): Path<String>,
-    body: axum::body::Body,
-) -> Reply {
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
     use http_body_util::BodyExt;
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
     need_edit(&app)?;
     crate::session::ClipCache::check_name(&name)?;
-    let target = library_dir(&app).join(&name);
+    let library = library_dir(&app);
+    let target = library.join(&name);
     if !is_wav(&target) {
         return Err(Error::Invalid(format!(
             "not a supported audio file (allowed: {})",
@@ -879,55 +1133,133 @@ async fn put_library(
         ))
         .into());
     }
-    if let Some(parent) = target.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|e| Error::Engine(e.to_string()))?;
-    }
-    let tmp = {
-        let mut n = target.clone().into_os_string();
-        n.push(".part");
-        std::path::PathBuf::from(n)
+    let _guard = UploadGuard::take(&name)?;
+    let range = match headers.get(header::CONTENT_RANGE) {
+        Some(h) => Some(
+            h.to_str()
+                .ok()
+                .and_then(parse_content_range)
+                .ok_or_else(|| {
+                    Error::Invalid("Content-Range: bytes <first>-<last>/<total>".into())
+                })?,
+        ),
+        None => None,
     };
-    let result: Result<(), String> = async {
-        let mut file = tokio::fs::File::create(&tmp)
+    crate::config_io::uploads_dir(&library).map_err(|e| Error::Engine(e.to_string()))?;
+    let part = part_path(&library, &name);
+    let have = tokio::fs::metadata(&part)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let start = range.map_or(0, |r| r.0);
+    if range.is_some() && start != 0 && start != have {
+        return Ok((
+            StatusCode::CONFLICT,
+            [(header::CONTENT_RANGE, format!("bytes */{have}"))],
+            Json(
+                json!({ "error": "the chunk does not follow the data received", "received": have }),
+            ),
+        )
+            .into_response());
+    }
+    let written: Result<u64, String> = async {
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(start == 0)
+            .open(&part)
             .await
             .map_err(|e| e.to_string())?;
+        file.seek(std::io::SeekFrom::Start(start))
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut n = 0u64;
         let mut body = body;
         while let Some(frame) = body.frame().await {
             let frame = frame.map_err(|e| e.to_string())?;
             if let Some(data) = frame.data_ref() {
                 file.write_all(data).await.map_err(|e| e.to_string())?;
+                n += data.len() as u64;
             }
         }
-        file.flush().await.map_err(|e| e.to_string())
+        file.flush().await.map_err(|e| e.to_string())?;
+        Ok(n)
     }
     .await;
+    let n = match written {
+        Ok(n) => n,
+        Err(e) => {
+            // keep what came before this chunk, so the client can resume
+            if range.is_some() {
+                if let Ok(f) = tokio::fs::OpenOptions::new().write(true).open(&part).await {
+                    let _ = f.set_len(start).await;
+                }
+            } else {
+                let _ = tokio::fs::remove_file(&part).await;
+            }
+            return Err(Error::Invalid(format!("upload interrupted: {e}")).into());
+        }
+    };
+    if let Some((first, last, total)) = range {
+        if n != last - first + 1 {
+            if let Ok(f) = tokio::fs::OpenOptions::new().write(true).open(&part).await {
+                let _ = f.set_len(first).await;
+            }
+            return Err(Error::Invalid(format!(
+                "the chunk has {n} bytes, Content-Range says {}",
+                last - first + 1
+            ))
+            .into());
+        }
+        if last + 1 < total {
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({ "received": last + 1, "total": total })),
+            )
+                .into_response());
+        }
+    }
     let check = {
-        let tmp = tmp.clone();
+        let part = part.clone();
         tokio::task::spawn_blocking(move || {
-            result?;
-            crate::decode::info(&tmp).map_err(|e| format!("not a readable audio file: {e}"))
+            crate::decode::info(&part).map_err(|e| format!("not a readable audio file: {e}"))
         })
         .await
         .map_err(|e| Error::Engine(e.to_string()))?
     };
     match check {
         Ok(spec) => {
-            tokio::fs::rename(&tmp, &target)
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|e| Error::Engine(e.to_string()))?;
+            }
+            tokio::fs::rename(&part, &target)
                 .await
                 .map_err(|e| Error::Engine(e.to_string()))?;
             let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
             s.clips().forget(&name);
             Ok(Json(
                 json!({ "ok": true, "playable": true, "converted": spec.sample_rate != 48_000 }),
-            ))
+            )
+            .into_response())
         }
         Err(e) => {
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = tokio::fs::remove_file(&part).await;
             Err(Error::Invalid(e).into())
         }
     }
+}
+
+/// How much of an upload the server has (for resuming).
+async fn upload_state(State(app): Shared, Path(name): Path<String>) -> Reply {
+    crate::session::ClipCache::check_name(&name)?;
+    let part = part_path(&library_dir(&app), &name);
+    let received = tokio::fs::metadata(&part)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+    Ok(Json(json!({ "received": received })))
 }
 
 async fn delete_library(State(app): Shared, Path(name): Path<String>) -> Reply {
@@ -1656,8 +1988,12 @@ mod library_tests {
 #[cfg(test)]
 mod show_api_tests {
     use super::*;
+    use crate::api::tests::{app, call};
     use crate::session::tests::session;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
     use std::sync::Mutex;
+    use tower::ServiceExt;
 
     #[test]
     fn changes_are_saved_and_found_again() {
@@ -1688,6 +2024,374 @@ mod show_api_tests {
         let show = crate::state::load_show(state.path()).unwrap().unwrap();
         assert_eq!(show.players[0].id, "p1");
         assert_eq!(show.outputs.len(), 2);
+    }
+
+    // ---- V10 / V11 ----
+
+    async fn raw(
+        app: &Arc<AppState>,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let mut req = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let res = crate::server::router(app.clone())
+            .oneshot(req.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let (st, h) = (res.status(), res.headers().clone());
+        (
+            st,
+            h,
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+    }
+
+    fn wav_bytes(frames: usize, value: f32) -> Vec<u8> {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut cur = std::io::Cursor::new(Vec::new());
+        {
+            let mut w = hound::WavWriter::new(&mut cur, spec).unwrap();
+            for _ in 0..frames {
+                w.write_sample(value).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+        cur.into_inner()
+    }
+
+    async fn with_cue(app: &Arc<AppState>) {
+        call(
+            app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}]}]});
+        let (st, b) = call(app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+
+    #[tokio::test]
+    async fn the_export_lists_files_with_checksums_and_is_edit_mode_only() {
+        let (app, dir) = app(None);
+        with_cue(&app).await;
+        let (st, doc) = call(&app, "GET", "/api/v1/config/export", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(doc["format"], "mxl-audio-player-config");
+        assert_eq!(doc["version"], 1);
+        assert_eq!(doc["players"][0]["id"], "p1");
+        let want = crate::config_io::sha256_file(&dir.path().join("long.wav")).unwrap();
+        assert_eq!(doc["files"][0]["name"], "long.wav");
+        assert_eq!(doc["files"][0]["sha256"], want.as_str());
+        assert!(!doc.to_string().to_lowercase().contains("token"));
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(&app, "GET", "/api/v1/config/export", Value::Null, None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(&app, "POST", "/api/v1/config/import", doc, None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn import_reports_missing_and_changed_files_and_accepts_the_old_shape() {
+        let (app, dir) = app(None);
+        with_cue(&app).await;
+        let (_, doc) = call(&app, "GET", "/api/v1/config/export", Value::Null, None).await;
+        // a changed file
+        crate::session::tests::wav(dir.path(), "long.wav", 2, 100, 0.1);
+        let (st, b) = call(&app, "POST", "/api/v1/config/import", doc.clone(), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(b["mismatch"][0]["name"], "long.wav");
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/config/import?ignore_checksum=1",
+            doc.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        // a missing file changes nothing
+        std::fs::remove_file(dir.path().join("long.wav")).unwrap();
+        let (st, b) = call(&app, "POST", "/api/v1/config/import", doc.clone(), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(b["missing"], json!(["long.wav"]));
+        // the old bare show, newer and foreign versions
+        crate::session::tests::wav(dir.path(), "long.wav", 2, 48_000, 0.5);
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        let (st, _) = call(&app, "POST", "/api/v1/config/import", show, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let mut newer = doc.clone();
+        newer["version"] = json!(2);
+        let (st, b) = call(&app, "POST", "/api/v1/config/import", newer, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{b}");
+    }
+
+    fn package_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            w.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(data).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    #[tokio::test]
+    async fn a_package_round_trips_into_an_empty_library() {
+        let (a, dir_a) = app(None);
+        with_cue(&a).await;
+        let (st, _, zip) = raw(&a, "GET", "/api/v1/config/package", &[], Vec::new()).await;
+        assert_eq!(st, StatusCode::OK);
+        let (b, dir_b) = app(None);
+        std::fs::remove_file(dir_b.path().join("long.wav")).unwrap();
+        let (st, _, body) = raw(&b, "POST", "/api/v1/config/package", &[], zip.clone()).await;
+        assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            std::fs::read(dir_a.path().join("long.wav")).unwrap(),
+            std::fs::read(dir_b.path().join("long.wav")).unwrap()
+        );
+        let (_, state) = call(&b, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["id"], "p1");
+        // the same package again: the file is recognised by its checksum
+        let (st, _, body) = raw(&b, "POST", "/api/v1/config/package", &[], zip.clone()).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["skipped"],
+            1
+        );
+        // nothing is left in the scratch directory
+        let left = std::fs::read_dir(dir_b.path().join(".uploads"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0);
+        // another file with the same name: conflict, or a free name with `rename`
+        crate::session::tests::wav(dir_b.path(), "long.wav", 2, 100, 0.2);
+        let (st, _, body) = raw(&b, "POST", "/api/v1/config/package", &[], zip.clone()).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["conflicts"],
+            json!(["long.wav"])
+        );
+        let (st, _, _) = raw(
+            &b,
+            "POST",
+            "/api/v1/config/package?on_conflict=rename",
+            &[],
+            zip,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(dir_b.path().join("long-2.wav").exists());
+        let (_, show) = call(&b, "GET", "/api/v1/show", Value::Null, None).await;
+        assert_eq!(
+            show["players"][0]["cues"][0]["layers"][0]["file"],
+            "long-2.wav"
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_packages_are_refused() {
+        let (app, dir) = app(None);
+        let doc = br#"{"format":"mxl-audio-player-config","version":1,"outputs":[],"players":[],"files":[]}"#;
+        let evil = package_of(&[
+            ("config.json", doc),
+            ("audio/../evil.wav", &wav_bytes(10, 0.1)),
+        ]);
+        let (st, _, _) = raw(&app, "POST", "/api/v1/config/package", &[], evil).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(!dir.path().parent().unwrap().join("evil.wav").exists());
+        let abs = package_of(&[
+            ("config.json", doc),
+            ("audio//etc/x.wav", &wav_bytes(10, 0.1)),
+        ]);
+        assert_eq!(
+            raw(&app, "POST", "/api/v1/config/package", &[], abs)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        let none = package_of(&[("audio/a.wav", &wav_bytes(10, 0.1))]);
+        assert_eq!(
+            raw(&app, "POST", "/api/v1/config/package", &[], none)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            raw(
+                &app,
+                "POST",
+                "/api/v1/config/package",
+                &[],
+                b"not a zip".to_vec()
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        let bad_sum = br#"{"format":"mxl-audio-player-config","version":1,"outputs":[],"players":[],"files":[{"name":"a.wav","size":1,"sha256":"00"}]}"#;
+        let z = package_of(&[
+            ("config.json", bad_sum),
+            ("audio/a.wav", &wav_bytes(10, 0.1)),
+        ]);
+        assert_eq!(
+            raw(&app, "POST", "/api/v1/config/package", &[], z).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert!(!dir.path().join("a.wav").exists());
+        // a non-audio file in the package
+        let txt = package_of(&[("config.json", doc), ("audio/a.txt", b"hello")]);
+        assert_eq!(
+            raw(&app, "POST", "/api/v1/config/package", &[], txt)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        // show mode
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let ok = package_of(&[("config.json", doc)]);
+        assert_eq!(
+            raw(&app, "POST", "/api/v1/config/package", &[], ok).await.0,
+            StatusCode::CONFLICT
+        );
+    }
+
+    #[tokio::test]
+    async fn uploads_in_chunks_resume_and_leave_nothing_behind() {
+        let (app, dir) = app(None);
+        let data = wav_bytes(5000, 0.25);
+        let total = data.len();
+        let put = |app: &Arc<AppState>, a: usize, b: usize| {
+            let range = format!("bytes {a}-{}/{total}", b - 1);
+            let chunk = data[a..b].to_vec();
+            let app = app.clone();
+            async move {
+                raw(
+                    &app,
+                    "PUT",
+                    "/api/v1/library/sub/new.wav",
+                    &[("content-range", &range)],
+                    chunk,
+                )
+                .await
+            }
+        };
+        let (st, _, b) = put(&app, 0, 10_000).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&b).unwrap()["received"],
+            10_000
+        );
+        // not listed, not in the library yet
+        let (_, lib) = call(&app, "GET", "/api/v1/library", Value::Null, None).await;
+        assert!(lib["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["name"] != "sub/new.wav"));
+        assert!(!lib.to_string().contains(".uploads"));
+        // a chunk that does not follow: 409 says how much is there
+        let (st, h, b) = put(&app, 12_000, 14_000).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert_eq!(h["content-range"], "bytes */10000");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&b).unwrap()["received"],
+            10_000
+        );
+        let (_, st) = call(
+            &app,
+            "GET",
+            "/api/v1/uploads/sub/new.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st["received"], 10_000);
+        // resume
+        assert_eq!(put(&app, 10_000, 16_000).await.0, StatusCode::ACCEPTED);
+        let (st, _, _) = put(&app, 16_000, total).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(std::fs::read(dir.path().join("sub/new.wav")).unwrap(), data);
+        let (_, st) = call(
+            &app,
+            "GET",
+            "/api/v1/uploads/sub/new.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st["received"], 0);
+        // a broken file leaves nothing, whole body or chunked
+        let junk = vec![7u8; 3000];
+        let (st, _, _) = raw(&app, "PUT", "/api/v1/library/junk.wav", &[], junk.clone()).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, _) = raw(
+            &app,
+            "PUT",
+            "/api/v1/library/junk2.wav",
+            &[("content-range", "bytes 0-2999/3000")],
+            junk,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(!dir.path().join("junk.wav").exists() && !dir.path().join("junk2.wav").exists());
+        let left = std::fs::read_dir(dir.path().join(".uploads"))
+            .unwrap()
+            .count();
+        assert_eq!(left, 0);
+        // a chunk of the wrong length, and bad headers
+        let (st, _, _) = raw(
+            &app,
+            "PUT",
+            "/api/v1/library/x.wav",
+            &[("content-range", "bytes 0-99/200")],
+            vec![0; 50],
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, _) = raw(
+            &app,
+            "PUT",
+            "/api/v1/library/x.wav",
+            &[("content-range", "items 0-1/2")],
+            vec![0; 2],
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // show mode: no upload
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _, _) = raw(
+            &app,
+            "PUT",
+            "/api/v1/library/y.wav",
+            &[],
+            wav_bytes(10, 0.1),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn stale_uploads_are_removed_at_start() {
+        let d = tempfile::tempdir().unwrap();
+        let up = crate::config_io::uploads_dir(d.path()).unwrap();
+        std::fs::write(up.join("part-a.wav"), b"x").unwrap();
+        crate::config_io::cleanup_uploads(d.path());
+        assert!(!d.path().join(".uploads").exists());
+        crate::config_io::cleanup_uploads(d.path()); // nothing there: no error
     }
 }
 
