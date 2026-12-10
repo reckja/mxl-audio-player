@@ -721,44 +721,32 @@ impl Core {
                     let (mon_l, mon_r) =
                         self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
                     if let Some(pan) = &layer.pan {
-                        // between the pairs of the output: one or two source channels
+                        // placed on the speakers: gains at the start and the end of this part of
+                        // the block, in between they move linearly
                         let width = layer.width().min(2);
+                        let stereo = width == 2;
+                        let (o0, o1) = ((pos + k0 - done) as u32, (pos + k1 - done) as u32);
+                        let (g0, g1) = (pan.gains(o0, stereo), pan.gains(o1, stereo));
+                        let span = (k1 - k0).max(1) as f32;
                         for k in k0..k1 {
                             let off = pos + k - done;
                             let frame = layer.in_frame + off as usize;
                             let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
-                            let (i, wi, j, wj) = pan.weights(pan.position(off as u32));
-                            for (pair, w) in [(i, wi), (j, wj)] {
-                                if w == 0.0 {
-                                    continue;
-                                }
-                                let [l, r] = pan.pairs[pair];
-                                for s in 0..width {
-                                    let src =
-                                        layer.channels.as_ref().map_or(s, |m| usize::from(m[s]));
-                                    let v = layer.clip.data[frame * clip_ch + src] * g * w;
-                                    // a mono source feeds both channels of the pair at -3 dB
-                                    let (a, b) = if width == 1 {
-                                        (usize::from(l), Some(usize::from(r)))
-                                    } else {
-                                        (usize::from([l, r][s]), None)
-                                    };
-                                    let v = if b.is_some() {
-                                        v * std::f32::consts::FRAC_1_SQRT_2
-                                    } else {
-                                        v
-                                    };
-                                    for c in std::iter::once(a).chain(b) {
-                                        if c >= out.channels {
-                                            continue;
-                                        }
-                                        if !live_muted {
-                                            out.buf[c * commit + k as usize] += v;
-                                        }
-                                        if monitored {
-                                            mon_l[k as usize] += v * dml[c];
-                                            mon_r[k as usize] += v * dmr[c];
-                                        }
+                            let t = (k - k0) as f32 / span;
+                            for s in 0..width {
+                                let src = layer.channels.as_ref().map_or(s, |m| usize::from(m[s]));
+                                let v = layer.clip.data[frame * clip_ch + src] * g;
+                                for c in 0..pan.layout.channels.min(out.channels) {
+                                    let w = g0[s][c] + (g1[s][c] - g0[s][c]) * t;
+                                    if w == 0.0 {
+                                        continue;
+                                    }
+                                    if !live_muted {
+                                        out.buf[c * commit + k as usize] += v * w;
+                                    }
+                                    if monitored {
+                                        mon_l[k as usize] += v * w * dml[c];
+                                        mon_r[k as usize] += v * w * dmr[c];
                                     }
                                 }
                             }
@@ -1197,8 +1185,8 @@ mod tests {
     }
 
     #[test]
-    fn a_panned_stereo_layer_moves_from_the_front_pair_to_the_rear_pair() {
-        use crate::model::Pan;
+    fn a_panned_stereo_layer_moves_from_the_front_to_the_back() {
+        use crate::panner::{layout, Pan, PanKey};
         let (mut core, _g) = core();
         let out = output(&mut core, 0, 6);
         let mut data = Vec::new();
@@ -1206,10 +1194,19 @@ mod tests {
             data.extend_from_slice(&[1.0f32, 0.5]);
         }
         let mut layer = LayerSpec::new(Arc::new(Clip::new(2, data).unwrap()), 0);
-        // front at frame 0, rear at frame 16
+        let key = |frame, azimuth| PanKey {
+            frame,
+            azimuth,
+            elevation: 0.0,
+            spread: 0.0,
+            divergence: 0.0,
+            lfe_db: -100.0,
+            lfe_only: false,
+        };
+        // front (L at -30, R at +30) at frame 0, back (left at -150, right at 150) at frame 16
         layer.pan = Some(Pan {
-            pairs: vec![[0, 1], [4, 5]],
-            keys: vec![(0, 0.0), (16, 1.0)],
+            layout: layout(6).unwrap(),
+            keys: vec![key(0, 0.0), key(16, 180.0)],
         });
         core.apply(
             Command::Play {
@@ -1227,16 +1224,15 @@ mod tests {
         }
         let b = out.lock().unwrap();
         let at = |blk: usize, c: usize, k: usize| b[blk].1[c * COMMIT + k];
-        // first frame: all front
-        assert!((at(0, 0, 0) - 1.0).abs() < 1e-6 && (at(0, 1, 0) - 0.5).abs() < 1e-6);
-        assert_eq!((at(0, 4, 0), at(0, 5, 0)), (0.0, 0.0));
-        // halfway (frame 8): equal power in both pairs, centre untouched
-        let (f, r) = (at(1, 0, 0), at(1, 4, 0));
-        assert!((f - r).abs() < 1e-5 && (f - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
-        assert_eq!((at(1, 2, 0), at(1, 3, 0)), (0.0, 0.0));
-        // from frame 16 on: all rear
-        assert_eq!((at(2, 0, 0), at(2, 1, 0)), (0.0, 0.0));
-        assert!((at(2, 4, 0) - 1.0).abs() < 1e-6 && (at(2, 5, 0) - 0.5).abs() < 1e-6);
+        // the first frame: left channel on L, right channel on R, nothing at the back
+        assert!((at(0, 0, 0) - 1.0).abs() < 1e-4 && (at(0, 1, 0) - 0.5).abs() < 1e-4);
+        assert!(at(0, 4, 0).abs() < 1e-4 && at(0, 5, 0).abs() < 1e-4);
+        // from frame 16 on: all at the back, the left channel still on the left side
+        assert!(at(2, 0, 0).abs() < 0.05 && at(2, 1, 0).abs() < 0.05);
+        assert!(at(2, 4, 4) > 0.8 && at(2, 5, 4) > 0.35);
+        // on the way (the image narrows at the side: both channels meet on one speaker pair)
+        let p: f32 = (0..6).map(|c| at(1, c, 0).powi(2)).sum();
+        assert!(p > 0.7 && p < 2.5, "{p}");
     }
 
     #[test]
