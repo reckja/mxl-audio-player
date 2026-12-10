@@ -225,6 +225,7 @@ async fn main() -> ExitCode {
         previews: previews.clone(),
         mediamtx: mediamtx_child.clone(),
         mediamtx_builtin,
+        widget_frame_ancestors: config.widget_frame_ancestors.clone(),
     });
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);

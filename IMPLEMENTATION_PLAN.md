@@ -15,7 +15,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 8 | Browser preview and PFL (WebRTC) | Open |
 | 9 | Timecode and LTC | Open |
 | 10 | MIDI and keyboard learn | Open |
-| 11 | Widgets | Open |
+| 11 | Widgets | Done |
 | 12 | Fader Start and panel control (after agreement with the mixer) | Open |
 | 13 | Acceptance V1 to V14, then v1.0.0 | Open |
 
@@ -37,7 +37,7 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V10 | Config export and import (JSON), package export (ZIP) | Gap | – |
 | V11 | State and library separated, SQLite online backup, chunked uploads | Gap | – |
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
-| V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Gap | – |
+| V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Done (automated tests + headless render; embedding test in a real panel open) | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
 
 ## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
