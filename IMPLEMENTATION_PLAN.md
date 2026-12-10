@@ -57,7 +57,7 @@ Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
 ## Idea from Jan: monitoring the live playback in the browser (10 Dec, built: see CHANGELOG)
 
-Jan's answers (10 Dec): «Live stumm» is always off after a restart; several browsers may listen at once, with a display of how many listen now; the downmix to stereo is a JSON parameter like in the mixer (defaults ITU). Built as sketched below, hub thread in `preview/monitor.rs`, JSON in `downmix.rs`.
+Jan's answers (10 Dec): «Live stumm» is always off after a restart; several browsers may listen at once, with a display of how many listen now; the downmix to stereo is a JSON parameter like in the mixer (defaults ITU). Built as sketched below, hub thread in `preview/monitor.rs`, JSON in `downmix.rs` (format of the mixer's downmix preset since 10 Dec; channel orders other than 7.1.4 are inferred, to be confirmed with the mixer's maintainer).
 
 Wanted: a «Monitor» button per player or cartwall, and one for the whole browser window. With it on, a normal Play sounds live (on the MXL outputs) and also in this browser. A second button «Live stumm» per player keeps the sound off the live outputs while it is still heard in the browser (rehearsal, check before the cue goes out).
 
