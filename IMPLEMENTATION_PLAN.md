@@ -34,8 +34,8 @@ Status: Fulfilled / Gap / N/A. Evidence: `file:line`.
 | V7 | /livez, /readyz, /metrics with prefix mxl_audio_player_ | Partly | `src/server.rs:38,65`; `tests/process.rs`. Gap: state per player, show/edit mode, preload memory (steps 3 to 5) |
 | V8 | Clean shutdown on SIGTERM, exit code 143 | Partly | `src/main.rs:211,230`; `tests/process.rs` (SIGTERM exits 143, domain removed). Gap: background jobs (step 5), preview child (step 8) |
 | V9 | IS-05 (BCP-007-03), routing display via Query API | Partly | Senders carry `mxl_domain_id` and `mxl_flow_id` (`src/outputs.rs`). Gap: `master_enable` false is accepted but not applied; routing display (step 4) |
-| V10 | Config export and import (JSON), package export (ZIP) | Gap | – |
-| V11 | State and library separated, SQLite online backup, chunked uploads | Gap | – |
+| V10 | Config export and import (JSON), package export (ZIP) | Fulfilled | `src/config_io.rs`, `src/api.rs` (`/config/export`, `/config/import`, `/config/package`); tests in `src/api.rs` (`the_export_lists_files…`, `import_reports_missing…`, `a_package_round_trips…`, `bad_packages_are_refused`). Package endpoints are the owner's open `TODO_` in the spec: `GET`/`POST /api/v1/config/package`, owner to confirm. Not tested: a package of many GB |
+| V11 | State and library separated, SQLite online backup, chunked uploads | Fulfilled (D5) | `docs/state.md`; `src/api.rs` (`put_library`, `.uploads`); test `uploads_in_chunks_resume_and_leave_nothing_behind`, `stale_uploads_are_removed_at_start`. D5: JSON files instead of SQLite |
 | V12 | Non-root uid 1000, opt-in real time (max priority 49), CPU pinning, preload check against cgroup limit | Gap | – |
 | V13 | Widgets: /widgets and /widget/<id>, frame-ancestors, CORS, postMessage | Done (automated tests + headless render; embedding test in a real panel open) | – |
 | V14 | Acceptance table and v1.0.0 | Gap | – |
@@ -155,4 +155,6 @@ Deviations:
 - D1: libmxl is built with the system `fmt` and `spdlog` here (vcpkg downloads are blocked in the sandbox). CI and the image use `scripts/build-mxl.sh` as in the mixer.
 - D3: Until the show is stored (step 5), the outputs come from `STATE_DIR/outputs.json` (a list of `{key, label, channels}`). Apply exists in the library (`Outputs::apply`) but has no HTTP endpoint before step 3.
 - D4: `HOST_ID` (default: host name) is a setting; the defaults of `NMOS_SEED` and `NMOS_LABEL` use it, as in the mixer.
+- D5: State is a few JSON files written atomically (tmp, fsync, rename) instead of an SQLite database (V11). A plain file copy of `STATE_DIR` is consistent per file and no file depends on another (`show.json` wins over `outputs.json`, which is only a seed), so no online-backup API is needed. Revisit if a database appears; then use SQLite's online backup.
+- D6: Export, package and import of a show are refused in show mode (the spec locks save, load, export and import there), unlike the older `GET /api/v1/show`, which stays readable.
 - D2: Start index `S` is the start of the next block the thread writes (about now), not now plus one commit. All layers share it, which is what the specification requires.

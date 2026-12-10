@@ -185,6 +185,8 @@ async fn main() -> ExitCode {
         return fail(EX_CONFIG, format!("outputs: {e}"));
     }
     let output_count = outputs.len();
+    // uploads and packages in flight cannot survive a restart
+    mxl_audio_player::config_io::cleanup_uploads(&config.library_dir);
     let session = Arc::new(Mutex::new(Session::new(
         engine,
         Box::new(NmosBackend::new(outputs, node.clone())),
