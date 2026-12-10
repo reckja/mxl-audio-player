@@ -146,11 +146,15 @@ pub async fn page(
     if !["dark", "light", "transparent"].contains(&theme) {
         return bad("theme: dark, light or transparent");
     }
+    let lang = q.get("lang").map_or("en", String::as_str);
+    if !["en", "de"].contains(&lang) {
+        return bad("lang: en or de");
+    }
     let params = match check(&id, &q) {
         Ok(p) => p,
         Err(e) => return bad(e),
     };
-    let config = json!({ "id": id, "params": params, "theme": theme });
+    let config = json!({ "id": id, "params": params, "theme": theme, "lang": lang });
     // `<` is escaped so that no value can close the script element
     let config = config.to_string().replace('<', "\\u003c");
     let html = include_str!("../web/widget.html").replace("/*WIDGET_CONFIG*/null", &config);
@@ -279,6 +283,21 @@ mod tests {
         assert_eq!(
             req(&app, "GET", "/widget/meters", None).await.0,
             StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn widget_language() {
+        let app = state("'self'");
+        let (st, _, body) = req(&app, "GET", "/widget/meters", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(body.contains(r#""lang":"en""#));
+        let (st, _, body) = req(&app, "GET", "/widget/meters?lang=de", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(body.contains(r#""lang":"de""#));
+        assert_eq!(
+            req(&app, "GET", "/widget/meters?lang=fr", None).await.0,
+            StatusCode::BAD_REQUEST
         );
     }
 }
