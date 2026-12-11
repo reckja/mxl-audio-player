@@ -1551,8 +1551,9 @@ host.addEventListener('click', e => {
   if (!a) return;
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  // A paused cue jumps and carries on from there.
-  const wasPaused = a.state === 'paused';
+  // A paused cue stays paused after the jump (Play continues), unless the setting "seek-play" asks to resume at once.
+  let resume = false; try { resume = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
+  const wasPaused = resume && a.state === 'paused';
   call('POST', `/players/${p.id}/seek`, { position: Math.round(f * a.length) })
     .then(() => wasPaused && call('POST', `/players/${p.id}/resume`));
 });
@@ -3917,7 +3918,8 @@ const Controls = (() => {
   function dialog() {
     startMidi();
     const m = modal({ title: 'Controls: MIDI and keyboard', cls: 'wide',
-      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>`,
+      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>
+        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ctlSeekPlay"> <span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
         { label: 'Delete all', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Locked in Show mode', 'err'); if (mappings.length && await ask('Delete all mappings?', `${mappings.length} mapping(s) will be removed.`, 'Delete', 'danger')) { mappings = []; save(); render(); } } },
@@ -3926,6 +3928,9 @@ const Controls = (() => {
       const b = e.target.closest('[data-del]'); if (!b || !isEdit()) return;
       mappings.splice(+b.dataset.del, 1); save(); render();
     });
+    const sp = $('#ctlSeekPlay', m.root);
+    try { sp.checked = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
+    sp.addEventListener('change', () => { try { localStorage.setItem('mxl-seek-play', sp.checked ? '1' : '0'); } catch (err) { /* private mode */ } });
     render(); applyLocks(m.root);
   }
   $('#btnControls').addEventListener('click', dialog);
@@ -4037,6 +4042,7 @@ const DE = {
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
   "Click to seek": "Klicken zum Springen",
+  "A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)": "Ein Klick in die Zeitleiste eines pausierten Players startet sofort die Wiedergabe (sonst springt er nur, Play setzt fort)",
   "Close": "Schliessen",
   "Color": "Farbe",
   "Columns": "Spalten",

@@ -8,7 +8,7 @@ All notable changes are listed here. The release text is taken from the section 
 - Web UI on a desktop screen (at least 1101 x 820 px): players and cartwalls sit in fixed fields that fill the work area, so nothing scrolls on Full HD (cue lists scroll inside their field; with more fields than fit the player area scrolls, not the page). Cue-list players share the upper rows, cartwalls get the row below. Smaller screens keep the flowing layout. The header is one row and `+ Player` moved into it.
 - Cartwall: header, bank tabs and bank settings (Rename, Rows, Columns, Delete bank) share one line in the fixed layout, so the pads get more height.
 - Show mode: the header buttons Library, Downmix, Controls and Export show are greyed out like Learn and Load show, because they are edit-only.
-- Clicking the position bar of a paused player now jumps there and continues playing (a running player already jumped).
+- Clicking the position bar of a paused player jumps there and stays paused (Play continues). The Controls dialog has a switch (stored in the browser) to start playing at once instead.
 - The library is an overlay on the left that closes when you press outside; `Pin` docks it next to the players (stored in the browser).
 - Meters are grouped in one frame per player, tinted with the player's colour; an output goes into the frame of its first player (dots mark the other players that use it), unused outputs into a plain frame.
 
