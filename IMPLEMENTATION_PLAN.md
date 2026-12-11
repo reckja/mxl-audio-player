@@ -68,6 +68,10 @@ Not tested with a real counterpart: a real Receiver connecting through IS-05 (th
 
 Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free arrangement of the fields by the user (the fixed fields are built), PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
 
+## Idea from Jan: stream player (11 Dec, liked, not built, needs a spec section first)
+
+A player whose source is not a file but a stream: an HTTP or Icecast web radio URL, or a live input. It starts, stops, fades and has a level like the other players and writes to the outputs, but there is no position bar, no waveform and no seeking. Needs decisions before building: codecs (MP3, AAC, Ogg through the existing `symphonia`), reconnect and buffering policy (a jitter buffer, so a dropped stream goes silent instead of glitching), sample-rate conversion of the live stream to 48 kHz, one URL per player or a list. Spotify is out of scope (no audio access for other software, terms of use); background music from a phone belongs on an input of the console or on the Pi music player.
+
 ## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 
 A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. Jan agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
