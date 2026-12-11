@@ -1543,7 +1543,7 @@ host.addEventListener('click', async e => {
   }
 });
 
-// Click on the position bar seeks inside the running cue.
+// Click on the position bar jumps inside the running or paused cue.
 host.addEventListener('click', e => {
   const bar = e.target.closest('.pos');
   if (!bar) return;
@@ -1551,7 +1551,10 @@ host.addEventListener('click', e => {
   if (!a) return;
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  call('POST', `/players/${p.id}/seek`, { position: Math.round(f * a.length) });
+  // A paused cue jumps and carries on from there.
+  const wasPaused = a.state === 'paused';
+  call('POST', `/players/${p.id}/seek`, { position: Math.round(f * a.length) })
+    .then(() => wasPaused && call('POST', `/players/${p.id}/resume`));
 });
 
 /* ---- layer fields: file / output / range (structure, edit mode) and gain / mute (live) ---- */
