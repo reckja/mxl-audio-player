@@ -83,6 +83,10 @@ Every player has its own page at `/player/<id>` that only operates that player: 
 
 In edit mode the **Web** button of a player switches the page off (it then answers 404), sets one password for it (no users; stored as a PBKDF2 hash in the show) and gives it an **own port** (from 1024, one player per port, for example 8201). An own port serves only that page and what it needs, so only that port has to be opened in the firewall. Ports below 1024 are not accepted; put a proxy in front for port 80. The password protects the page and the own port, **not** the open API on the main port: set `API_TOKEN` or keep the main port closed (`docs/api.md`).
 
+## Stream player
+
+A player of type **Stream** (`+ Player`, then «Stream») plays an internet stream from one URL to one output: web radio (Icecast, Shoutcast), HTTP streams in MP3, AAC, Ogg Vorbis, FLAC or PCM (WAV, `audio/L16`). It buffers before it starts (default 2 s, 0.5 to 10 s), converts to 48 kHz, and has Play, Stop, a level, Live mute and Monitor. When the connection drops, the player shows «stream missing» and the reason, plays out what is buffered, fades out quickly and reconnects by itself. There is no pause, position or seeking. Spotify and other services that need their own login are not supported. See SPECIFICATION.md «Stream-Player» and `docs/api.md`.
+
 ## Real time and resources
 
 - **User and file system.** The image runs as uid/gid 1000 with a read-only root file system. Writable: `STATE_DIR` (`/config`, also the configuration of the built-in MediaMTX), `LIBRARY_DIR` (`/data/library`, uploads), the MXL root and `/tmp`. The examples in `deploy/compose/` and `deploy/k8s/` set this up.

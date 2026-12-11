@@ -215,6 +215,21 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .badge{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:3px 8px;border-radius:99px;background:var(--raised2);color:var(--dim)}
 .badge.playing{background:var(--badge-run);color:var(--run)}
 .badge.paused{background:var(--badge-pause);color:var(--warn)}
+.badge.missing{background:#d3342b;color:#fff}
+/* stream player */
+.card.st .sbody{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;justify-content:center}
+.card.st .srow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.card.st .srow>label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim);flex:1 1 140px;min-width:0}
+.card.st .srow>label.wide{flex:3 1 260px}
+.card.st .splay{font-size:18px;padding:12px 28px;min-width:140px}
+.card.st .sstat{font-size:15px;font-weight:600}
+.card.st .sstat.bad{color:#d3342b}
+.card.st .sinfo{font-size:12px;color:var(--dim)}
+.card.st .sfill{height:6px;background:var(--raised2);border-radius:3px;overflow:hidden;flex:1 1 120px}
+.card.st .sfill>i{display:block;height:100%;width:0;background:var(--run);transition:width .2s}
+.card.st .slvl{flex:2 1 200px;display:flex;gap:8px;align-items:center}
+.card.st .slvl input{flex:1}
+.card.st.missing{border-color:#d3342b}
 .cmain{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
 button.go{width:132px;height:96px;font-size:34px;font-weight:800;letter-spacing:.1em;background:var(--go);border-color:var(--go-line);color:#fff;flex-direction:column;gap:2px;border-radius:12px}
 button.go:hover{background:var(--go-hover)}
@@ -961,6 +976,7 @@ function applyTick(m) {
     if (!p) continue;
     p.state = t.state; p.active = t.active || [];
     p.live_mute = t.live_mute; p.monitoring = t.monitoring; p.viewers = t.viewers || 0;
+    if (t.stream) p.stream = t.stream;
     if (t.timecode && p.timecode) Object.assign(p.timecode, t.timecode);
     const c = cards.get(p.id);
     if (c) paintPlayer(c, p, false);
@@ -1187,6 +1203,7 @@ const host = $('#players');
 
 function createCard(p) {
   if (p.kind === 'cartwall') return createCw(p);
+  if (p.kind === 'stream') return createStream(p);
   const el = document.createElement('article');
   el.className = 'card';
   el.dataset.pid = p.id;
@@ -1351,6 +1368,7 @@ function cueSig(p) {
 
 function syncCard(c, p, force) {
   if (c.kind === 'cartwall') return syncCw(c, p, force);
+  if (c.kind === 'stream') return syncStream(c, p);
   txt(c.refs.name, p.name);
   const sig = cueSig(p);
   if (sig !== c.sig) {
@@ -1473,7 +1491,7 @@ const PCOLORS = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `var(--pcol-${n})`);   // them
 const playerColor = id => { const i = S.players.findIndex(p => p.id === id); return PCOLORS[(i < 0 ? 0 : i) % PCOLORS.length]; };
 /** Players that send to the output `key` (cues, pads, or the timecode). */
 function usersOf(key) {
-  return S.players.filter(p => (p.timecode && p.timecode.output === key)
+  return S.players.filter(p => (p.timecode && p.timecode.output === key) || (p.stream && p.kind === 'stream' && p.stream.output === key)
     || (p.cues || []).some(c => c.layers.some(l => l.output === key))
     || (p.banks || []).some(b => b.pads.some(pd => pd.cue.layers.some(l => l.output === key))));
 }
@@ -1490,6 +1508,7 @@ function paintPlayer(c, p, full) {
   paintMon(c, p);
   paintTc(c, p);
   if (c.kind === 'cartwall') return paintCw(c, p);
+  if (c.kind === 'stream') return paintStream(c, p);
   const r = c.refs, st = p.state;
   txt(r.badge, { playing: 'running', paused: 'paused', stopped: 'stopped' }[st] || st);
   r.badge.className = 'badge ' + st;
@@ -1754,7 +1773,7 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return null; }
   if (!S.outputs.length) { toast('There are no outputs yet. Create one first under «Outputs / Apply».', 'err'); return null; }
   const files = lib.files.filter(f => f.playable);
-  const lists = S.players.filter(p => p.kind !== 'cartwall');
+  const lists = S.players.filter(p => (p.kind || 'cuelist') === 'cuelist');
   let html = '';
   if (!pid) html += `<label>Player<select id="pdPlayer">${lists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`;
   if (!file) html += `<label>File<select id="pdFile">${files.map(f => `<option value="${esc(f.name)}">${esc(f.name)} (${f.channels} ch)</option>`).join('')}</select></label>`;
@@ -1979,6 +1998,96 @@ function createCw(p) {
   const refs = {};
   $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
   return { el, refs, kind: 'cartwall', tsig: null, gsig: null, tiles: [], tabEls: [], dirty: false };
+}
+
+/* ---------- stream player: one URL, one output ---------- */
+function createStream(p) {
+  const el = document.createElement('article');
+  el.className = 'card st';
+  el.dataset.pid = p.id;
+  el.innerHTML = `
+    <div class="chead">
+      <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
+      <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
+      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
+      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
+    </div>
+    <div class="sbody">
+      <div class="srow">
+        <label class="wide">Stream URL<input type="text" class="lock" data-r="url" spellcheck="false" autocomplete="off" placeholder="https://example.com/live.mp3"></label>
+        <label>Output<select class="lock" data-r="out"></select></label>
+        <label>Buffer<select class="lock" data-r="buf"></select></label>
+      </div>
+      <div class="srow">
+        <button class="primary splay" data-r="play" data-act="stplay"></button>
+        <div class="slvl"><span>Level</span><input type="range" min="0" max="150" step="1" data-r="lvl"><span class="mono" data-r="lvlv">0 dB</span></div>
+      </div>
+      <div class="srow"><span class="sstat" data-r="stat"></span><div class="sfill" title="Audio in the buffer"><i data-r="fill"></i></div></div>
+      <div class="sinfo" data-r="info"></div>
+    </div>`;
+  const refs = {};
+  $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
+  const base = `/players/${p.id}`;
+  const put = async body => { if (await call('PUT', base + '/stream', body)) refreshState(); else refreshState(); };
+  refs.url.onchange = () => put({ url: refs.url.value.trim() });
+  refs.url.onkeydown = e => { if (e.key === 'Enter') refs.url.blur(); };
+  refs.out.onchange = () => put({ output: refs.out.value });
+  refs.buf.onchange = () => put({ buffer_ms: +refs.buf.value });
+  let lt = 0, pending = null;
+  refs.lvl.oninput = () => {
+    const g = +refs.lvl.value / 100;
+    txt(refs.lvlv, g <= 0 ? '-∞ dB' : (20 * Math.log10(g)).toFixed(1) + ' dB');
+    pending = g;
+    if (performance.now() - lt < 120) { clearTimeout(refs.lvl._t); refs.lvl._t = setTimeout(() => refs.lvl.oninput(), 130); return; }
+    lt = performance.now(); pending = null;
+    call('PUT', base + '/stream/level', { gain: g });
+  };
+  refs.lvl.onchange = () => call('PUT', base + '/stream/level', { gain: +refs.lvl.value / 100 });
+  return { el, refs, kind: 'stream', sig: null, dirty: false };
+}
+function syncStream(c, p) {
+  txt(c.refs.name, p.name);
+  const r = c.refs, s = p.stream || {};
+  const outs = S.outputs.filter(o => o.ltc == null);
+  const sig = JSON.stringify([outs.map(o => [o.key, o.label, o.channels]), s.buffer_ms]);
+  if (sig !== c.sig) {
+    c.sig = sig;
+    const bufs = [500, 1000, 2000, 3000, 5000, 10000];
+    if (!bufs.includes(s.buffer_ms)) bufs.push(s.buffer_ms);
+    r.out.innerHTML = `<option value="">(choose)</option>` + outs.map(o => `<option value="${esc(o.key)}">${esc(o.label)} · ${o.channels} ch</option>`).join('');
+    r.buf.innerHTML = bufs.sort((a, b) => a - b).map(b => `<option value="${b}">${b / 1000} s</option>`).join('');
+  }
+  const idle = document.activeElement;
+  if (idle !== r.url) r.url.value = s.url || '';
+  if (idle !== r.out) r.out.value = s.output || '';
+  if (idle !== r.buf) r.buf.value = String(s.buffer_ms);
+  paintPlayer(c, p, true);
+  applyLocks(c.el);
+}
+function paintStream(c, p) {
+  const r = c.refs, s = p.stream || {}, ph = s.phase || 'idle';
+  const missing = ph === 'missing';
+  txt(r.badge, missing ? 'missing' : ph === 'playing' ? 'running' : ph === 'idle' ? 'stopped' : ph);
+  r.badge.className = 'badge ' + (missing ? 'missing' : ph === 'playing' ? 'playing' : 'stopped');
+  c.el.classList.toggle('playing', ph === 'playing');
+  c.el.classList.toggle('missing', missing);
+  const run = ph !== 'idle';
+  txt(r.play, run ? 'Stop' : 'Play');
+  r.play.dataset.act = run ? 'stop' : 'go';
+  r.play.classList.toggle('danger', run);
+  const stat = { idle: 'Stopped', connecting: 'Connecting …', buffering: 'Buffering …', playing: 'Playing' }[ph];
+  txt(r.stat, missing ? (s.error || 'stream missing') : stat);
+  r.stat.classList.toggle('bad', missing);
+  const pct = run && s.buffer_ms ? Math.min(100, Math.round(100 * (s.fill_ms || 0) / s.buffer_ms)) : 0;
+  r.fill.style.width = pct + '%';
+  txt(r.info, [s.format, run ? `buffer ${((s.fill_ms || 0) / 1000).toFixed(1)} s` : '', s.underruns ? `${s.underruns} dropout${s.underruns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '));
+  if (document.activeElement !== r.lvl) {
+    const v = Math.round((s.gain == null ? 1 : s.gain) * 100);
+    if (+r.lvl.value !== v) { r.lvl.value = v; txt(r.lvlv, v <= 0 ? '-∞ dB' : (20 * Math.log10(v / 100)).toFixed(1) + ' dB'); }
+  }
 }
 
 function applyLocks(root) { if (S.mode === 'show') $$('.lock', root).forEach(el => { if ('disabled' in el) el.disabled = true; }); }
@@ -2543,19 +2652,23 @@ async function addPlayerDialog() {
   // A small click-through wizard. Only questions the server can act on are asked;
   // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
   const a = { kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
-  const steps = [
+  const allSteps = [
     { title: 'Player type', html: () => `<p>What should the player be able to do?</p>
-      <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-list player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Grid of large touch pads for instant playback">Cartwall</button></div>
-      <p class="small">Cue list: cues with several layers, Go and Standby. Cartwall: pads for instant playback.</p>`,
+      <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-list player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Grid of large touch pads for instant playback">Cartwall</button><button data-k="stream" class="${a.kind === 'stream' ? 'primary' : ''}" title="Plays an internet stream (web radio, Icecast, HTTP) to one output">Stream</button></div>
+      <p class="small">Cue list: cues with several layers, Go and Standby. Cartwall: pads for instant playback. Stream: plays an internet stream from a URL.</p>`,
       bind: root => $$('[data-k]', root).forEach(b => b.onclick = () => { a.kind = b.dataset.k; if (a.kind === 'cartwall') a.mode = 'free'; else a.mode = 'follow'; show(); }) },
-    { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
+    { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : a.kind === 'stream' ? `Stream ${S.players.filter(p => p.kind === 'stream').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
       bind: root => { const i = $('#wzName', root); i.focus(); i.select(); i.oninput = () => { a.name = i.value; }; i.onkeydown = e => { if (e.key === 'Enter') next(); }; },
       check: () => a.name.trim() ? null : 'Please enter a name.' },
-    { title: 'Panning', html: () => `<p>Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.</p>
+    { title: 'Stream', only: () => a.kind === 'stream', html: () => `<label>Stream URL<input type="text" id="wzUrl" spellcheck="false" autocomplete="off" placeholder="https://example.com/live.mp3" value="${esc(a.url || '')}"></label>
+      <label>Output<select id="wzOut"><option value="">(choose later)</option>${S.outputs.filter(o => o.ltc == null).map(o => `<option value="${esc(o.key)}"${a.out === o.key ? ' selected' : ''}>${esc(o.label)} · ${o.channels} ch</option>`).join('')}</select></label>
+      <p class="small">MP3, AAC, Ogg Vorbis, FLAC and PCM (WAV, audio/L16) over http or https. When the connection drops, the audio fades out quickly and «stream missing» is shown; the player reconnects by itself.</p>`,
+      bind: root => { const u = $('#wzUrl', root); u.focus(); u.oninput = () => { a.url = u.value.trim(); }; $('#wzOut', root).onchange = e => { a.out = e.target.value; }; } },
+    { title: 'Panning', skip: () => a.kind === 'stream', html: () => `<p>Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.</p>
       <div class="tpls">${[['off', 'No panning'], ['static', 'Fixed position'], ['timed', 'Over time']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
       <p class="small">Position, spread, divergence and LFE per layer, on outputs with 3, 6, 8, 10 or 12 channels (with height on 10 and 12). Constant power when moving. You set it per layer in the cue.</p>`,
       bind: root => $$('[data-pan]', root).forEach(b => b.onclick = () => { a.pan = b.dataset.pan; show(); }) },
-    { title: 'Timecode', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> This player needs timecode (own mono LTC output)</label>
+    { title: 'Timecode', skip: () => a.kind === 'stream', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> This player needs timecode (own mono LTC output)</label>
       <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
@@ -2570,7 +2683,7 @@ async function addPlayerDialog() {
         $('#wzPanic', root).onchange = e => { a.panic = e.target.value; };
       } },
   ];
-  let i = 0, m;
+  let i = 0, m, steps = allSteps;
   const last = () => i === steps.length - 1;
   async function next() {
     const st = steps[i];
@@ -2580,6 +2693,7 @@ async function addPlayerDialog() {
     await create();
   }
   function show() {
+    steps = allSteps.filter(x => !x.skip || !x.skip());
     const st = steps[i];
     m.error('');
     $('h2', m.root).textContent = `Add player · ${i + 1} of ${steps.length}: ${st.title}`;
@@ -2589,11 +2703,12 @@ async function addPlayerDialog() {
     $('#wzNext', m.root).textContent = last() ? 'Create' : 'Next';
   }
   async function create() {
-    const name = a.name.trim(), cart = a.kind === 'cartwall';
+    const name = a.name.trim(), cart = a.kind === 'cartwall', strm = a.kind === 'stream';
     const id = uniqueSlug(name, new Set(S.players.map(p => p.id)), 'player');
     const btn = $('#wzNext', m.root); btn.disabled = true;
     try {
-      await api('POST', '/players', cart ? { id, name, kind: 'cartwall' } : { id, name });
+      await api('POST', '/players', cart ? { id, name, kind: 'cartwall' } : strm ? { id, name, kind: 'stream' } : { id, name });
+      if (strm) { const b = {}; if (a.url) b.url = a.url; if (a.out) b.output = a.out; if (a.url || a.out) await api('PUT', `/players/${id}/stream`, b); m.close(true); refreshState(); toast(`Stream «${name}» created`, 'ok'); return; }
       // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
       if (a.pan !== 'off') await api('PUT', `/players/${id}/panning`, { mode: a.pan });
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
@@ -3352,7 +3467,7 @@ $('#files').addEventListener('dragstart', e => {
 /** Distribute the channels of a polyphonic file over layers and outputs of one new cue. */
 async function splitDialog(file) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
-  const f = lib.map[file], players = S.players.filter(p => p.kind !== 'cartwall');
+  const f = lib.map[file], players = S.players.filter(p => (p.kind || 'cuelist') === 'cuelist');
   const outs = S.outputs.filter(o => o.ltc == null);
   if (!f) return;
   if (!players.length) { toast('There is no cue-list player.', 'err'); return; }
@@ -4133,6 +4248,19 @@ const DE = {
   "no password": "kein Passwort",
   "set; enter a new one to change it": "gesetzt; neues eingeben zum Ändern",
   "Web": "Web",
+  "Stream": "Stream",
+  "Plays an internet stream (web radio, Icecast, HTTP) to one output": "Spielt einen Internet-Stream (Webradio, Icecast, HTTP) auf einen Ausgang",
+  "Cue list: cues with several layers, Go and Standby. Cartwall: pads for instant playback. Stream: plays an internet stream from a URL.": "Cue-Liste: Cues mit mehreren Layern, Go und Standby. Cartwall: Kacheln zum sofortigen Abspielen. Stream: spielt einen Internet-Stream von einer URL.",
+  "Stream URL": "Stream-URL",
+  "(choose later)": "(später wählen)",
+  "(choose)": "(wählen)",
+  "MP3, AAC, Ogg Vorbis, FLAC and PCM (WAV, audio/L16) over http or https. When the connection drops, the audio fades out quickly and «stream missing» is shown; the player reconnects by itself.": "MP3, AAC, Ogg Vorbis, FLAC und PCM (WAV, audio/L16) über http oder https. Bricht die Verbindung ab, blendet das Audio rasch aus und «stream missing» wird angezeigt; der Player verbindet sich selbst wieder.",
+  "Buffer": "Puffer",
+  "Connecting …": "Verbinde …",
+  "Buffering …": "Puffere …",
+  "Audio in the buffer": "Audio im Puffer",
+  "Stopped": "Gestoppt",
+  "Playing": "Läuft",
   "Own web page of this player: on or off, port, password": "Eigene Webseite dieses Players: ein oder aus, Port, Passwort",
   "Own web page: ": "Eigene Webseite: ",
   "Own web page for this player": "Eigene Webseite für diesen Player",

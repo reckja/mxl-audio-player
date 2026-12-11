@@ -142,6 +142,12 @@ The WebSocket accepts `?page=<id>`; the connection then counts as an open page o
 
 `POST /player/{id}/login` `{"password"}` sets the login cookie (`204`, `401` when wrong). On an own port the same is `POST /login`, and the page is `GET /`. An own port answers `404` to everything except the page, the login, `GET /api/v1/state` and `/ws` (only that player), `GET /api/v1/library`, `GET /api/v1/monitor`, `PUT`/`DELETE /api/v1/monitor/{session}`, `POST /api/v1/preview/{session}/keepalive`, and the transport calls `go play pause resume stop seek select next prev`, `pads/{bank}/{index}/press|release` and `PUT live-mute` of that player.
 
+## Stream player
+
+`POST /players` `{"id","name","kind":"stream"}` creates one. `PUT /players/{id}/stream` (edit mode, not while it plays) with any of `{"url": "https://…", "output": "key", "gain": 1.0, "buffer_ms": 2000}`; the URL must be `http://` or `https://`, `buffer_ms` 500 to 10000, `gain` 0 to 4. `POST /players/{id}/go` (or `play`) starts it, `POST /players/{id}/stop` stops it; `pause`, `resume` and `seek` answer `409`. `PUT /players/{id}/stream/level` `{"gain"}` also works while it plays and in show mode (and on the own page of the player).
+
+The state has `stream: {url, output, gain, buffer_ms, phase, error, format, fill_ms, underruns}` (`phase`: `idle`, `connecting`, `buffering`, `playing`, `missing`; `error` reads `stream missing: <reason>`), and the `tick` message carries it too, for displays and bridges.
+
 ## Widgets
 
 `GET /widgets` (list, parameters as JSON Schema) and `GET /widget/{id}?…` (a page to embed in an `<iframe>`), see the widgets section of SPECIFICATION.md. Outside of `/api/v1`.
