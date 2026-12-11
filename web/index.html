@@ -628,7 +628,9 @@ body.fixedgrid .pos{min-height:0}
 ul.plist{margin:4px 0 10px;padding-left:20px;max-height:30vh;overflow:auto;font-size:13px}
 #monCount{font-size:12px;color:var(--run);white-space:nowrap}
 button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
-button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
+button.lm.on{background:#d3342b;border-color:#ff7a70;color:#fff;font-weight:600}
+.chead .badge{white-space:nowrap;flex:0 0 auto}
+.badge.viewers{background:var(--badge-pause);color:var(--fg);padding-inline:6px}
 .card.livemuted{outline:2px solid var(--danger)}
 
 /* Own page of one player (/player/<id>): only the card, filling the window. */
@@ -958,7 +960,7 @@ function applyTick(m) {
     const p = player(t.id);
     if (!p) continue;
     p.state = t.state; p.active = t.active || [];
-    p.live_mute = t.live_mute; p.monitoring = t.monitoring;
+    p.live_mute = t.live_mute; p.monitoring = t.monitoring; p.viewers = t.viewers || 0;
     if (t.timecode && p.timecode) Object.assign(p.timecode, t.timecode);
     const c = cards.get(p.id);
     if (c) paintPlayer(c, p, false);
@@ -984,7 +986,7 @@ async function checkTiming() {
 function connect() {
   clearTimeout(reconnectTimer);
   setConn('wait', 'connecting …');
-  try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`); }
+  try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws${PAGE ? '?page=' + encodeURIComponent(PAGE.id) : ''}`); }
   catch (e) { scheduleReconnect(); return; }
   ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); if (!PAGE) { checkTiming(); refreshRouting(); } };
   ws.onmessage = ev => {
@@ -1191,6 +1193,7 @@ function createCard(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
+      <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
@@ -1476,6 +1479,8 @@ function usersOf(key) {
 }
 function paintMon(c, p) {
   const m = $('[data-act=mon]', c.el), l = $('[data-act=livemute]', c.el);
+  const vw = $('[data-r=viewers]', c.el);
+  if (vw) { vw.hidden = !p.viewers; txt(vw, '⌂ ' + (p.viewers || 0)); }
   if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt(m, 'Monitor' + (p.monitoring ? ' · ' + p.monitoring : '')); }
   if (l) { l.setAttribute('aria-pressed', String(!!p.live_mute)); l.classList.toggle('on', !!p.live_mute); }
   c.el.classList.toggle('livemuted', !!p.live_mute);
@@ -1958,6 +1963,7 @@ function createCw(p) {
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div><div class="cwedit edit-only" data-r="bankedit"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
+      <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
@@ -4118,6 +4124,7 @@ const DE = {
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
   "Click to seek": "Klicken zum Springen",
+  "Own web pages of this player that are open right now": "Eigene Webseiten dieses Players, die gerade offen sind",
   "Own web page": "Eigene Webseite",
   "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",
   "The password protects the page and, on an own port, everything that port lets through.": "Das Passwort schützt die Seite und, bei eigenem Port, alles, was dieser Port durchlässt.",

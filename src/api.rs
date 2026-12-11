@@ -1328,11 +1328,24 @@ async fn delete_library(State(app): Shared, Path(name): Path<String>) -> Reply {
 
 /// One message `{"type":"state", ...}` when something changed, and ten times a
 /// second `{"type":"tick", "players":[...], "meters":{...}}`. Clients send nothing.
-async fn ws(State(app): Shared, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| client(app, socket))
+#[derive(Deserialize)]
+struct WsQuery {
+    /// The own web page of this player (only for the display of how many pages are open).
+    page: Option<String>,
 }
 
-async fn client(app: Arc<AppState>, mut socket: WebSocket) {
+async fn ws(
+    State(app): Shared,
+    axum::extract::Query(q): axum::extract::Query<WsQuery>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    upgrade.on_upgrade(move |socket| client(app, q.page, socket))
+}
+
+async fn client(app: Arc<AppState>, page: Option<String>, mut socket: WebSocket) {
+    let _viewer = page
+        .filter(|p| p.len() <= 100)
+        .map(|p| crate::pages::ViewerGuard::new(&app, &p));
     let mut events = app.events.subscribe();
     let hello = json!({ "type": "state", "state": app.state_json() }).to_string();
     if socket.send(Message::text(hello)).await.is_err() {
@@ -1376,6 +1389,11 @@ pub async fn ticker(app: Arc<AppState>) {
             let meters = s.meters();
             let snap = s.snapshot();
             let (listeners, per) = app.previews.listeners();
+            let viewers = app
+                .viewers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             let players: Vec<Value> = snap
                 .players
                 .iter()
@@ -1384,6 +1402,7 @@ pub async fn ticker(app: Arc<AppState>) {
                         "id": p.id,
                         "live_mute": p.live_mute,
                         "monitoring": per[usize::from(p.group)],
+                        "viewers": viewers.get(&p.id).copied().unwrap_or(0),
                         "state": p.state,
                         "active": p.active,
                         "timecode": p.timecode.as_ref().map(|t| json!({ "value": t.value, "running": t.running })),
@@ -1502,6 +1521,7 @@ pub(crate) mod tests {
             widget_frame_ancestors: "'self'".into(),
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
+            viewers: Default::default(),
         });
         (app, dir)
     }
@@ -2063,6 +2083,7 @@ mod show_api_tests {
             widget_frame_ancestors: "'self'".into(),
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
+            viewers: Default::default(),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
@@ -2262,6 +2283,24 @@ mod show_api_tests {
         assert_eq!(st, StatusCode::CONFLICT, "show mode");
         let (st, _) = call(&app, "PUT", "/api/v1/players/nope/web", json!({}), None).await;
         assert_ne!(st, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn open_pages_are_counted_while_their_connection_lives() {
+        let (app, _d) = app(None);
+        let a = crate::pages::ViewerGuard::new(&app, "p1");
+        let b = crate::pages::ViewerGuard::new(&app, "p1");
+        let c = crate::pages::ViewerGuard::new(&app, "p2");
+        let count = |id: &str| app.viewers.lock().unwrap().get(id).copied().unwrap_or(0);
+        assert_eq!((count("p1"), count("p2")), (2, 1));
+        drop(a);
+        assert_eq!(count("p1"), 1);
+        drop(b);
+        drop(c);
+        assert!(
+            app.viewers.lock().unwrap().is_empty(),
+            "no entry stays behind"
+        );
     }
 
     #[tokio::test]

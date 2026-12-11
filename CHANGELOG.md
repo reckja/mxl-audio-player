@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Changed
+- Each player card shows how many own web pages of that player are open (`⌂ 2`, next to the Monitor listeners; tick field `viewers`; the pages name their player in the WebSocket URL `?page=<id>`). Live mute is bright red when on, and the card gets a red outline.
 - Web UI on a desktop screen (at least 1101 x 820 px): players and cartwalls sit in fixed fields that fill the work area, so nothing scrolls on Full HD (cue lists scroll inside their field; with more fields than fit the player area scrolls, not the page). Cue-list players share the upper rows, cartwalls get the row below. Smaller screens keep the flowing layout. The header is one row and `+ Player` moved into it.
 - Cartwall: header, bank tabs and bank settings (Rename, Rows, Columns, Delete bank) share one line in the fixed layout, so the pads get more height.
 - Show mode: the header buttons Library, Downmix, Controls and Export show are greyed out like Learn and Load show, because they are edit-only.

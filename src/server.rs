@@ -45,6 +45,8 @@ pub struct AppState {
     pub routing: Arc<crate::routing::Routing>,
     /// Own ports of the player pages that cannot be opened (player id → reason).
     pub page_errors: crate::pages::PageErrors,
+    /// Open own web pages per player (WebSocket connections that name the player).
+    pub viewers: crate::pages::Viewers,
 }
 
 impl AppState {
