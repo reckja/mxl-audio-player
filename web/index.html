@@ -166,7 +166,7 @@ body.show #top{background:var(--show-head)}
 .menu-only{display:none}
 #langSwitch button{min-width:44px;padding:0 10px;font-size:12px}
 #themeSwitch button{min-width:44px;padding:0 10px;font-size:12px;gap:6px;text-transform:uppercase;letter-spacing:.04em}
-@media (max-width:1499px){#themeSwitch .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#themeSwitch button{padding:0}}
+@media (max-width:2199px){#themeSwitch .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#themeSwitch button{padding:0}}
 #langSwitch button[aria-pressed=true],#themeSwitch button[aria-pressed=true]{background:var(--pri);color:var(--pri-fg)}
 .spacer{flex:1}
 #conn{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;min-width:0}
@@ -475,6 +475,52 @@ body.cwfull #lib{z-index:5}
 #dropveil{position:fixed;inset:0;background:var(--veil);border:3px dashed var(--edit);z-index:60;display:none;align-items:center;justify-content:center;font-size:26px;letter-spacing:.04em;pointer-events:none;text-align:center;padding:20px}
 #dropveil.on{display:flex}
 
+
+/* ---------- fixed fields (desktop): players and cartwalls fill the work area, nothing scrolls the page ---------- */
+body.fixedgrid main{overflow:hidden;display:flex;flex-direction:column;padding-top:10px;padding-bottom:10px}
+body.fixedgrid .toolbar{flex:none;margin-bottom:8px}
+body.fixedgrid #players{width:100%;flex:1;min-height:0;grid-template-columns:repeat(12,minmax(0,1fr));align-items:stretch;max-width:none;gap:12px}
+body.fixedgrid .card{min-height:0;overflow:hidden;padding:10px;gap:8px}
+body.fixedgrid .card .cues{flex:1;min-height:0;max-height:none}
+body.fixedgrid .cwgrid{flex:1;grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
+body.fixedgrid.edit .cwgrid{grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
+body.fixedgrid button.go{width:112px;height:80px;font-size:30px}
+body.fixedgrid .card:not(.cw) .remain{font-size:46px}
+body.fixedgrid #top{padding-top:6px;padding-bottom:6px;gap:6px 8px}
+body.fixedgrid #top button{min-height:36px;padding-left:10px;padding-right:10px;font-size:14px}
+body.fixedgrid #top .icon,body.fixedgrid #themeSwitch button{padding-left:0;padding-right:0}
+body.fixedgrid #modeNote{display:none}
+body.fixedgrid #conn span{display:none}
+body.fixedgrid #panic{min-height:40px}
+body.fixedgrid #tools{display:contents}
+body.fixedgrid .toolbar{display:none}
+body.fixedgrid .chead{flex-wrap:nowrap;gap:6px}
+body.fixedgrid .chead h3{flex:1 1 60px;min-width:60px;font-size:16px}
+body.fixedgrid .chead button{min-height:34px;padding:0 9px;font-size:13px}
+body.fixedgrid .chead button.icon{padding:0;min-width:34px}
+body.fixedgrid .chead .badge{font-size:10px;padding:2px 7px}
+body.fixedgrid .card{container-type:inline-size}
+@container (max-width:560px){.chead .badge{display:none}}
+body.fixedgrid .tile{min-height:0;padding:6px 10px 12px;gap:2px}
+body.fixedgrid .tile .tlabel{-webkit-line-clamp:2}
+body.fixedgrid .card:not(.cw) .cmain{gap:10px}
+body.fixedgrid .transport button{min-height:42px}
+body.fixedgrid .pos{min-height:0}
+/* library: an overlay on the left unless it is pinned */
+@media (min-width:1101px){
+  #work{position:relative}
+  body:not(.libpin) #lib{position:absolute;left:0;top:0;bottom:0;z-index:20;box-shadow:8px 0 30px var(--shadow);width:340px}
+}
+@media (max-width:1100px){#btnPin{display:none}}
+.libhead .lh{display:flex;align-items:center;justify-content:space-between}
+#btnPin{min-height:30px;padding:0 10px;font-size:12px}
+#btnPin[aria-pressed=true]{background:var(--pri);color:var(--pri-fg)}
+/* meters: one frame per player, tinted with the player's colour */
+.mframe{display:flex;flex-direction:column;gap:4px;flex:none;padding:5px 10px 4px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pc,var(--line)) 60%,transparent);background:color-mix(in srgb,var(--pc,var(--faint)) 14%,var(--panel))}
+.mframe>.mfh{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:color-mix(in srgb,var(--pc,var(--dim)) 70%,var(--text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.mframe>.mfb{display:flex;gap:18px}
+.mframe .mgrp{border-top:0;padding-top:0}
+
 @media (max-width:1100px){
   #lib{position:absolute;left:0;top:0;bottom:0;z-index:20;box-shadow:8px 0 30px var(--shadow);width:min(340px,100%)}
   #work{position:relative}
@@ -621,7 +667,7 @@ button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
   <!-- ========== Library ========== -->
   <aside id="lib">
     <div class="libhead">
-      <h2>Library</h2>
+      <div class="lh"><h2>Library</h2><button id="btnPin" aria-pressed="false" title="Keep the library docked next to the players">Pin</button></div>
       <div class="row">
         <input type="text" id="libSearch" placeholder="Search …" autocomplete="off" aria-label="Search library">
         <button id="btnUpload" class="lock" title="Upload files (WAV, 48 kHz)">Upload</button>
@@ -1006,6 +1052,24 @@ $('#btnLib').addEventListener('click', () => {
   const lib = $('#lib');
   lib.hidden = !lib.hidden;
   $('#btnLib').setAttribute('aria-pressed', String(!lib.hidden));
+  layoutPlayers();
+});
+/* Pin: the library stays docked next to the players (stored in the browser); unpinned it is an overlay. */
+function libPinned() { try { return localStorage.getItem('mxl-lib-pin') === '1'; } catch (e) { return false; } }
+function setLibPin(on, store) {
+  document.body.classList.toggle('libpin', on);
+  $('#btnPin').setAttribute('aria-pressed', String(on));
+  if (store) { try { localStorage.setItem('mxl-lib-pin', on ? '1' : '0'); } catch (e) { /* ignore */ } }
+  if (on) { $('#lib').hidden = false; $('#btnLib').setAttribute('aria-pressed', 'true'); }
+  layoutPlayers();
+}
+$('#btnPin').addEventListener('click', () => setLibPin(!document.body.classList.contains('libpin'), true));
+// An overlay library closes when you press outside of it (drag and drop out of it keeps working).
+document.addEventListener('pointerdown', e => {
+  const lib = $('#lib');
+  if (lib.hidden || document.body.classList.contains('libpin') && window.innerWidth > 1100) return;
+  if (e.target.closest('#lib, #btnLib, #modals, #toasts, #top')) return;
+  lib.hidden = true; $('#btnLib').setAttribute('aria-pressed', 'false');
 });
 $('#btnOutputs').addEventListener('click', () => outputsDialog());
 
@@ -1136,6 +1200,43 @@ function createCard(p) {
   return { el, refs, kind: 'cuelist', sig: null, rows: [], dirty: false };
 }
 
+/* Fixed fields: on a desktop screen every player and cartwall gets a field of a 12-column grid that
+   fills the work area. Cue-list players share the upper rows, cartwalls get the row below. */
+const FIXED_MQ = window.matchMedia('(min-width:1101px) and (min-height:820px)');
+function layoutPlayers() {
+  const fixed = FIXED_MQ.matches;
+  document.body.classList.toggle('fixedgrid', fixed);
+  // The + Player button lives in the header row on a desktop screen (no extra row above the players).
+  const add = $('#btnAddPlayer'), dest = fixed ? $('#tools') : $('.toolbar');
+  if (add.parentElement !== dest) dest.insertBefore(add, fixed ? $('#btnOutputs') : null);
+  const els = Array.from(host.children);
+  host.style.gridTemplateRows = ''; host.style.overflowY = '';
+  els.forEach(e => { e.style.gridColumn = ''; e.style.gridRow = ''; });
+  if (!fixed || !els.length) return;
+  const lists = els.filter(e => !e.classList.contains('cw')), walls = els.filter(e => e.classList.contains('cw'));
+  const pc = lists.length <= 3 ? Math.max(1, lists.length) : lists.length <= 6 ? 3 : 4;
+  const wc = Math.max(1, Math.min(walls.length, 3));
+  const rp = Math.ceil(lists.length / pc), rw = Math.ceil(walls.length / wc);
+  const place = (arr, per, row0) => arr.forEach((e, i) => {
+    const span = 12 / per, col = i % per;
+    e.style.gridColumn = `${col * span + 1} / span ${span}`;
+    e.style.gridRow = String(row0 + Math.floor(i / per));
+  });
+  place(lists, pc, 1);
+  place(walls, wc, rp + 1);
+  const both = lists.length && walls.length;
+  // Fields get at least this much height. With more players than fit, the player area scrolls (not the page).
+  const minP = 350, minW = 310, gap = 12;
+  const need = rp * minP + rw * minW + (rp + rw - 1) * gap, room = host.clientHeight;
+  const tight = room > 0 && need > room;
+  host.style.overflowY = tight ? 'auto' : '';
+  const sz = (n, min, fr) => n ? `repeat(${n}, minmax(${tight ? min + 'px' : 0}, ${fr}fr))` : '';
+  host.style.gridTemplateRows = `${sz(rp, minP, both ? 3 : 1)} ${sz(rw, minW, both ? 2 : 1)}`.trim();
+}
+let layoutTimer = null;
+window.addEventListener('resize', () => { clearTimeout(layoutTimer); layoutTimer = setTimeout(layoutPlayers, 150); });
+FIXED_MQ.addEventListener('change', layoutPlayers);
+
 function renderPlayers() {
   const ids = new Set(S.players.map(p => p.id));
   for (const [id, c] of cards) if (!ids.has(id)) { c.el.remove(); cards.delete(id); }
@@ -1154,6 +1255,7 @@ function renderPlayers() {
       : 'No outputs yet. First create at least one output via <b>Outputs / Apply</b>, then a player with <b>+ Player</b>.';
   }
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = S.mode === 'show'; });
+  layoutPlayers();
 }
 
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
@@ -3489,21 +3591,35 @@ function renderMeterGroups() {
   if (!S.outputs.length) { meterBox.innerHTML = '<span class="none">No outputs</span>'; return; }
   const scale = [0, -12, -24, -40, -60];
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
+  // One frame per player, tinted with its colour: every output goes into the frame of its first player.
+  // Outputs that more players use show a dot for each of them; outputs nobody uses go into a plain frame.
+  const frames = new Map();
+  const frameOf = p => {
+    const k = p ? p.id : '';
+    if (!frames.has(k)) {
+      const f = document.createElement('div');
+      f.className = 'mframe';
+      if (p) f.style.setProperty('--pc', playerColor(p.id));
+      f.innerHTML = `<div class="mfh" translate="no">${p ? esc(p.name) : 'Not used'}</div><div class="mfb"></div>`;
+      frames.set(k, { el: f, body: $('.mfb', f), order: p ? S.players.indexOf(p) : 1e9 });
+    }
+    return frames.get(k);
+  };
   for (const o of S.outputs) {
     const g = document.createElement('div');
     g.className = 'mgrp';
     const names = o.channels === 2 ? ['L', 'R'] : o.channels === 1 ? ['M'] : null;
     const us = usersOf(o.key);
-    if (us.length === 1) g.style.setProperty('--pc', playerColor(us[0].id));
     const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
     g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
     g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
       <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
-    meterBox.appendChild(g);
+    frameOf(us[0]).body.appendChild(g);
     meters.set(o.key, { el: g, bars: $$('.mbar', g).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) });
   }
+  [...frames.values()].sort((a, b) => a.order - b.order).forEach(f => meterBox.appendChild(f.el));
   paintRouting();
 }
 
@@ -3845,6 +3961,9 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Not used": "Nicht verwendet",
+  "Pin": "Anheften",
+  "Keep the library docked next to the players": "Bibliothek neben den Playern angedockt lassen",
   "Routing unknown": "Routing unbekannt",
   "not connected": "nicht verbunden",
   "Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).": "Zeitbasis nicht vertrauenswürdig: Der TAI-Offset des Kernels ist nicht 37 s, darum stimmt jeder MXL-Zeitstempel nicht. TAI-Offset auf dem Host setzen (dmf-mxl/mxl#609).",
@@ -4431,7 +4550,8 @@ $('#langSwitch').addEventListener('click', e => { const b = e.target.closest('[d
  * 10. Boot
  * ===================================================================== */
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Unexpected error: ' + (e.reason && e.reason.message || e.reason), 'err'); });
-if (window.innerWidth < 1200) { $('#lib').hidden = true; $('#btnLib').setAttribute('aria-pressed', 'false'); }
+$('#lib').hidden = true; $('#btnLib').setAttribute('aria-pressed', 'false');
+setLibPin(libPinned() && window.innerWidth > 1100, false);
 setLang(initialLang(), false);
 renderLibrary();
 refreshState();
