@@ -1,14 +1,14 @@
 # MXL Audio Player
 
-Open-source multi-track audio player for the MXL platform (work in progress, no functionality yet).
+Open-source multi-track audio player for the MXL platform. Working, not yet released (see the acceptance table in `IMPLEMENTATION_PLAN.md`).
 
-Planned: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC, non-destructive waveform editing, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
+Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC, non-destructive waveform editing, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
 
 The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German, normative). The plan and the platform contract table are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Status
 
-Steps 0 to 4 (first part): engine core, NMOS node, outputs with Apply, health and metrics, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`, described in `docs/api.md`), a first web UI at `/` (outputs and Apply, cue-list players, Go and transport, meters, file library with upload). Cartwall, waveform editing, timecode, preview, show save/load and MIDI follow.
+All steps of the plan are built except the points listed under "Known open features" in `IMPLEMENTATION_PLAN.md`: engine and MXL output, NMOS node with IS-05 and routing display, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`, `docs/api.md`), web UI (English and German, light and dark, responsive), cue lists and cartwalls, editing, panning, LTC, library with chunked uploads, show export and import, monitor and PFL in the browser, widgets and a Bitfocus Companion module. Tested against an nmos-cpp registry and the AMWA tests; not yet on real audio hardware.
 
 Try it (needs libmxl; see `docker/Dockerfile` for how it is built):
 

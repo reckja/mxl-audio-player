@@ -13,6 +13,7 @@ use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
 use mxl_audio_player::outputs::{NmosBackend, Outputs};
 use mxl_audio_player::preload;
 use mxl_audio_player::preview;
+use mxl_audio_player::routing;
 use mxl_audio_player::rt;
 use mxl_audio_player::server::{self, AppState};
 use mxl_audio_player::session::{ClipCache, Session};
@@ -309,6 +310,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         mediamtx: mediamtx_child.clone(),
         mediamtx_builtin,
         widget_frame_ancestors: config.widget_frame_ancestors.clone(),
+        routing: Arc::new(routing::Routing::new(config.nmos_query.is_some())),
     });
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
@@ -316,6 +318,26 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         tokio::spawn(preview::mediamtx::supervise(
             config.clone(),
             mediamtx_child.clone(),
+            stop_tx.subscribe(),
+        ))
+    });
+    let routing_task = config.nmos_query.clone().map(|base| {
+        let (a_own, a_changed) = (app.clone(), app.clone());
+        let node_for_ids = node.clone();
+        tokio::spawn(routing::run(
+            app.routing.clone(),
+            base,
+            move || {
+                let s = a_own.session.lock().unwrap_or_else(|e| e.into_inner());
+                s.outputs()
+                    .into_iter()
+                    .map(|o| {
+                        let id = node_for_ids.resource_id(mxl_nmos::ResourceType::Sender, &o.key);
+                        (id.to_string(), o.key)
+                    })
+                    .collect()
+            },
+            move || a_changed.publish_routing(),
             stop_tx.subscribe(),
         ))
     });
@@ -344,6 +366,9 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         node.shutdown(config.shutdown_timeout).await;
         let _ = stop_tx.send(true);
         if let Some(t) = mediamtx_task {
+            let _ = t.await;
+        }
+        if let Some(t) = routing_task {
             let _ = t.await;
         }
         // Open connections (WebSocket, a stalled upload) must not hold the exit.

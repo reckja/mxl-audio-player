@@ -418,6 +418,9 @@ body.cwfull #lib{z-index:5}
 .pdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 .card{border-top:3px solid var(--pc,transparent)}
 .mgrp .ml{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mroute{font-size:11px;color:var(--dim);max-width:180px;min-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mroute.none{color:var(--faint)}
+.mroute.off{color:var(--warn-soft-text)}
 .mbars{display:flex;gap:4px;height:70px}
 .mbar{position:relative;width:14px;height:100%;background:linear-gradient(to top,var(--mt-green) 0%,var(--mt-green) 68%,var(--mt-yellow) 74%,var(--mt-yellow) 88%,var(--mt-red) 92%,var(--mt-red) 100%);border-radius:2px;overflow:hidden}
 .mbar .mask{position:absolute;left:0;right:0;top:0;height:100%;background:var(--mt-mask)}
@@ -919,13 +922,14 @@ function connect() {
   setConn('wait', 'connecting …');
   try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`); }
   catch (e) { scheduleReconnect(); return; }
-  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); checkTiming(); };
+  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); checkTiming(); refreshRouting(); };
   ws.onmessage = ev => {
     lastMsg = Date.now();
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     try {
       if (m.type === 'state') applyState(m.state);
       else if (m.type === 'tick') applyTick(m);
+      else if (m.type === 'routing') { ROUTE = m.routing; paintRouting(); }
     } catch (e) { console.error('message handling failed', e); }
   };
   ws.onerror = () => { try { ws.close(); } catch (e) { /* ignore */ } };
@@ -3495,10 +3499,29 @@ function renderMeterGroups() {
     g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
     g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
-      <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
+      <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
+      <div class="mroute" data-key="${esc(o.key)}"></div>`;
     meterBox.appendChild(g);
     meters.set(o.key, { el: g, bars: $$('.mbar', g).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) });
   }
+  paintRouting();
+}
+
+/* Routing display (V9): receivers that are connected to each output's sender, from the registry's Query API. */
+let ROUTE = { available: false, ok: false, outputs: {} };
+function paintRouting() {
+  for (const el of $$('.mroute', meterBox)) {
+    el.className = 'mroute';
+    if (!ROUTE.available) { el.textContent = ''; el.title = ''; continue; }
+    if (!ROUTE.ok) { el.classList.add('off'); el.textContent = 'Routing unknown'; el.title = ROUTE.error || ''; continue; }
+    const peers = ROUTE.outputs[el.dataset.key] || [];
+    if (!peers.length) { el.classList.add('none'); el.textContent = 'not connected'; el.title = ''; continue; }
+    el.textContent = '→ ' + peers.map(p => p.label).join(', ');
+    el.title = peers.map(p => p.label).join('\n');
+  }
+}
+async function refreshRouting() {
+  try { ROUTE = await (await fetch('/api/v1/routing', { cache: 'no-store' })).json(); paintRouting(); } catch (e) { /* offline */ }
 }
 
 function paintMeters(data) {
@@ -3822,6 +3845,8 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Routing unknown": "Routing unbekannt",
+  "not connected": "nicht verbunden",
   "Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).": "Zeitbasis nicht vertrauenswürdig: Der TAI-Offset des Kernels ist nicht 37 s, darum stimmt jeder MXL-Zeitstempel nicht. TAI-Offset auf dem Host setzen (dmf-mxl/mxl#609).",
   "Show mode not released": "Show-Mode nicht freigegeben",
   "Not enough memory for the preload": "Nicht genug Speicher für das Preload",

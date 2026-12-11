@@ -83,6 +83,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/mode", get(get_mode).put(set_mode))
         .route("/preload", get(get_preload))
         .route("/outputs", get(get_outputs).put(put_outputs))
+        .route("/routing", get(get_routing))
         .route("/players", get(get_players).post(create_player))
         .route("/players/{id}", put(rename_player).delete(delete_player))
         .route("/players/{id}/cues", put(put_cues))
@@ -227,6 +228,11 @@ async fn get_preload(State(app): Shared) -> Result<Json<Value>, ApiError> {
 async fn panic(State(app): Shared) -> Reply {
     with_session(&app, |s| s.panic())?;
     ok()
+}
+
+/// Receivers connected to our senders (Query API of the registry, V9).
+async fn get_routing(State(app): Shared) -> Json<Value> {
+    Json(serde_json::to_value(app.routing.snapshot()).unwrap_or_default())
 }
 
 async fn get_outputs(State(app): Shared) -> Json<Value> {
@@ -1459,6 +1465,7 @@ pub(crate) mod tests {
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
+            routing: Arc::new(crate::routing::Routing::new(false)),
         });
         (app, dir)
     }
@@ -2018,6 +2025,7 @@ mod show_api_tests {
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
+            routing: Arc::new(crate::routing::Routing::new(false)),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
@@ -2081,6 +2089,16 @@ mod show_api_tests {
         let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}]}]});
         let (st, b) = call(app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
         assert_eq!(st, StatusCode::OK, "{b}");
+    }
+
+    #[tokio::test]
+    async fn routing_is_not_available_without_a_registry() {
+        let (app, _dir) = app(None);
+        let (status, body) = call(&app, "GET", "/api/v1/routing", Value::Null, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["available"], false);
+        assert_eq!(body["ok"], false);
+        assert!(body["outputs"].as_object().unwrap().is_empty());
     }
 
     #[tokio::test]

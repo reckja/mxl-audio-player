@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- Routing display (V9): under each output meter the web UI shows the receivers that are connected to its sender ("→ Mixer In 1"), read from the registry's Query API every 3 s (`GET /api/v1/routing`, WebSocket message `routing`, `docs/api.md`). Without a registry nothing is shown; when the registry cannot be reached the UI says "Routing unknown". Tested against an nmos-cpp registry built from source.
 - Web UI banner when the kernel TAI offset is not 37 s (the UI reads `timing_trusted` from `/readyz` at every connect), English and German.
 - README: all settings in one table with the real defaults (V1). Acceptance table V1 to V14 in `IMPLEMENTATION_PLAN.md`.
 - Real time and resources (V12): the audio thread is pinned to a CPU from the process's own affinity mask (a whole core with its SMT siblings when possible, otherwise the highest CPU; no pinning with one CPU), all other threads stay off that core; `CAP_SYS_NICE` is raised from permitted to effective (`capget`/`capset`) before the audio thread is set to SCHED_FIFO, with a warning and `realtime` 0 as fallback. Metrics `audio_cpu` and `cpu_pinned`. Compose example with `read_only` and `tmpfs`, Kubernetes example `deploy/k8s/audio-player.yaml` (Guaranteed QoS, non-root, read-only root, `SYS_NICE`), README section «Real time and resources».

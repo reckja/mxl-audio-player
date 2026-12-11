@@ -41,6 +41,8 @@ pub struct AppState {
     pub mediamtx_builtin: bool,
     /// `WIDGET_FRAME_ANCESTORS`: who may embed the widgets.
     pub widget_frame_ancestors: String,
+    /// Receivers connected to our senders, from the registry's Query API (V9).
+    pub routing: Arc<crate::routing::Routing>,
 }
 
 impl AppState {
@@ -62,6 +64,14 @@ impl AppState {
             .export_show();
         if let Err(e) = crate::state::save_show(dir, &show) {
             tracing::error!("saving the show failed: {e}");
+        }
+    }
+
+    /// Tell the WebSocket clients that the routing changed.
+    pub fn publish_routing(&self) {
+        if self.events.receiver_count() > 0 {
+            let msg = serde_json::json!({ "type": "routing", "routing": self.routing.snapshot() });
+            let _ = self.events.send(msg.to_string());
         }
     }
 

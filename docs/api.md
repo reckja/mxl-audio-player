@@ -67,6 +67,7 @@ Switching to show mode runs the preload check first and decodes every file of th
 | `type` | When | Content |
 |---|---|---|
 | `state` | on every change (cues, mode, outputs, standby …) | the whole state like `GET /state`, replaces the previous one |
+| `routing` | when the routing changes (about every 3 s at most) | `routing`: like `GET /routing` |
 | `tick` | 10 times per second | `players: [{id, state, active, timecode:{value,running}, live_mute, monitoring}]`, `meters: {outputKey: [dBFS per channel]}`, `monitor_listeners` |
 
 Recommendations for clients:
@@ -100,6 +101,7 @@ More calls, not tied to a transport:
 
 | Call | Purpose |
 |---|---|
+| `GET /routing` | receivers connected to our senders, read from the registry's Query API: `{available, ok, error?, outputs:{outputKey:[{id,label}]}}`. `available` is false without `NMOS_REGISTRY_ADDRESS` or `NMOS_QUERY_ADDRESS`; `ok` is false when the last poll (every 3 s) failed |
 | `GET`/`PUT /outputs` | outputs `{outputs:[{key,label,channels,ltc?}]}`; PUT is "Apply" and creates or removes NMOS senders and flows |
 | `GET /players`, `POST /players` | create a player `{id,name,kind}` |
 | `PUT`/`DELETE /players/{id}` | rename, delete |
