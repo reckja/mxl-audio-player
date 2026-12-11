@@ -12,6 +12,7 @@ pub mod ltc;
 pub mod model;
 pub mod mxlio;
 pub mod outputs;
+pub mod pages;
 pub mod panner;
 pub mod preload;
 pub mod preview;

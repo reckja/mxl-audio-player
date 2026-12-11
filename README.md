@@ -77,6 +77,12 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |
 | `PLAYER_CONFIG_FILE` | unset | JSON object with any of these settings; the environment wins over the file | restart |
 
+## Own web page per player
+
+Every player has its own page at `/player/<id>` that only operates that player: GO, Play, Pause, Stop, cue selection, a click in the position bar, Monitor (cue list) or the pads and banks (cartwall). Keys: Space or Enter = GO, `P` pause or resume, `S` stop, arrow keys move the standby cue; on a cartwall the keys `1`–`0`, `q`–`p`, `a`–`l`, `z`–`m` press the pads of the open bank.
+
+In edit mode the **Web** button of a player switches the page off (it then answers 404), sets one password for it (no users; stored as a PBKDF2 hash in the show) and gives it an **own port** (from 1024, one player per port, for example 8201). An own port serves only that page and what it needs, so only that port has to be opened in the firewall. Ports below 1024 are not accepted; put a proxy in front for port 80. The password protects the page and the own port, **not** the open API on the main port: set `API_TOKEN` or keep the main port closed (`docs/api.md`).
+
 ## Real time and resources
 
 - **User and file system.** The image runs as uid/gid 1000 with a read-only root file system. Writable: `STATE_DIR` (`/config`, also the configuration of the built-in MediaMTX), `LIBRARY_DIR` (`/data/library`, uploads), the MXL root and `/tmp`. The examples in `deploy/compose/` and `deploy/k8s/` set this up.

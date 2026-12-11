@@ -224,7 +224,7 @@ Alles, was das Web UI kann, läuft über eine offene API. Das Web UI ist ein Cli
 
 **Schnittstelle:** REST für Konfiguration und Befehle, WebSocket für Zustand und Meter in Echtzeit. Es gibt kein separates Trigger-Protokoll: Jede Steuerung läuft über diese API. Die API ist versioniert und dokumentiert (OpenAPI).
 
-**Zugriff:** Die API ist offen und hat keine Benutzerverwaltung und kein LDAP, wie die anderen MXL-Anwendungen. Die Systeme laufen in einem geschützten Netzwerk, und die Module sollen ohne Hürden miteinander sprechen können. Optional gibt es ein `API_TOKEN` (env, **Default aus**): Ist es gesetzt, verlangen alle ändernden Aufrufe den Header `Authorization: Bearer <token>`. Ohne Token bleibt alles offen.
+**Zugriff:** Die API ist offen und hat keine Benutzerverwaltung und kein LDAP (nur die eigene Webseite eines Players kann ein einzelnes Passwort haben, siehe «Eigene Webseite pro Player»), wie die anderen MXL-Anwendungen. Die Systeme laufen in einem geschützten Netzwerk, und die Module sollen ohne Hürden miteinander sprechen können. Optional gibt es ein `API_TOKEN` (env, **Default aus**): Ist es gesetzt, verlangen alle ändernden Aufrufe den Header `Authorization: Bearer <token>`. Ohne Token bleibt alles offen.
 
 **Befehle pro Player:** Play, Pause, Stop, Seek, Cue wählen, Go, nächster und vorheriger Cue, Pegel und Mute pro Layer, Timecode starten und stoppen.
 
@@ -253,6 +253,19 @@ Das Web UI läuft im Browser, auch auf Touch-Geräten, und zeigt mehrere Player 
 - **Editor-Ansicht:** Wellenform mit In/Out, Fades, Pegel, Normalisieren
 - **Mode-Umschalter:** Edit und Show deutlich sichtbar, im Show-Mode farblich markiert
 - **Zustand live:** Alle Ansichten aktualisieren sich über den WebSocket, mehrere Browser sehen denselben Zustand
+
+## Eigene Webseite pro Player
+
+Jeder Player (Cue-List und Cartwall) hat eine eigene Seite unter `GET /player/<id>`, die nur diesen Player bedient. Sie ist dasselbe Web UI im Einzelfeld-Modus: ohne Kopfzeile, Mediathek und Meter, ohne Bearbeiten (auch im Edit-Mode des Servers).
+
+- **Cue-List:** GO, Play, Pause, Stop, Vor und Zurück, Cue-Liste (Cue antippen = Standby, Play-Symbol = sofort abspielen), Zeitleiste zum Hineinklicken, Live-Stumm und **Monitor** (Mithören im Browser).
+- **Cartwall:** Pads mit Bank-Tabs, Live-Stumm und Monitor.
+- **Tasten:** Cue-List: Leertaste oder Enter = GO, `P` = Pause/Weiter, `S` = Stop, Pfeiltasten = Standby-Cue wechseln. Cartwall: `1`–`0`, dann `q`–`p`, `a`–`l`, `z`–`m` drücken die Pads der offenen Bank, Reihe für Reihe (Halten und Loslassen wie mit der Maus).
+- **Ein/Aus:** Pro Player gibt es das Häkchen «Eigene Webseite» (Default an). Ist es aus, antworten Seite und Port mit 404, und der Player lässt sich nur im normalen UI und über die API bedienen.
+- **Passwort:** Pro Seite optional ein Passwort, keine Benutzer. Es wird nur als Hash (PBKDF2-HMAC-SHA256 mit zufälligem Salt) in `show.json` gespeichert, nie ausgegeben. Die Seite fragt einmal danach, die Anmeldung steckt in einem `HttpOnly`-Cookie, ein neues Passwort meldet alle ab. Falsche Eingaben werden gebremst.
+- **Eigener Port:** Pro Player optional ein Port ab 1024 (frei zu wählen, je Port ein Player). Auf diesem Port liegt die Seite unter `/`, und er lässt nur durch: Seite, Anmeldung, den Zustand und den WebSocket (beide auf diesen Player reduziert), die Transportaufrufe dieses Players, die Mediathek-Liste (Längen), Live-Stumm und Monitor. Alles andere antwortet mit 404. Mit Passwort ist der ganze Port geschützt und die Anmeldung ersetzt dort den `API_TOKEN` für diese Aufrufe. Ohne Passwort gilt der `API_TOKEN` wie sonst. Kann ein Port nicht gebunden werden, steht der Grund beim Player (`web.port_error`), der Rest läuft weiter. Ports unter 1024 werden nicht angenommen; Port 80 gehört vor einen Proxy.
+- **Grenze:** Das Passwort schützt die Seite und den eigenen Port, nicht die offene API am Hauptport (`/api/v1`). Wer die Seite am Hauptport nutzt, schützt die API mit `API_TOKEN` oder gibt den Hauptport nicht frei. Für echten Schutz die eigenen Ports in der Firewall freigeben und den Hauptport nicht.
+- **Einstellen:** Im Edit-Mode beim Player über «Web» (Ein/Aus, Port, Passwort) oder `PUT /api/v1/players/{id}/web`.
 
 ## Integration in MXL und NMOS
 
@@ -354,7 +367,7 @@ Die Plattform betreibt Medienfunktionen als Container auf Kubernetes (Helm, Imag
 ### V6 Ports
 
 - Jeder Port ist per env einstellbar: `WEB_PORT` (UI, REST, WebSocket, `/metrics`), `NMOS_PORT` (der NMOS-WebSocket auf `NMOS_PORT`+1, dokumentiert), die Ports von MediaMTX für das Vorhören (siehe „Einstellungen“) und jeder weitere Port. Keine fest kodierten Ports; zwei Instanzen auf einem Host müssen mit verschiedenen Ports laufen (auch neben dem Audio-Mixer; im mxl-stack teilen sich alle Funktionen einen MediaMTX).
-- Lässt sich ein Port nicht binden: Exit-Code **75**.
+- Lässt sich ein Port nicht binden: Exit-Code **75**. Die optionalen Ports der Player-Seiten (siehe «Eigene Webseite pro Player») sind davon ausgenommen: Sie stehen im Show und werden im Betrieb geöffnet, ein belegter Port wird beim Player gemeldet.
 
 ### V7 Health und Metriken
 
