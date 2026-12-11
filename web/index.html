@@ -350,7 +350,7 @@ body.show .wfthumb{cursor:default}
 
 /* ---------- cartwall ---------- */
 .card.cw{grid-column:span 2}
-.cwbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cwbar{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;flex:1 1 100%;order:10}
 .cwtabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1;min-width:0}
 .cwtab{padding:0 16px;border-radius:10px;background:var(--raised);gap:8px}
 .cwtab[aria-selected=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
@@ -501,6 +501,13 @@ body.fixedgrid .chead button.icon{padding:0;min-width:34px}
 body.fixedgrid .chead .badge{font-size:10px;padding:2px 7px}
 body.fixedgrid .card{container-type:inline-size}
 @container (max-width:560px){.chead .badge{display:none}}
+body.fixedgrid .chead .cwbar{order:0;flex:1 1 0;min-width:0;flex-wrap:nowrap;gap:12px}
+body.fixedgrid .cwtabs{flex:0 0 auto;flex-wrap:nowrap}
+body.fixedgrid .cwedit{flex-wrap:nowrap;gap:8px;white-space:nowrap}
+body.fixedgrid .cwedit>span{display:none}
+body.fixedgrid .cwedit input[type=number]{width:56px;min-height:34px}
+body.fixedgrid .cw .chead h3{flex:0 0 auto}
+body.fixedgrid .cwtab{min-height:34px;padding:0 12px}
 body.fixedgrid .tile{min-height:0;padding:6px 10px 12px;gap:2px}
 body.fixedgrid .tile .tlabel{-webkit-line-clamp:2}
 body.fixedgrid .card:not(.cw) .cmain{gap:10px}
@@ -1870,6 +1877,7 @@ function createCw(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
+      <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div><div class="cwedit edit-only" data-r="bankedit"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
@@ -1880,8 +1888,6 @@ function createCw(p) {
       <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
     </div>
-    <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div></div>
-    <div class="cwedit edit-only" data-r="bankedit"></div>
     <div class="cwgrid" data-r="grid"></div>
     <div class="cfoot edit-only"><span>Drag a file from the library onto a pad. Tap a pad: settings. ${ic('play')} on the pad: test play.</span></div>`;
   const refs = {};
