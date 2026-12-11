@@ -313,6 +313,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         widget_frame_ancestors: config.widget_frame_ancestors.clone(),
         routing: Arc::new(routing::Routing::new(config.nmos_query.is_some())),
         page_errors: Default::default(),
+        viewers: Default::default(),
     });
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);

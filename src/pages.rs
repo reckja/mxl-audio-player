@@ -321,6 +321,7 @@ async fn own_ws(
 }
 
 async fn own_client(app: Arc<AppState>, id: String, mut socket: WebSocket) {
+    let _viewer = ViewerGuard::new(&app, &id);
     let mut events = app.events.subscribe();
     let hello = json!({ "type": "state", "state": reduced_state(&app, &id) }).to_string();
     if socket.send(Message::text(hello)).await.is_err() {
@@ -478,6 +479,41 @@ pub async fn run(app: Arc<AppState>, mut stop: tokio::sync::watch::Receiver<bool
     }
     for (_, r) in running.drain() {
         let _ = r.stop.send(());
+    }
+}
+
+/// Open own web pages per player id; counted while their WebSocket is connected.
+pub type Viewers = Mutex<HashMap<String, usize>>;
+
+/// Counts one open page for as long as it lives.
+pub struct ViewerGuard {
+    app: Arc<AppState>,
+    id: String,
+}
+
+impl ViewerGuard {
+    pub fn new(app: &Arc<AppState>, id: &str) -> Self {
+        *app.viewers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default() += 1;
+        Self {
+            app: app.clone(),
+            id: id.to_string(),
+        }
+    }
+}
+
+impl Drop for ViewerGuard {
+    fn drop(&mut self) {
+        let mut v = self.app.viewers.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = v.get_mut(&self.id) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                v.remove(&self.id);
+            }
+        }
     }
 }
 
