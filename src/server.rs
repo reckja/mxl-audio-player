@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 
 use crate::engine::Shared;
@@ -43,13 +43,29 @@ pub struct AppState {
     pub widget_frame_ancestors: String,
     /// Receivers connected to our senders, from the registry's Query API (V9).
     pub routing: Arc<crate::routing::Routing>,
+    /// Own ports of the player pages that cannot be opened (player id → reason).
+    pub page_errors: crate::pages::PageErrors,
 }
 
 impl AppState {
     /// Everything the UI shows, as the API returns it.
     pub fn state_json(&self) -> serde_json::Value {
         let s = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        serde_json::to_value(s.snapshot()).unwrap_or_default()
+        let mut v = serde_json::to_value(s.snapshot()).unwrap_or_default();
+        drop(s);
+        let errors = self.page_errors.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(players) = v.get_mut("players").and_then(|p| p.as_array_mut()) {
+            for p in players {
+                let reason = p
+                    .get("id")
+                    .and_then(|i| i.as_str())
+                    .and_then(|i| errors.get(i));
+                if let (Some(r), Some(w)) = (reason, p.get_mut("web")) {
+                    w["port_error"] = serde_json::json!(r);
+                }
+            }
+        }
+        v
     }
 
     /// Write the show to `STATE_DIR` (after every change).
@@ -93,6 +109,8 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(crate::widgets::list).fallback(crate::widgets::not_allowed),
         )
         .route("/widget/{id}", get(crate::widgets::page))
+        .route("/player/{id}", get(crate::pages::page))
+        .route("/player/{id}/login", post(crate::pages::login))
         .route("/livez", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))

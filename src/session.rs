@@ -401,7 +401,58 @@ struct Active {
     length: u64,
 }
 
+/// The own web page of a player (`/player/<id>`, optionally on its own port).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WebCfg {
+    /// Off: the page answers 404 and the player is only operated in the normal UI.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Own port (1024 to 65535); none: only `/player/<id>` on the main port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Hash of the page password (`pbkdf2-sha256$…`); none: the page is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_hash: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for WebCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            port: None,
+            password_hash: None,
+        }
+    }
+}
+
+impl WebCfg {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What the API shows of [`WebCfg`]: never the hash.
+#[derive(Debug, Clone, Serialize)]
+pub struct WebState {
+    pub enabled: bool,
+    pub port: Option<u16>,
+    pub password_set: bool,
+}
+
+/// Change of the password in [`Session::set_web`].
+#[derive(Debug, Clone)]
+pub enum PasswordChange {
+    Keep,
+    Clear,
+    Set(String),
+}
+
 struct Player {
+    web: WebCfg,
     kind: PlayerKind,
     banks: Vec<Bank>,
     name: String,
@@ -443,6 +494,7 @@ pub struct PlayerState {
     /// Monitor group slot (engine side) and «Live stumm».
     pub group: u8,
     pub live_mute: bool,
+    pub web: WebState,
 }
 
 #[derive(Debug, Serialize)]
@@ -478,6 +530,8 @@ pub struct ShowPlayer {
     pub timecode: Option<TimecodeCfg>,
     #[serde(default, skip_serializing_if = "is_off")]
     pub panning: PanMode,
+    #[serde(default, skip_serializing_if = "WebCfg::is_default")]
+    pub web: WebCfg,
 }
 
 fn is_off(m: &PanMode) -> bool {
@@ -705,6 +759,7 @@ impl Session {
                 active: Vec::new(),
                 timecode: None,
                 panning: PanMode::Off,
+                web: WebCfg::default(),
             },
         );
         Ok(())
@@ -737,6 +792,68 @@ impl Session {
         let g = usize::from(p.group);
         self.shared().live_mute[g].store(on, std::sync::atomic::Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Settings of the own web page of a player (edit mode). `port`: `Some(None)` removes it.
+    pub fn set_web(
+        &mut self,
+        id: &str,
+        enabled: Option<bool>,
+        port: Option<Option<u16>>,
+        password: PasswordChange,
+    ) -> Result<(), Error> {
+        self.need_edit()?;
+        self.player(id)?;
+        if let Some(Some(n)) = port {
+            if n < 1024 {
+                return Err(Error::Invalid("the port must be 1024 or higher".into()));
+            }
+            if let Some((other, _)) = self
+                .players
+                .iter()
+                .find(|(k, p)| k.as_str() != id && p.web.port == Some(n))
+            {
+                return Err(Error::Conflict(format!(
+                    "port {n} is used by player {other}"
+                )));
+            }
+        }
+        let hash = match password {
+            PasswordChange::Keep => None,
+            PasswordChange::Clear => Some(None),
+            PasswordChange::Set(pw) => {
+                if pw.is_empty() || pw.len() > 200 {
+                    return Err(Error::Invalid(
+                        "the password must have 1 to 200 characters".into(),
+                    ));
+                }
+                Some(Some(crate::pages::hash_password(&pw)))
+            }
+        };
+        let p = self.player_mut(id)?;
+        if let Some(e) = enabled {
+            p.web.enabled = e;
+        }
+        if let Some(n) = port {
+            p.web.port = n;
+        }
+        if let Some(h) = hash {
+            p.web.password_hash = h;
+        }
+        Ok(())
+    }
+
+    /// Web page settings of a player, with the hash (for the page server).
+    pub fn web_cfg(&self, id: &str) -> Option<WebCfg> {
+        self.players.get(id).map(|p| p.web.clone())
+    }
+
+    /// Every player with its web page settings.
+    pub fn web_cfgs(&self) -> Vec<(String, WebCfg)> {
+        self.players
+            .iter()
+            .map(|(id, p)| (id.clone(), p.web.clone()))
+            .collect()
     }
 
     /// Monitor group slot of a player.
@@ -936,6 +1053,7 @@ impl Session {
                     standby: p.standby,
                     timecode: p.timecode.clone(),
                     panning: p.panning,
+                    web: p.web.clone(),
                 })
                 .collect(),
         }
@@ -1028,6 +1146,7 @@ impl Session {
                         active: Vec::new(),
                         timecode: p.timecode.clone(),
                         panning: p.panning,
+                        web: p.web.clone(),
                         group: (n % MAX_PLAYERS) as u8,
                         live_mute: false,
                     },
@@ -1652,6 +1771,11 @@ impl Session {
                     group: p.group,
                     panning: p.panning,
                     live_mute: p.live_mute,
+                    web: WebState {
+                        enabled: p.web.enabled,
+                        port: p.web.port,
+                        password_set: p.web.password_hash.is_some(),
+                    },
                     timecode: p.timecode.as_ref().map(|cfg| {
                         let (value, running) = self.tc_value(cfg);
                         TimecodeState {
@@ -2107,6 +2231,7 @@ mod show_tests {
         show.players[0].name = "Renamed".into();
         show.players.push(ShowPlayer {
             panning: PanMode::Off,
+            web: WebCfg::default(),
             id: "p2".into(),
             name: "Two".into(),
             kind: PlayerKind::Cuelist,

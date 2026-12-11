@@ -1,0 +1,558 @@
+//! Own web page per player (`/player/<id>`, optionally on its own port).
+//!
+//! The page is the normal web UI in a single-field mode (the server only injects the player id).
+//! A page can be switched off (404), can have a password (one per page, no users) and can have its
+//! own port. A page on its own port only reaches its own player: the listener lets through the
+//! transport calls of that player, the state and the WebSocket (both reduced to that player) and
+//! the monitor, nothing else. On the main port the password only protects the page itself, the
+//! open API stays as it is (see `API_TOKEN`).
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use pbkdf2::pbkdf2_hmac;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::server::AppState;
+use crate::session::WebCfg;
+
+const ITERATIONS: u32 = 120_000;
+const COOKIE: &str = "mxlp";
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// `pbkdf2-sha256$<iterations>$<salt>$<hash>`, with a random salt.
+pub fn hash_password(password: &str) -> String {
+    let salt = *uuid::Uuid::new_v4().as_bytes();
+    let mut out = [0u8; 32];
+    pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, ITERATIONS, &mut out);
+    format!("pbkdf2-sha256${ITERATIONS}${}${}", hex(&salt), hex(&out))
+}
+
+pub fn verify_password(password: &str, stored: &str) -> bool {
+    let mut parts = stored.split('$');
+    let (Some("pbkdf2-sha256"), Some(iters), Some(salt), Some(want), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    let (Ok(iters), Some(salt), Some(want)) = (iters.parse::<u32>(), unhex(salt), unhex(want))
+    else {
+        return false;
+    };
+    if iters == 0 || iters > 5_000_000 || want.len() != 32 {
+        return false;
+    }
+    let mut out = [0u8; 32];
+    pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, iters, &mut out);
+    same(&out, &want)
+}
+
+/// Value of the login cookie: derived from the stored hash, so a new password logs everyone out.
+fn session_value(stored: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(b"mxl-audio-player page login|");
+    h.update(stored.as_bytes());
+    hex(&h.finalize())
+}
+
+fn cookie_ok(headers: &HeaderMap, stored: &str) -> bool {
+    let want = session_value(stored);
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| {
+            kv.trim()
+                .strip_prefix(&format!("{COOKIE}="))
+                .map(str::to_owned)
+        })
+        .any(|v| same(v.as_bytes(), want.as_bytes()))
+}
+
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, "not found\n").into_response()
+}
+
+fn html(body: String) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// The web UI with the page data of this player.
+fn page_html(id: &str) -> String {
+    let data = json!({ "id": id }).to_string().replace('<', "\\u003c");
+    include_str!("../web/index.html").replacen(
+        "window.MXL_PAGE=null;",
+        &format!("window.MXL_PAGE={data};"),
+        1,
+    )
+}
+
+const LOGIN: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Login</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14171c;color:#e6e9ee;font:16px system-ui,sans-serif}
+form{display:grid;gap:12px;width:min(320px,90vw)}h1{font-size:18px;margin:0}
+input,button{font:inherit;padding:10px 12px;border-radius:6px;border:1px solid #3a4250;background:#1d222a;color:inherit}
+button{background:#2d6cdf;border-color:#2d6cdf;cursor:pointer}p{margin:0;color:#ff8a80;min-height:1.2em}</style></head>
+<body><form id="f"><h1 id="t">__NAME__</h1><input id="p" type="password" autocomplete="current-password" autofocus required>
+<button id="b">Open</button><p id="e"></p></form>
+<script>
+var de=/^de/i.test(navigator.language||'');var $=function(i){return document.getElementById(i)};
+$('p').placeholder=de?'Passwort':'Password';$('b').textContent=de?'Öffnen':'Open';
+$('f').addEventListener('submit',function(ev){ev.preventDefault();
+fetch('__LOGIN__',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('p').value})})
+.then(function(r){if(r.ok){location.reload()}else{$('e').textContent=de?'Falsches Passwort':'Wrong password';$('p').select()}})
+.catch(function(){$('e').textContent=de?'Keine Verbindung':'No connection'})});
+</script></body></html>"#;
+
+fn login_html(name: &str, login_path: &str) -> Response {
+    let esc = name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let mut res = html(
+        LOGIN
+            .replace("__NAME__", &esc)
+            .replace("__LOGIN__", login_path),
+    );
+    *res.status_mut() = StatusCode::UNAUTHORIZED;
+    res
+}
+
+fn name_of(app: &AppState, id: &str) -> Option<String> {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    s.snapshot()
+        .players
+        .into_iter()
+        .find(|p| p.id == id)
+        .map(|p| p.name)
+}
+
+fn cfg_of(app: &AppState, id: &str) -> Option<WebCfg> {
+    app.session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .web_cfg(id)
+}
+
+/// The page, or the login, or 404 (unknown player, page switched off).
+fn serve_page(app: &AppState, id: &str, headers: &HeaderMap, login_path: &str) -> Response {
+    let Some(cfg) = cfg_of(app, id).filter(|c| c.enabled) else {
+        return not_found();
+    };
+    if let Some(h) = &cfg.password_hash {
+        if !cookie_ok(headers, h) {
+            return login_html(&name_of(app, id).unwrap_or_default(), login_path);
+        }
+    }
+    html(page_html(id))
+}
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    password: String,
+}
+
+async fn do_login(app: &AppState, id: &str, body: LoginBody, cookie_path: &str) -> Response {
+    let Some(cfg) = cfg_of(app, id).filter(|c| c.enabled) else {
+        return not_found();
+    };
+    let Some(stored) = cfg.password_hash else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let password = body.password;
+    let check = stored.clone();
+    let good = tokio::task::spawn_blocking(move || verify_password(&password, &check))
+        .await
+        .unwrap_or(false);
+    if !good {
+        // Slows down guessing.
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "wrong password" })),
+        )
+            .into_response();
+    }
+    let cookie = format!(
+        "{COOKIE}={}; Path={cookie_path}; HttpOnly; SameSite=Strict; Max-Age=31536000",
+        session_value(&stored)
+    );
+    let mut res = StatusCode::NO_CONTENT.into_response();
+    if let Ok(v) = HeaderValue::from_str(&cookie) {
+        res.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    res
+}
+
+// ---- main port ----------------------------------------------------------------
+
+/// `GET /player/<id>`
+pub async fn page(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let login = format!("/player/{}/login", urlenc(&id));
+    serve_page(&app, &id, &headers, &login)
+}
+
+/// `POST /player/<id>/login`
+pub async fn login(
+    State(app): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(b): Json<LoginBody>,
+) -> Response {
+    let path = format!("/player/{}", urlenc(&id));
+    do_login(&app, &id, b, &path).await
+}
+
+fn urlenc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+// ---- own port ------------------------------------------------------------------
+
+/// Is this call one the page of `id` may make? `rest` is the path after `/api/v1`.
+fn allowed(method: &Method, rest: &str, id: &str) -> bool {
+    let seg: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+    let get = method == Method::GET;
+    match seg.as_slice() {
+        ["state"] | ["ws"] | ["monitor"] | ["library"] => get,
+        ["monitor", _] => method == Method::PUT || method == Method::DELETE,
+        ["preview", _, "keepalive"] => method == Method::POST,
+        ["players", pid, act] if *pid == id => match *act {
+            "go" | "play" | "pause" | "resume" | "stop" | "seek" | "select" | "next" | "prev" => {
+                method == Method::POST
+            }
+            "live-mute" => method == Method::PUT,
+            _ => false,
+        },
+        ["players", pid, "pads", _, _, act] if *pid == id => {
+            method == Method::POST && matches!(*act, "press" | "release")
+        }
+        _ => false,
+    }
+}
+
+/// Keep only the player `id` in a `state` or `tick` message; drop what belongs to others.
+fn reduce(text: &str, id: &str) -> Option<String> {
+    let mut v: Value = serde_json::from_str(text).ok()?;
+    match v.get("type").and_then(Value::as_str) {
+        Some("state") => {
+            let players = v.pointer_mut("/state/players")?.as_array_mut()?;
+            players.retain(|p| p.get("id").and_then(Value::as_str) == Some(id));
+        }
+        Some("tick") => {
+            v.get_mut("players")?
+                .as_array_mut()?
+                .retain(|p| p.get("id").and_then(Value::as_str) == Some(id));
+        }
+        Some("routing") => return None,
+        _ => {}
+    }
+    Some(v.to_string())
+}
+
+fn reduced_state(app: &AppState, id: &str) -> Value {
+    let mut v = app.state_json();
+    if let Some(p) = v.get_mut("players").and_then(Value::as_array_mut) {
+        p.retain(|p| p.get("id").and_then(Value::as_str) == Some(id));
+    }
+    v
+}
+
+async fn own_state(State((app, id)): State<(Arc<AppState>, String)>) -> Json<Value> {
+    Json(reduced_state(&app, &id))
+}
+
+async fn own_ws(
+    State((app, id)): State<(Arc<AppState>, String)>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    upgrade.on_upgrade(move |socket| own_client(app, id, socket))
+}
+
+async fn own_client(app: Arc<AppState>, id: String, mut socket: WebSocket) {
+    let mut events = app.events.subscribe();
+    let hello = json!({ "type": "state", "state": reduced_state(&app, &id) }).to_string();
+    if socket.send(Message::text(hello)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            event = events.recv() => {
+                let out = match event {
+                    Ok(t) => reduce(&t, &id),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =>
+                        Some(json!({ "type": "state", "state": reduced_state(&app, &id) }).to_string()),
+                    Err(_) => return,
+                };
+                if let Some(t) = out {
+                    if socket.send(Message::text(t)).await.is_err() {
+                        return;
+                    }
+                }
+            }
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+/// Every call on an own port: page switched off → 404, only the allowed calls, password.
+async fn guard(
+    State((app, id)): State<(Arc<AppState>, String)>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let Some(cfg) = cfg_of(&app, &id).filter(|c| c.enabled) else {
+        return not_found();
+    };
+    let path = req.uri().path().to_string();
+    let open = path == "/" || path == "/login";
+    let api = path.strip_prefix("/api/v1");
+    if !open && !api.is_some_and(|r| allowed(req.method(), r, &id)) {
+        return not_found();
+    }
+    if path == "/" && req.method() != Method::GET {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    if open {
+        return next.run(req).await;
+    }
+    if let Some(h) = &cfg.password_hash {
+        if !cookie_ok(req.headers(), h) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "login required" })),
+            )
+                .into_response();
+        }
+        // Logged in to this page: that replaces the API token for the calls it may make.
+        if req.method() != Method::GET && !req.headers().contains_key(header::AUTHORIZATION) {
+            if let Some(t) = app.api_token.as_deref() {
+                if let Ok(v) = HeaderValue::from_str(&format!("Bearer {t}")) {
+                    req.headers_mut().insert(header::AUTHORIZATION, v);
+                }
+            }
+        }
+    }
+    next.run(req).await
+}
+
+/// The router of the own port of the player `id`.
+pub fn own_router(app: Arc<AppState>, id: String) -> Router {
+    let ctx = (app.clone(), id.clone());
+    let page_ctx = ctx.clone();
+    let login_ctx = ctx.clone();
+    // The state and the WebSocket are answered here (reduced to the player), every other
+    // call goes on to the API (the guard has checked it).
+    let api = Router::new().nest("/api/v1", crate::api::router(app.clone()).with_state(app));
+    Router::new()
+        .route("/api/v1/state", get(own_state))
+        .route("/api/v1/ws", get(own_ws))
+        .with_state(ctx.clone())
+        .route(
+            "/",
+            get(move |headers: HeaderMap| {
+                let (app, id) = page_ctx.clone();
+                async move { serve_page(&app, &id, &headers, "/login") }
+            }),
+        )
+        .route(
+            "/login",
+            post(move |Json(b): Json<LoginBody>| {
+                let (app, id) = login_ctx.clone();
+                async move { do_login(&app, &id, b, "/").await }
+            }),
+        )
+        .fallback_service(api)
+        .layer(middleware::from_fn_with_state(ctx, guard))
+}
+
+// ---- listeners ------------------------------------------------------------------
+
+struct Running {
+    id: String,
+    stop: tokio::sync::oneshot::Sender<()>,
+}
+
+/// Opens and closes the listeners of the own ports as the show changes (checked every second).
+/// A port that cannot be bound is reported per player in the state (`web.port_error`).
+pub async fn run(app: Arc<AppState>, mut stop: tokio::sync::watch::Receiver<bool>) {
+    let mut running: HashMap<u16, Running> = HashMap::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = stop.wait_for(|s| *s) => break,
+        }
+        let wanted: HashMap<u16, String> = app
+            .session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .web_cfgs()
+            .into_iter()
+            .filter(|(_, c)| c.enabled)
+            .filter_map(|(id, c)| c.port.map(|p| (p, id)))
+            .collect();
+        running.retain(|port, r| wanted.get(port) == Some(&r.id));
+        let mut errors: HashMap<String, String> = HashMap::new();
+        for (port, id) in wanted {
+            if running.contains_key(&port) {
+                continue;
+            }
+            let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+            match tokio::net::TcpListener::bind(addr).await {
+                Ok(listener) => {
+                    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+                    let router = own_router(app.clone(), id.clone());
+                    tokio::spawn(async move {
+                        let _ = axum::serve(listener, router)
+                            .with_graceful_shutdown(async move {
+                                let _ = rx.await;
+                            })
+                            .await;
+                    });
+                    tracing::info!(player = %id, port, "player page listening");
+                    running.insert(port, Running { id, stop: tx });
+                }
+                Err(e) => {
+                    tracing::warn!(player = %id, port, error = %e, "player page port cannot be bound");
+                    errors.insert(id, format!("port {port}: {e}"));
+                }
+            }
+        }
+        *app.page_errors.lock().unwrap_or_else(|e| e.into_inner()) = errors;
+    }
+    for (_, r) in running.drain() {
+        let _ = r.stop.send(());
+    }
+}
+
+/// Shared with [`AppState`]: player id → why the own port is not open.
+pub type PageErrors = Mutex<HashMap<String, String>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_hash_verifies_and_rejects() {
+        let h = hash_password("geheim");
+        assert!(h.starts_with("pbkdf2-sha256$"));
+        assert!(verify_password("geheim", &h));
+        assert!(!verify_password("Geheim", &h));
+        assert!(!verify_password("geheim", "pbkdf2-sha256$1$zz$00"));
+        assert!(!verify_password("geheim", "plain"));
+        assert_ne!(hash_password("geheim"), h, "random salt");
+    }
+
+    #[test]
+    fn own_port_lets_through_only_the_transport_of_its_player() {
+        let post = Method::POST;
+        for act in [
+            "go", "play", "pause", "resume", "stop", "seek", "select", "next", "prev",
+        ] {
+            assert!(allowed(&post, &format!("/players/a/{act}"), "a"), "{act}");
+            assert!(
+                !allowed(&post, &format!("/players/b/{act}"), "a"),
+                "{act} of b"
+            );
+        }
+        assert!(allowed(&post, "/players/a/pads/0/3/press", "a"));
+        assert!(allowed(&post, "/players/a/pads/0/3/release", "a"));
+        assert!(allowed(&Method::GET, "/state", "a"));
+        assert!(
+            allowed(&Method::GET, "/library", "a"),
+            "lengths of the cues"
+        );
+        assert!(allowed(&Method::PUT, "/monitor/s1", "a"));
+        for (m, p) in [
+            (Method::POST, "/panic"),
+            (Method::PUT, "/mode"),
+            (Method::PUT, "/players/a/cues"),
+            (Method::PUT, "/players/a/web"),
+            (Method::POST, "/players/a"),
+            (Method::DELETE, "/players/a"),
+            (Method::GET, "/config/export"),
+            (Method::GET, "/show"),
+            (Method::POST, "/state"),
+        ] {
+            assert!(!allowed(&m, p, "a"), "{m} {p}");
+        }
+    }
+
+    #[test]
+    fn messages_are_reduced_to_the_player() {
+        let st = json!({"type":"state","state":{"mode":"show","players":[{"id":"a"},{"id":"b"}]}})
+            .to_string();
+        let v: Value = serde_json::from_str(&reduce(&st, "a").unwrap()).unwrap();
+        assert_eq!(v["state"]["players"], json!([{"id":"a"}]));
+        let tick = json!({"type":"tick","players":[{"id":"a"},{"id":"b"}],"meters":{}}).to_string();
+        let v: Value = serde_json::from_str(&reduce(&tick, "b").unwrap()).unwrap();
+        assert_eq!(v["players"], json!([{"id":"b"}]));
+        assert!(reduce(&json!({"type":"routing"}).to_string(), "a").is_none());
+    }
+
+    #[test]
+    fn page_data_is_escaped() {
+        // The marker exists in the UI and the id cannot close the script.
+        assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
+        let data = json!({ "id": "</script>" })
+            .to_string()
+            .replace('<', "\\u003c");
+        assert!(!data.contains('<'));
+    }
+}

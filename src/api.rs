@@ -63,6 +63,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
+        .route("/players/{id}/web", put(put_web))
         .route("/players/{id}/panning", put(put_panning))
         .route(
             "/downmix",
@@ -279,6 +280,40 @@ struct NewPlayer {
 
 async fn create_player(State(app): Shared, Json(b): Json<NewPlayer>) -> Reply {
     with_session(&app, |s| s.create_player_of(&b.id, &b.name, b.kind))?;
+    ok()
+}
+
+/// Own web page of a player (edit mode): switch on or off, port, password.
+#[derive(Deserialize)]
+struct WebBody {
+    enabled: Option<bool>,
+    /// `null` removes the own port, a number sets it, absent keeps it.
+    #[serde(default, deserialize_with = "double_option")]
+    port: Option<Option<u16>>,
+    /// A string sets the password, `null` removes it, absent keeps it.
+    #[serde(default, deserialize_with = "double_option")]
+    password: Option<Option<String>>,
+}
+
+fn double_option<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+async fn put_web(State(app): Shared, Path(id): Path<String>, Json(b): Json<WebBody>) -> Reply {
+    let password = match b.password {
+        None => crate::session::PasswordChange::Keep,
+        Some(None) => crate::session::PasswordChange::Clear,
+        Some(Some(p)) => crate::session::PasswordChange::Set(p),
+    };
+    // Hashing takes some tens of milliseconds: not on the async thread.
+    let a = app.clone();
+    tokio::task::spawn_blocking(move || {
+        with_session(&a, |s| s.set_web(&id, b.enabled, b.port, password))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
     ok()
 }
 
@@ -1466,6 +1501,7 @@ pub(crate) mod tests {
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
             routing: Arc::new(crate::routing::Routing::new(false)),
+            page_errors: Default::default(),
         });
         (app, dir)
     }
@@ -2026,6 +2062,7 @@ mod show_api_tests {
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
             routing: Arc::new(crate::routing::Routing::new(false)),
+            page_errors: Default::default(),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
@@ -2078,16 +2115,20 @@ mod show_api_tests {
     }
 
     async fn with_cue(app: &Arc<AppState>) {
+        with_cue_as(app, None).await;
+    }
+
+    async fn with_cue_as(app: &Arc<AppState>, auth: Option<&str>) {
         call(
             app,
             "POST",
             "/api/v1/players",
             json!({"id":"p1","name":"One"}),
-            None,
+            auth,
         )
         .await;
         let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}]}]});
-        let (st, b) = call(app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        let (st, b) = call(app, "PUT", "/api/v1/players/p1/cues", cues, auth).await;
         assert_eq!(st, StatusCode::OK, "{b}");
     }
 
@@ -2099,6 +2140,348 @@ mod show_api_tests {
         assert_eq!(body["available"], false);
         assert_eq!(body["ok"], false);
         assert!(body["outputs"].as_object().unwrap().is_empty());
+    }
+
+    /// A request with free headers, for the player pages.
+    async fn page_req(
+        router: &axum::Router,
+        method: &str,
+        uri: &str,
+        body: Value,
+        cookie: Option<&str>,
+    ) -> (StatusCode, axum::http::HeaderMap, String) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        let res = router
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let (status, headers) = (res.status(), res.headers().clone());
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            headers,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn web_settings_are_edit_mode_only_validated_and_never_show_the_hash() {
+        let (app, _d) = app(None);
+        with_cue(&app).await;
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p2","name":"Two"}),
+            None,
+        )
+        .await;
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"port":80}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "ports below 1024");
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"password":""}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "empty password");
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"port":8201,"password":"geheim"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p2/web",
+            json!({"port":8201}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        let w = &state["players"][0]["web"];
+        assert_eq!(w["port"], 8201);
+        assert_eq!(w["password_set"], true);
+        assert_eq!(w["enabled"], true);
+        assert!(
+            !state.to_string().contains("pbkdf2"),
+            "the hash stays inside"
+        );
+        // Keep the password when only the port changes, remove it with null.
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"port":null}),
+            None,
+        )
+        .await;
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["web"]["port"], Value::Null);
+        assert_eq!(state["players"][0]["web"]["password_set"], true);
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"password":null}),
+            None,
+        )
+        .await;
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["web"]["password_set"], false);
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"enabled":false}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "show mode");
+        let (st, _) = call(&app, "PUT", "/api/v1/players/nope/web", json!({}), None).await;
+        assert_ne!(st, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn the_player_page_follows_switch_and_password() {
+        let (app, _d) = app(None);
+        with_cue(&app).await;
+        let main = crate::server::router(app.clone());
+        let (st, _, body) = page_req(&main, "GET", "/player/p1", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(
+            body.contains("window.MXL_PAGE={\"id\":\"p1\"};"),
+            "player id injected"
+        );
+        assert_eq!(
+            page_req(&main, "GET", "/player/nope", Value::Null, None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        // Password: login page, wrong password, cookie, page.
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"password":"geheim"}),
+            None,
+        )
+        .await;
+        let (st, _, body) = page_req(&main, "GET", "/player/p1", Value::Null, None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        assert!(
+            !body.contains("MXL_PAGE={"),
+            "the UI is not sent before the login"
+        );
+        let (st, ..) = page_req(
+            &main,
+            "POST",
+            "/player/p1/login",
+            json!({"password":"falsch"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, h, _) = page_req(
+            &main,
+            "POST",
+            "/player/p1/login",
+            json!({"password":"geheim"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let cookie = h[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        assert!(h[header::SET_COOKIE].to_str().unwrap().contains("HttpOnly"));
+        assert_eq!(
+            page_req(&main, "GET", "/player/p1", Value::Null, Some(&cookie))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        // A new password logs the old cookie out.
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"password":"anders"}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            page_req(&main, "GET", "/player/p1", Value::Null, Some(&cookie))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        // Switched off: 404, also with the login.
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"enabled":false}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            page_req(&main, "GET", "/player/p1", Value::Null, None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            page_req(
+                &main,
+                "POST",
+                "/player/p1/login",
+                json!({"password":"anders"}),
+                None
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn an_own_port_reaches_only_its_player_and_needs_the_login() {
+        let (app, _d) = app(Some("tok"));
+        with_cue_as(&app, Some("Bearer tok")).await;
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p2","name":"Two"}),
+            Some("Bearer tok"),
+        )
+        .await;
+        let auth = Some("Bearer tok");
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"password":"geheim"}),
+            auth,
+        )
+        .await;
+        let own = crate::pages::own_router(app.clone(), "p1".into());
+        // Without the login nothing but the login page.
+        assert_eq!(
+            page_req(&own, "GET", "/", Value::Null, None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            page_req(&own, "GET", "/api/v1/state", Value::Null, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            page_req(&own, "POST", "/api/v1/players/p1/go", Value::Null, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (st, h, _) = page_req(&own, "POST", "/login", json!({"password":"geheim"}), None).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let cookie = h[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let c = Some(cookie.as_str());
+        assert_eq!(
+            page_req(&own, "GET", "/", Value::Null, c).await.0,
+            StatusCode::OK
+        );
+        // The state holds only this player.
+        let (st, _, body) = page_req(&own, "GET", "/api/v1/state", Value::Null, c).await;
+        assert_eq!(st, StatusCode::OK);
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["players"].as_array().unwrap().len(), 1);
+        assert_eq!(v["players"][0]["id"], "p1");
+        // Its transport works without an API token (the login replaces it) ...
+        let (st, _, b) = page_req(&own, "POST", "/api/v1/players/p1/go", Value::Null, c).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        // ... nothing else does.
+        for (m, uri) in [
+            ("POST", "/api/v1/players/p2/go"),
+            ("POST", "/api/v1/panic"),
+            ("PUT", "/api/v1/mode"),
+            ("PUT", "/api/v1/players/p1/web"),
+            ("PUT", "/api/v1/players/p1/cues"),
+            ("GET", "/api/v1/show"),
+            ("GET", "/player/p2"),
+            ("GET", "/metrics"),
+        ] {
+            assert_eq!(
+                page_req(&own, m, uri, json!({}), c).await.0,
+                StatusCode::NOT_FOUND,
+                "{m} {uri}"
+            );
+        }
+        // The page switched off: the port answers 404 at once.
+        call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/web",
+            json!({"enabled":false}),
+            auth,
+        )
+        .await;
+        assert_eq!(
+            page_req(&own, "GET", "/", Value::Null, c).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn an_open_own_port_without_password_leaves_the_api_token_alone() {
+        let (app, _d) = app(Some("tok"));
+        with_cue_as(&app, Some("Bearer tok")).await;
+        let own = crate::pages::own_router(app.clone(), "p1".into());
+        assert_eq!(
+            page_req(&own, "GET", "/", Value::Null, None).await.0,
+            StatusCode::OK
+        );
+        // No password, so no stand-in for the token: the call is refused like on the main port.
+        assert_eq!(
+            page_req(&own, "POST", "/api/v1/players/p1/go", Value::Null, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]

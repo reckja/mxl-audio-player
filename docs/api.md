@@ -132,6 +132,14 @@ Preview (PFL) and monitor deliver audio to the browser through WHEP. Both need t
 - `GET /monitor`, `PUT /monitor/{session}` `{all?:bool, players?:[id]}`, `DELETE /monitor/{session}`; keepalive through `/preview/{session}/keepalive`
 - Downmix for the monitor: `GET`/`PUT`/`DELETE /downmix`, same format as in the audio mixer
 
+## Own web page per player
+
+`GET /player/{id}` is the web UI for that one player (see SPECIFICATION.md). Setting it up (edit mode only):
+
+`PUT /players/{id}/web` with any of `{"enabled": true|false, "port": 8201 | null, "password": "text" | null}`. Absent keeps a value, `null` removes the port or the password. The state shows `web: {enabled, port, password_set, port_error?}`, never the hash. Ports must be 1024 or higher and unique per player.
+
+`POST /player/{id}/login` `{"password"}` sets the login cookie (`204`, `401` when wrong). On an own port the same is `POST /login`, and the page is `GET /`. An own port answers `404` to everything except the page, the login, `GET /api/v1/state` and `/ws` (only that player), `GET /api/v1/library`, `GET /api/v1/monitor`, `PUT`/`DELETE /api/v1/monitor/{session}`, `POST /api/v1/preview/{session}/keepalive`, and the transport calls `go play pause resume stop seek select next prev`, `pads/{bank}/{index}/press|release` and `PUT live-mute` of that player.
+
 ## Widgets
 
 `GET /widgets` (list, parameters as JSON Schema) and `GET /widget/{id}?…` (a page to embed in an `<iframe>`), see the widgets section of SPECIFICATION.md. Outside of `/api/v1`.

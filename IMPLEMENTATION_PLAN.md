@@ -17,6 +17,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 10 | MIDI and keyboard learn | Done here with the keyboard and synthetic events; real MIDI devices wait for hardware |
 | 11 | Widgets | Done |
 | 12 | Fader Start and panel control (after agreement with the mixer) | Control: open API and `docs/api.md` (the owner's bridge does the panel). Fader Start: waits for the agreement with the mixer maintainer |
+| 12b | Own web page per player (idea from Jan, 11 Dec) | Done: `/player/<id>`, password, switch, own port; SPECIFICATION.md «Eigene Webseite pro Player» |
 | 13 | Acceptance V1 to V14, then v1.0.0 | Acceptance table below; the tag waits for the owner's OK |
 
 ## Platform contract V1 to V14

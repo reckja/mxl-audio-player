@@ -11,6 +11,7 @@ use mxl_audio_player::config::{Config, MXL_REVISION};
 use mxl_audio_player::engine::{Engine, EngineConfig};
 use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
 use mxl_audio_player::outputs::{NmosBackend, Outputs};
+use mxl_audio_player::pages;
 use mxl_audio_player::preload;
 use mxl_audio_player::preview;
 use mxl_audio_player::routing;
@@ -311,6 +312,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         mediamtx_builtin,
         widget_frame_ancestors: config.widget_frame_ancestors.clone(),
         routing: Arc::new(routing::Routing::new(config.nmos_query.is_some())),
+        page_errors: Default::default(),
     });
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
@@ -341,6 +343,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
             stop_tx.subscribe(),
         ))
     });
+    let pages = tokio::spawn(pages::run(app.clone(), stop_tx.subscribe()));
     let web = tokio::spawn(async move {
         let _ = axum::serve(web_listener, server::router(app))
             .with_graceful_shutdown(async move {
@@ -373,6 +376,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         }
         // Open connections (WebSocket, a stalled upload) must not hold the exit.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), web).await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), pages).await;
     };
     if tokio::time::timeout(config.shutdown_timeout, shutdown)
         .await

@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0e1116">
 <title>MXL Audio Player</title>
+<script>window.MXL_PAGE=null;</script>
 <script>
 /* Theme (auto | light | dark): applied before the first paint so there is no flash. data-theme on <html> carries
    the resolved theme (light | dark), data-theme-pref the choice. "auto" follows prefers-color-scheme, also live. */
@@ -629,6 +630,12 @@ ul.plist{margin:4px 0 10px;padding-left:20px;max-height:30vh;overflow:auto;font-
 button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
 button.lm.on{background:var(--mute-on);border-color:var(--danger);color:#fff}
 .card.livemuted{outline:2px solid var(--danger)}
+
+/* Own page of one player (/player/<id>): only the card, filling the window. */
+.pagemode #top, .pagemode #lib, .pagemode #meters, .pagemode .toolbar, .pagemode #timingWarn, .pagemode #noplayers, .pagemode .card .lock { display: none !important; }
+.pagemode main { padding: 8px; }
+.pagemode #players, html.pagemode body.fixedgrid #players { min-height: calc(100vh - 16px); height: calc(100vh - 16px); }
+html.pagemode body.fixedgrid main { padding: 8px; }
 </style>
 </head>
 <body class="edit">
@@ -799,6 +806,7 @@ async function api(method, path, body) {
     let res;
     try { res = await fetch('/api/v1' + path, opts); }
     catch (e) { throw new Error('No connection to the server'); }
+    if (PAGE && res.status === 401) { location.reload(); throw new Error('Login required'); }
     if (res.status === 401 && method !== 'GET' && attempt < 2) {
       if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
       const t = await askToken();
@@ -906,6 +914,8 @@ async function askText({ title, label, value = '', okLabel = 'OK', hint = '' }) 
 /* =====================================================================
  * 3. State, library lookup and the WebSocket
  * ===================================================================== */
+const PAGE = window.MXL_PAGE;   // own page of one player (/player/<id>): single field, operate only
+if (PAGE) document.documentElement.classList.add('pagemode');
 let S = { mode: 'edit', outputs: [], players: [] };   // full server state
 const lib = { files: [], map: {}, loaded: false };    // library (GET /library)
 const ui = { expanded: new Set(), filter: '' };       // local UI state: open cues, search text
@@ -913,10 +923,11 @@ const ui = { expanded: new Set(), filter: '' };       // local UI state: open cu
 const player = id => S.players.find(p => p.id === id);
 const outputOf = key => S.outputs.find(o => o.key === key);
 const outLabel = key => (outputOf(key) || { label: key }).label;
-const isEdit = () => S.mode === 'edit';
+const isEdit = () => S.mode === 'edit' && !PAGE;
 
 function applyState(state) {
   S = state;
+  if (PAGE) S.players = S.players.filter(p => p.id === PAGE.id);
   applyMode();
   renderPlayers();
   renderMeterGroups();
@@ -929,13 +940,13 @@ async function refreshState() {
 }
 
 function applyMode() {
-  const show = S.mode === 'show';
+  const show = S.mode === 'show' || !!PAGE;
   document.body.classList.toggle('show', show);
   document.body.classList.toggle('edit', !show);
   $$('#modeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
   txt($('#modeNote'), show ? 'Show mode: structure locked' : '');
   if (window.mxlControls) window.mxlControls.syncMode();
-  const wfOn = wfPref();
+  const wfOn = wfPref() && !PAGE;
   document.body.classList.toggle('nowf', show && !wfOn);
   $('#btnWf').setAttribute('aria-pressed', String(wfOn));
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = show; });
@@ -975,7 +986,7 @@ function connect() {
   setConn('wait', 'connecting …');
   try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`); }
   catch (e) { scheduleReconnect(); return; }
-  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); checkTiming(); refreshRouting(); };
+  ws.onopen = () => { backoff = 500; lastMsg = Date.now(); setConn('ok', 'connected'); refreshState(); refreshLibrary(); if (!PAGE) { checkTiming(); refreshRouting(); } };
   ws.onmessage = ev => {
     lastMsg = Date.now();
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -1184,6 +1195,7 @@ function createCard(p) {
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
+      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
       <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
     </div>
@@ -1211,7 +1223,7 @@ function createCard(p) {
    fills the work area. Cue-list players share the upper rows, cartwalls get the row below. */
 const FIXED_MQ = window.matchMedia('(min-width:1101px) and (min-height:820px)');
 function layoutPlayers() {
-  const fixed = FIXED_MQ.matches;
+  const fixed = FIXED_MQ.matches || (!!PAGE && innerWidth >= 700);   // an own page always fills its window
   document.body.classList.toggle('fixedgrid', fixed);
   // The + Player button lives in the header row on a desktop screen (no extra row above the players).
   const add = $('#btnAddPlayer'), dest = fixed ? $('#tools') : $('.toolbar');
@@ -1263,6 +1275,68 @@ function renderPlayers() {
   }
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = S.mode === 'show'; });
   layoutPlayers();
+}
+
+/** Own web page of a player: on/off, own port, password (edit mode). */
+function webDialog(p) {
+  const w = p.web || { enabled: true, port: null, password_set: false };
+  const path = '/player/' + encodeURIComponent(p.id);
+  const host = location.hostname;
+  const m = modal({ title: 'Own web page', cls: 'wide',
+    html: `<p><b translate="no">${esc(p.name)}</b></p>
+      <label class="chk"><input type="checkbox" id="wbOn"${w.enabled ? ' checked' : ''}> <span>Own web page for this player</span></label>
+      <p class="small"><a href="${path}" target="_blank" rel="noopener" class="mono">${esc(path)}</a></p>
+      <p class="small">The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.</p>
+      <label>Own port (1024 to 65535, empty: none)<input type="number" id="wbPort" min="1024" max="65535" step="1" value="${w.port || ''}" placeholder="for example 8201"></label>
+      <p class="small" id="wbUrl"></p>
+      ${w.port_error ? `<p class="derr">${esc(w.port_error)}</p>` : ''}
+      <label>Password (empty: the page is open)<input type="password" id="wbPw" autocomplete="new-password" placeholder="${w.password_set ? 'set; enter a new one to change it' : 'no password'}"></label>
+      ${w.password_set ? '<label class="chk"><input type="checkbox" id="wbClear"> <span>Remove the password</span></label>' : ''}
+      <p class="small">The password protects the page and, on an own port, everything that port lets through.</p>
+      <p class="small">The open API on the main port is not affected: protect it with API_TOKEN or keep its port closed.</p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async mm => {
+      const body = { enabled: $('#wbOn', m.root).checked };
+      const port = $('#wbPort', m.root).value.trim();
+      body.port = port === '' ? null : +port;
+      const pw = $('#wbPw', m.root).value, clr = $('#wbClear', m.root);
+      if (pw) body.password = pw; else if (clr && clr.checked) body.password = null;
+      try { await api('PUT', `/players/${encodeURIComponent(p.id)}/web`, body); mm.close(true); }
+      catch (e) { mm.error(e.message); }
+    } }] });
+  const showUrl = () => { const v = $('#wbPort', m.root).value.trim(); txt($('#wbUrl', m.root), v ? `http://${host}:${v}/` : ''); };
+  $('#wbPort', m.root).addEventListener('input', showUrl); showUrl();
+}
+
+/* Own page: keys. Cue list: Space/Enter GO, P pause or resume, S stop, arrows move the standby cue.
+   Cartwall: the keys 1 2 3 … 9 0 q w e … press the pads of the open bank, row by row. */
+const PAD_KEYS = '1234567890qwertyuiopasdfghjklzxcvbnm';
+if (PAGE) {
+  const held = new Set();
+  const me = () => S.players.find(p => p.id === PAGE.id);
+  const post = (p, a) => call('POST', `/players/${encodeURIComponent(PAGE.id)}/${a}`);
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target.tagName || ''))) return;
+    const p = me(); if (!p) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (p.kind === 'cartwall') {
+      const i = PAD_KEYS.indexOf(k);
+      if (i < 0 || e.repeat) return;
+      const bank = cwUi.bank[p.id] || 0, b = p.banks[bank];
+      if (!b || i >= b.rows * b.cols) return;
+      held.add(k); e.preventDefault();
+      padCall(p.id, bank, i, 'press');
+      return;
+    }
+    const acts = { ' ': 'go', Enter: 'go', ArrowRight: 'next', ArrowDown: 'next', ArrowLeft: 'prev', ArrowUp: 'prev', s: 'stop' };
+    if (k === 'p') { e.preventDefault(); return post(p, p.state === 'paused' ? 'resume' : 'pause'); }
+    if (acts[k] && !e.repeat) { e.preventDefault(); post(p, acts[k]); }
+  });
+  addEventListener('keyup', e => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (!held.delete(k)) return;
+    const p = me(); if (!p || p.kind !== 'cartwall') return;
+    padCall(p.id, cwUi.bank[p.id] || 0, PAD_KEYS.indexOf(k), 'release');
+  });
 }
 
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
@@ -1504,6 +1578,7 @@ host.addEventListener('click', async e => {
     case 'livemute': return done(call('PUT', base + '/live-mute', { on: !p.live_mute }));
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
+    case 'webset': return webDialog(p);
     case 'rename': {
       const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
@@ -1889,6 +1964,7 @@ function createCw(p) {
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
       <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
       <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
+      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
       <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
     </div>
@@ -4042,6 +4118,21 @@ const DE = {
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
   "Click to seek": "Klicken zum Springen",
+  "Own web page": "Eigene Webseite",
+  "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",
+  "The password protects the page and, on an own port, everything that port lets through.": "Das Passwort schützt die Seite und, bei eigenem Port, alles, was dieser Port durchlässt.",
+  "The open API on the main port is not affected: protect it with API_TOKEN or keep its port closed.": "Die offene API am Hauptport ist davon nicht betroffen: mit API_TOKEN schützen oder den Port gesperrt lassen.",
+  "for example 8201": "zum Beispiel 8201",
+  "no password": "kein Passwort",
+  "set; enter a new one to change it": "gesetzt; neues eingeben zum Ändern",
+  "Web": "Web",
+  "Own web page of this player: on or off, port, password": "Eigene Webseite dieses Players: ein oder aus, Port, Passwort",
+  "Own web page: ": "Eigene Webseite: ",
+  "Own web page for this player": "Eigene Webseite für diesen Player",
+  "Own port (1024 to 65535, empty: none)": "Eigener Port (1024 bis 65535, leer: keiner)",
+  "Password (empty: the page is open)": "Passwort (leer: die Seite ist offen)",
+  "Remove the password": "Passwort entfernen",
+  "Login required": "Anmeldung erforderlich",
   "A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)": "Ein Klick in die Zeitleiste eines pausierten Players startet sofort die Wiedergabe (sonst springt er nur, Play setzt fort)",
   "Close": "Schliessen",
   "Color": "Farbe",
