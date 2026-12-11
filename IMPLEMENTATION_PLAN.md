@@ -8,7 +8,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 1 | Engine core with MXL output, output assignment, cues with layers | Done (engine, MXL writer, sync test; see below) |
 | 2 | NMOS registration and IS-05, Apply, health, metrics, clean shutdown | Done; checked against an nmos-cpp registry and the AMWA tests (V4, V9) |
 | 3 | API and WebSocket (transport, meter, panic) | Done (see below) |
-| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Done except the free window layout |
+| 4 | Web UI (layout, players, playlists, meters, routing display, edit and show mode) | Done: fixed fields without scrolling on Full HD, pinnable library, meters per player. Open: fields the user can rearrange or resize |
 | 5 | Library, upload, analysis, preload check, show save/load/export/import, restore after restart | Done (V10, V11, V12) |
 | 6 | Cartwall | Done |
 | 7 | Editing functions | Done |
@@ -65,7 +65,7 @@ Also waiting for hardware or a real counterpart (not tied to one rule): real MID
 
 Not tested with a real counterpart: a real Receiver connecting through IS-05 (the player has none; a script registered a receiver with a subscription), the mixer's crosspoint tool, nmos-js.
 
-Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free window layout, PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
+Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free arrangement of the fields by the user (the fixed fields are built), PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
 
 ## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 
