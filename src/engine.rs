@@ -129,6 +129,16 @@ pub enum Command {
     TcStop {
         tc: usize,
     },
+    /// Start a stream source as stream voice `id` (an existing one with that id is replaced).
+    PlayStream {
+        id: u64,
+        src: Box<StreamSrc>,
+    },
+    /// Fade stream voice `id` out over `samples` and remove it.
+    StopStream {
+        id: u64,
+        samples: u32,
+    },
     /// Change level and mute of one layer of voice `id`, while it plays.
     SetLayer {
         id: u64,
@@ -166,6 +176,56 @@ pub struct TcLink {
 pub enum Garbage {
     Cue(Box<Cue>),
     Output(Box<Output>),
+    Stream(Box<StreamSrc>),
+}
+
+/// Maximum number of stream voices.
+pub const MAX_STREAMS: usize = 16;
+
+/// Length of the fades of a stream voice (start after a gap, end of the data): short, no click.
+pub const STREAM_FADE: usize = 2400;
+
+/// What the stream worker and the audio thread tell each other, without locks.
+#[derive(Debug, Default)]
+pub struct StreamCtl {
+    /// Level (f32 bits), changeable while it plays.
+    pub gain: AtomicU32,
+    /// The worker has enough in the buffer: the audio thread may play.
+    pub go: AtomicBool,
+    /// The connection is gone and nothing more will come: play out the buffer, fade, stop.
+    pub ended: AtomicBool,
+    /// Written by the audio thread: 0 waiting, 1 playing, 2 emptied after the end.
+    pub state: AtomicU32,
+    /// Frames the audio thread could not get (the buffer ran dry while the connection lived).
+    pub underruns: AtomicU64,
+}
+
+/// A stream as the audio thread plays it: interleaved 48 kHz samples from a ring.
+pub struct StreamSrc {
+    pub rx: rtrb::Consumer<f32>,
+    pub channels: usize,
+    /// Output slot in the engine.
+    pub output: usize,
+    pub group: Option<u8>,
+    pub ctl: Arc<StreamCtl>,
+}
+
+impl std::fmt::Debug for StreamSrc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamSrc")
+            .field("channels", &self.channels)
+            .field("output", &self.output)
+            .finish()
+    }
+}
+
+struct StreamVoice {
+    id: u64,
+    src: Box<StreamSrc>,
+    /// Gain now (0..1) of the fade-in after a gap.
+    ramp: f32,
+    /// Remaining stop fade in frames, once stopping.
+    stopping: Option<(u32, u32)>,
 }
 
 /// What `Engine::drain_garbage` dropped.
@@ -173,6 +233,7 @@ pub enum Garbage {
 pub struct Drained {
     pub cues: usize,
     pub outputs: usize,
+    pub streams: usize,
 }
 
 /// Counters and meters, readable from any thread.
@@ -395,6 +456,7 @@ pub struct Core {
     commit: usize,
     outputs: Vec<Option<Box<Output>>>,
     voices: Vec<Option<Voice>>,
+    streams: Vec<Option<StreamVoice>>,
     tcs: Vec<Tc>,
     /// Index of the block being handled (for stopping a generator in `remove_voice`).
     now: i64,
@@ -421,6 +483,7 @@ impl Core {
             commit,
             outputs: (0..MAX_OUTPUTS).map(|_| None).collect(),
             voices: (0..MAX_VOICES).map(|_| None).collect(),
+            streams: (0..MAX_STREAMS).map(|_| None).collect(),
             tcs: (0..MAX_TC).map(|_| Tc::default()).collect(),
             now: 0,
             garbage,
@@ -547,9 +610,40 @@ impl Core {
                     self.remove_voice(i);
                 }
             }
+            Command::PlayStream { id, src } => {
+                if let Some(i) = self
+                    .streams
+                    .iter()
+                    .position(|s| s.as_ref().is_some_and(|s| s.id == id))
+                {
+                    if let Some(old) = self.streams[i].take() {
+                        self.discard(Garbage::Stream(old.src));
+                    }
+                }
+                let Some(free) = self.streams.iter().position(Option::is_none) else {
+                    self.discard(Garbage::Stream(src));
+                    return self.reject();
+                };
+                self.streams[free] = Some(StreamVoice {
+                    id,
+                    src,
+                    ramp: 0.0,
+                    stopping: None,
+                });
+            }
+            Command::StopStream { id, samples } => {
+                if let Some(v) = self.streams.iter_mut().flatten().find(|s| s.id == id) {
+                    let n = samples.max(1);
+                    v.stopping.get_or_insert((n, n));
+                }
+            }
             Command::StopAll => {
                 for i in 0..self.voices.len() {
                     self.remove_voice(i);
+                }
+                for v in self.streams.iter_mut().flatten() {
+                    v.stopping
+                        .get_or_insert((STREAM_FADE as u32, STREAM_FADE as u32));
                 }
             }
             Command::Pause { id } => {
@@ -673,6 +767,130 @@ impl Core {
     }
 
     /// Render and write the block `[start, start + commit)`.
+    /// Mix the stream voices into the block. Never allocates, locks or waits: a stream that
+    /// has nothing to play is silent, and ramps in and out so a gap is not a click.
+    fn render_streams(&mut self, commit: usize, mon_active: &[bool; MAX_GROUPS]) {
+        for i in 0..self.streams.len() {
+            let Some(v) = self.streams[i].as_mut() else {
+                continue;
+            };
+            let ch = v.src.channels;
+            let avail = v.src.rx.slots() / ch;
+            let ended = v.src.ctl.ended.load(Ordering::Acquire);
+            let go = v.src.ctl.go.load(Ordering::Acquire);
+            let gain = f32::from_bits(v.src.ctl.gain.load(Ordering::Relaxed));
+            let mut take = 0usize;
+            let mut target = 0.0f32;
+            // Frames after which the data ends (the end of the connection, or a dry buffer).
+            let mut tail: Option<usize> = None;
+            // Playing needs a guard of STREAM_FADE frames in the ring: when the buffer gets that
+            // low, the stream fades out over the frames that are still there, so a dry buffer is
+            // never a step. The worker then refills it before it says go again.
+            let low = !ended && avail < commit + STREAM_FADE;
+            if v.stopping.is_none() && (go || ended || v.ramp > 0.0) {
+                if ended {
+                    take = avail.min(commit);
+                    target = 1.0;
+                    tail = Some(avail);
+                } else if low {
+                    if go {
+                        v.src.ctl.go.store(false, Ordering::Release);
+                        v.src.ctl.underruns.fetch_add(1, Ordering::Relaxed);
+                    }
+                    take = avail.min(commit);
+                    target = 0.0;
+                } else if go {
+                    take = commit;
+                    target = 1.0;
+                }
+            } else if v.stopping.is_some() {
+                take = avail.min(commit);
+            }
+            let slot = v.src.output;
+            let group = v.src.group.map(usize::from);
+            let monitored = group.is_some_and(|g| mon_active[g]);
+            let live_muted =
+                group.is_some_and(|g| self.shared.live_mute[g].load(Ordering::Relaxed));
+            let step = 1.0 / STREAM_FADE as f32;
+            let mut state_playing = false;
+            if let Some(Some(out)) = self.outputs.get_mut(slot) {
+                let (dml, dmr) = if monitored {
+                    self.shared.downmix_of(out.channels)
+                } else {
+                    ([0.0; MAX_CHANNELS], [0.0; MAX_CHANNELS])
+                };
+                let mon_at = group.map_or(0, |g| g * 2 * commit);
+                let (mon_l, mon_r) = self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
+                let mut left = take;
+                let mut k = 0usize;
+                let mut stop_done = false;
+                let mut tail_from: Option<f32> = None;
+                while left > 0 {
+                    left -= 1;
+                    // a start, a gap and the end are all short fades
+                    let mut r = v.ramp;
+                    if let Some((remaining, total)) = v.stopping.as_mut() {
+                        r = r.min(*remaining as f32 / *total as f32);
+                        *remaining = remaining.saturating_sub(1);
+                        if *remaining == 0 {
+                            stop_done = true;
+                        }
+                    } else if let Some(t) = tail.filter(|t| t - k <= (*t).min(STREAM_FADE)) {
+                        let len = t.min(STREAM_FADE);
+                        let from = *tail_from.get_or_insert(v.ramp);
+                        r = from * (t - k) as f32 / len as f32;
+                    } else if r < target {
+                        r = (r + step).min(target);
+                    } else if r > target {
+                        r = (r - step).max(target);
+                    }
+                    v.ramp = r;
+                    for c in 0..ch {
+                        let s = v.src.rx.pop().unwrap_or(0.0);
+                        let s = s * gain * r;
+                        if c < out.channels {
+                            if !live_muted {
+                                out.buf[c * commit + k] += s;
+                            }
+                            if monitored {
+                                mon_l[k] += s * dml[c];
+                                mon_r[k] += s * dmr[c];
+                            }
+                        }
+                    }
+                    k += 1;
+                    if stop_done {
+                        // the rest of what was queued stays unplayed
+                        break;
+                    }
+                }
+                state_playing = k > 0 && v.ramp > 0.0;
+                if stop_done {
+                    v.stopping = Some((0, 1));
+                }
+            } else {
+                // no output: drain, so the worker is not stalled by a full ring
+                for _ in 0..take * ch {
+                    let _ = v.src.rx.pop();
+                }
+            }
+            if ended && avail <= commit {
+                v.ramp = 0.0;
+                v.src.ctl.state.store(2, Ordering::Release);
+            } else {
+                v.src
+                    .ctl
+                    .state
+                    .store(u32::from(state_playing), Ordering::Release);
+            }
+            if v.stopping.is_some_and(|(r, _)| r == 0) {
+                if let Some(v) = self.streams[i].take() {
+                    self.discard(Garbage::Stream(v.src));
+                }
+            }
+        }
+    }
+
     pub fn render(&mut self, start: u64) {
         let commit = self.commit;
         for out in self.outputs.iter_mut().flatten() {
@@ -780,6 +998,7 @@ impl Core {
                 done = end;
             }
         }
+        self.render_streams(commit, &mon_active);
         for (g, active) in mon_active.iter().enumerate() {
             if !active {
                 continue;
@@ -991,6 +1210,7 @@ impl Engine {
             match &item {
                 Garbage::Cue(_) => drained.cues += 1,
                 Garbage::Output(_) => drained.outputs += 1,
+                Garbage::Stream(_) => drained.streams += 1,
             }
             drop(item);
         }
@@ -1351,6 +1571,174 @@ mod tests {
         core.render(40); // position 8..16: click again, index 44
         assert_eq!(hits(&a, 1, 0), vec![28, 44]);
         assert_eq!(hits(&b, 1, 0), vec![28, 44]);
+    }
+
+    fn stream(frames: usize, ch: usize) -> (StreamSrc, rtrb::Producer<f32>) {
+        let (mut tx, rx) = rtrb::RingBuffer::new(frames * ch + 64);
+        for _ in 0..frames * ch {
+            tx.push(1.0).unwrap();
+        }
+        let ctl = Arc::new(StreamCtl::default());
+        ctl.gain.store(0.5f32.to_bits(), Ordering::Relaxed);
+        (
+            StreamSrc {
+                rx,
+                channels: ch,
+                output: 0,
+                group: None,
+                ctl,
+            },
+            tx,
+        )
+    }
+
+    fn channel(blocks: &Blocks, c: usize) -> Vec<f32> {
+        blocks
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, p)| p[c * COMMIT..(c + 1) * COMMIT].to_vec())
+            .collect()
+    }
+
+    #[test]
+    fn a_stream_waits_for_go_ramps_in_and_fades_out_when_the_connection_ends() {
+        let (mut core, _g) = core();
+        let blocks = output(&mut core, 0, 2);
+        let frames = 8 * 1500;
+        let (src, _tx) = stream(frames, 2);
+        let ctl = src.ctl.clone();
+        core.apply(
+            Command::PlayStream {
+                id: 1,
+                src: Box::new(src),
+            },
+            0,
+        );
+        core.render(0);
+        assert_eq!(ctl.state.load(Ordering::Relaxed), 0);
+        assert!(
+            channel(&blocks, 0).iter().all(|v| *v == 0.0),
+            "silent until the worker says go"
+        );
+        // go: ramps up to the level (0.5) over STREAM_FADE frames
+        ctl.go.store(true, Ordering::Release);
+        for b in 1..=400 {
+            core.render(b * COMMIT as u64);
+        }
+        let ch0 = channel(&blocks, 0);
+        let played: Vec<f32> = ch0[COMMIT..].to_vec();
+        assert!(
+            played[0] > 0.0 && played[0] < 0.001,
+            "starts with a ramp: {}",
+            played[0]
+        );
+        assert!(played.windows(2).all(|w| w[1] >= w[0] - 1e-6), "rising");
+        assert!(
+            (played[played.len() - 1] - 0.5).abs() < 1e-4,
+            "reaches the level"
+        );
+        assert_eq!(ctl.state.load(Ordering::Relaxed), 1);
+        // the same on both channels
+        assert_eq!(ch0, channel(&blocks, 1));
+        // the connection ends: the buffer plays out and fades, then it is silent and state 2
+        ctl.ended.store(true, Ordering::Release);
+        for b in 401..1700 {
+            core.render(b * COMMIT as u64);
+        }
+        let all = channel(&blocks, 0);
+        let tail = &all[all.len() - 8 * 100..];
+        let nz = all.iter().rposition(|v| *v != 0.0).unwrap();
+        assert!(
+            tail.iter().all(|v| *v == 0.0),
+            "last non-zero at {nz} of {}, value {}",
+            all.len(),
+            all[nz]
+        );
+        assert_eq!(ctl.state.load(Ordering::Relaxed), 2);
+        let fade_end = all.iter().rposition(|v| *v != 0.0).unwrap();
+        let fade = &all[fade_end.saturating_sub(STREAM_FADE)..=fade_end];
+        assert!(
+            fade.windows(2).all(|w| w[1] <= w[0] + 1e-6),
+            "falling to zero"
+        );
+        assert!(
+            fade_end + 1 >= frames - 4,
+            "the whole buffer was played: {fade_end} of {frames}"
+        );
+    }
+
+    #[test]
+    fn a_dry_buffer_fades_out_without_a_step_and_stops_asking_for_audio_until_go_again() {
+        let (mut core, _g) = core();
+        let blocks = output(&mut core, 0, 1);
+        let (src, mut tx) = stream(8 * 1000, 1);
+        let ctl = src.ctl.clone();
+        ctl.go.store(true, Ordering::Release);
+        core.apply(
+            Command::PlayStream {
+                id: 1,
+                src: Box::new(src),
+            },
+            0,
+        );
+        for b in 0..1000 {
+            core.render(b * COMMIT as u64);
+        }
+        // the ring ran low: it faded out while data was still there, and asks for more
+        assert!(
+            !ctl.go.load(Ordering::Acquire),
+            "the worker has to fill up first"
+        );
+        assert_eq!(ctl.underruns.load(Ordering::Relaxed), 1);
+        let all = channel(&blocks, 0);
+        let steps = all
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(steps < 0.01, "no step: {steps}");
+        assert_eq!(*all.last().unwrap(), 0.0);
+        // filled again and go: it comes back with a ramp
+        for _ in 0..8 * 1000 {
+            tx.push(1.0).unwrap();
+        }
+        ctl.go.store(true, Ordering::Release);
+        core.render(1000 * COMMIT as u64);
+        let all = channel(&blocks, 0);
+        assert!(all[all.len() - COMMIT] < 0.01, "comes back with a ramp");
+    }
+
+    #[test]
+    fn stopping_a_stream_fades_and_hands_the_source_back() {
+        let (mut core, mut garbage) = core();
+        output(&mut core, 0, 1);
+        let (src, _tx) = stream(8 * 1000, 1);
+        src.ctl.go.store(true, Ordering::Release);
+        core.apply(
+            Command::PlayStream {
+                id: 7,
+                src: Box::new(src),
+            },
+            0,
+        );
+        for b in 0..400 {
+            core.render(b * COMMIT as u64);
+        }
+        core.apply(
+            Command::StopStream {
+                id: 7,
+                samples: 160,
+            },
+            3200,
+        );
+        for b in 400..430 {
+            core.render(b * COMMIT as u64);
+        }
+        assert!(
+            matches!(garbage.pop(), Ok(Garbage::Stream(_))),
+            "source given back for dropping"
+        );
+        assert!(core.streams.iter().all(Option::is_none));
     }
 
     #[test]

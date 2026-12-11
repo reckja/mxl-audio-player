@@ -267,6 +267,19 @@ Jeder Player (Cue-List und Cartwall) hat eine eigene Seite unter `GET /player/<i
 - **Grenze:** Das Passwort schützt die Seite und den eigenen Port, nicht die offene API am Hauptport (`/api/v1`). Wer die Seite am Hauptport nutzt, schützt die API mit `API_TOKEN` oder gibt den Hauptport nicht frei. Für echten Schutz die eigenen Ports in der Firewall freigeben und den Hauptport nicht.
 - **Einstellen:** Im Edit-Mode beim Player über «Web» (Ein/Aus, Port, Passwort) oder `PUT /api/v1/players/{id}/web`.
 
+## Stream-Player (Internet-Stream als Quelle)
+
+Ein Player vom Typ `stream` spielt statt Dateien einen Internet-Stream (Webradio, Icecast, Shoutcast, HTTP) auf **einen** Ausgang. Er hat Start, Stop, Pegel, Live-Stumm und Monitor wie die anderen Player, aber keine Zeitleiste, keine Wellenform und kein Springen.
+
+- **Quelle:** Eine URL (`http://` oder `https://`) pro Player. Mehr braucht es nicht; wer mehrere Sender will, legt mehrere Stream-Player an.
+- **Formate:** MP3, AAC (ADTS), Ogg Vorbis, FLAC und PCM (WAV, auch mit offener Länge, sowie rohes `audio/L16`, `audio/L24`, `audio/L8` mit `rate=` und `channels=` im Content-Type, Default 48 kHz stereo). Das Format erkennt der Player am Inhalt; Shoutcast-Metadaten im Stream (`icy-metaint`) werden entfernt und nicht ausgewertet. Spotify und andere Dienste mit eigenem Zugang sind nicht möglich.
+- **48 kHz:** Jede Abtastrate wird fortlaufend auf 48 kHz gewandelt (dasselbe Filter wie bei Dateien). Mono geht auf beide Kanäle eines Stereo-Ausgangs, Stereo auf einem Mono-Ausgang wird gemittelt, bei mehr als zwei Kanälen zählen die ersten zwei.
+- **Puffer:** Der Player puffert vor dem Start (Default 2 s, einstellbar 0.5 bis 10 s) und spielt erst, wenn der Puffer gefüllt ist. Läuft der Puffer leer, blendet er in 50 ms aus (kein Knacken), füllt neu und blendet wieder ein; die Aussetzer werden gezählt.
+- **Verbindungsabbruch:** Der Player zeigt «stream missing» mit dem Grund, sobald er den Abbruch bemerkt (spätestens, wenn der Puffer leer gelesen ist). Was noch im Puffer liegt, spielt aus, dann blendet das Audio in 50 ms aus. Der Player verbindet sich selbst neu (nach 1, 2, 4, dann alle 5 s) und blendet beim Zurückkommen ein. Ein falsches Format oder ein Serverfehler (zum Beispiel 404) wird genauso gemeldet.
+- **Bedienung:** Play (GO) startet, Stop blendet in 10 ms aus und trennt. Pause gibt es nicht (ein Live-Stream läuft weiter). Der Pegel lässt sich auch im Show-Mode und auf der eigenen Seite ändern; URL, Ausgang und Puffer nur im Edit-Mode und nicht während der Wiedergabe. Panic stoppt auch Streams. Bis zu 16 Streams gleichzeitig.
+- **API:** `POST /players` mit `kind: "stream"`, `PUT /players/{id}/stream` (`url`, `output`, `gain`, `buffer_ms`), `PUT /players/{id}/stream/level`, Start und Stop wie sonst mit `go` und `stop`. Der Zustand enthält `stream: {url, output, gain, buffer_ms, phase (idle, connecting, buffering, playing, missing), error, format, fill_ms, underruns}`.
+- **Echtzeit:** Das Lesen und Dekodieren läuft in einem eigenen Thread, der Audio-Thread liest nur aus einem Ringpuffer (ohne Allokation und Sperren).
+
 ## Integration in MXL und NMOS
 
 Der Player ist ein Sender im Sinne der MXL-Plattform. Er erzeugt Audio und stellt es als Streams bereit, er routet nicht selbst.

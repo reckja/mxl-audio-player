@@ -325,6 +325,8 @@ pub enum PlayerKind {
     #[default]
     Cuelist,
     Cartwall,
+    /// Plays an internet stream (radio, Icecast/Shoutcast, HTTP) to one output.
+    Stream,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,6 +421,71 @@ fn yes() -> bool {
     true
 }
 
+/// Settings of a stream player (stored in the show).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamCfg {
+    /// `http://` or `https://` address of the stream.
+    #[serde(default)]
+    pub url: String,
+    /// Output key the stream plays to (empty: none chosen yet).
+    #[serde(default)]
+    pub output: String,
+    #[serde(default = "one")]
+    pub gain: f32,
+    /// Buffer before playing starts, in ms (more is safer, less is quicker).
+    #[serde(default = "default_buffer")]
+    pub buffer_ms: u32,
+}
+
+fn default_buffer() -> u32 {
+    STREAM_BUFFER_MS
+}
+
+/// Default and limits of the stream buffer.
+pub const STREAM_BUFFER_MS: u32 = 2000;
+pub const STREAM_BUFFER_MIN_MS: u32 = 500;
+pub const STREAM_BUFFER_MAX_MS: u32 = 10_000;
+
+impl Default for StreamCfg {
+    fn default() -> Self {
+        StreamCfg {
+            url: String::new(),
+            output: String::new(),
+            gain: 1.0,
+            buffer_ms: STREAM_BUFFER_MS,
+        }
+    }
+}
+
+impl StreamCfg {
+    fn is_default(&self) -> bool {
+        *self == StreamCfg::default()
+    }
+}
+
+/// What the control side sees of a stream player.
+#[derive(Debug, Serialize)]
+pub struct StreamState {
+    #[serde(flatten)]
+    pub cfg: StreamCfg,
+    /// `idle`, `connecting`, `buffering`, `playing` or `missing`.
+    pub phase: String,
+    /// Reason while the phase is `missing` (`stream missing: …`).
+    pub error: String,
+    /// Codec and format as announced by the stream.
+    pub format: String,
+    /// Audio in the buffer now, in ms.
+    pub fill_ms: u32,
+    /// Times the buffer ran dry since the start.
+    pub underruns: u64,
+}
+
+/// A started stream player.
+struct StreamRun {
+    voice: u64,
+    stream: crate::stream::Stream,
+}
+
 impl Default for WebCfg {
     fn default() -> Self {
         Self {
@@ -465,6 +532,8 @@ struct Player {
     group: u8,
     /// «Live stumm»: stays off the outputs, still monitored. Always off after a start.
     live_mute: bool,
+    stream: StreamCfg,
+    run: Option<StreamRun>,
 }
 
 #[derive(Debug, Serialize)]
@@ -495,6 +564,8 @@ pub struct PlayerState {
     pub group: u8,
     pub live_mute: bool,
     pub web: WebState,
+    /// Only for stream players.
+    pub stream: Option<StreamState>,
 }
 
 #[derive(Debug, Serialize)]
@@ -532,6 +603,8 @@ pub struct ShowPlayer {
     pub panning: PanMode,
     #[serde(default, skip_serializing_if = "WebCfg::is_default")]
     pub web: WebCfg,
+    #[serde(default, skip_serializing_if = "StreamCfg::is_default")]
+    pub stream: StreamCfg,
 }
 
 fn is_off(m: &PanMode) -> bool {
@@ -610,7 +683,9 @@ impl Session {
 
     /// Anything running, fade tails included.
     fn is_playing(&self) -> bool {
-        self.players.values().any(|p| !p.active.is_empty())
+        self.players
+            .values()
+            .any(|p| !p.active.is_empty() || p.run.is_some())
             || self
                 .engine
                 .shared()
@@ -760,6 +835,8 @@ impl Session {
                 timecode: None,
                 panning: PanMode::Off,
                 web: WebCfg::default(),
+                stream: StreamCfg::default(),
+                run: None,
             },
         );
         Ok(())
@@ -777,6 +854,7 @@ impl Session {
         for voice in voices {
             self.send(Command::Stop { id: voice })?;
         }
+        self.stop_stream(id)?;
         if let Some(p) = self.players.remove(id) {
             self.shared().live_mute[usize::from(p.group)]
                 .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1054,6 +1132,7 @@ impl Session {
                     timecode: p.timecode.clone(),
                     panning: p.panning,
                     web: p.web.clone(),
+                    stream: p.stream.clone(),
                 })
                 .collect(),
         }
@@ -1147,6 +1226,8 @@ impl Session {
                         timecode: p.timecode.clone(),
                         panning: p.panning,
                         web: p.web.clone(),
+                        stream: p.stream.clone(),
+                        run: None,
                         group: (n % MAX_PLAYERS) as u8,
                         live_mute: false,
                     },
@@ -1211,6 +1292,9 @@ impl Session {
     /// standby cue to the next one (Go).
     pub fn start(&mut self, id: &str, index: Option<usize>, advance: bool) -> Result<u64, Error> {
         let p = self.player(id)?;
+        if p.kind == PlayerKind::Stream {
+            return self.start_stream(id);
+        }
         if p.kind != PlayerKind::Cuelist {
             return Err(Error::Conflict("this is not a cue-list player".into()));
         }
@@ -1252,6 +1336,132 @@ impl Session {
             index
         };
         Ok(voice)
+    }
+
+    /// Settings of a stream player, `None` for any other player.
+    pub fn stream_cfg(&self, id: &str) -> Option<StreamCfg> {
+        self.players
+            .get(id)
+            .filter(|p| p.kind == PlayerKind::Stream)
+            .map(|p| p.stream.clone())
+    }
+
+    /// Settings of a stream player (edit mode). The URL is checked; the output must exist.
+    pub fn set_stream(&mut self, id: &str, cfg: StreamCfg) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Stream {
+            return Err(Error::Conflict("this is not a stream player".into()));
+        }
+        Self::check_stream_cfg(&cfg)?;
+        if !cfg.output.is_empty() && self.backend.slot(&cfg.output).is_none() {
+            return Err(Error::Invalid(format!(
+                "output {} does not exist",
+                cfg.output
+            )));
+        }
+        if self.player(id)?.run.is_some() {
+            return Err(Error::Conflict("stop the stream first".into()));
+        }
+        self.player_mut(id)?.stream = cfg;
+        Ok(())
+    }
+
+    fn check_stream_cfg(cfg: &StreamCfg) -> Result<(), Error> {
+        if !cfg.url.is_empty() {
+            crate::stream::validate_url(&cfg.url).map_err(Error::Invalid)?;
+        }
+        if !(STREAM_BUFFER_MIN_MS..=STREAM_BUFFER_MAX_MS).contains(&cfg.buffer_ms) {
+            return Err(Error::Invalid(format!(
+                "buffer: {STREAM_BUFFER_MIN_MS} to {STREAM_BUFFER_MAX_MS} ms"
+            )));
+        }
+        if !cfg.gain.is_finite() || !(0.0..=4.0).contains(&cfg.gain) {
+            return Err(Error::Invalid("level: 0 to 4".into()));
+        }
+        Ok(())
+    }
+
+    /// Level of a running or stopped stream player. Allowed in show mode.
+    pub fn set_stream_gain(&mut self, id: &str, gain: f32) -> Result<(), Error> {
+        if self.player(id)?.kind != PlayerKind::Stream {
+            return Err(Error::Conflict("this is not a stream player".into()));
+        }
+        if !gain.is_finite() || !(0.0..=4.0).contains(&gain) {
+            return Err(Error::Invalid("level: 0 to 4".into()));
+        }
+        let p = self.player_mut(id)?;
+        p.stream.gain = gain;
+        if let Some(r) = &p.run {
+            r.stream
+                .ctl
+                .gain
+                .store(gain.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn start_stream(&mut self, id: &str) -> Result<u64, Error> {
+        let p = self.player(id)?;
+        if p.run.is_some() {
+            return Ok(p.run.as_ref().map_or(0, |r| r.voice));
+        }
+        let cfg = p.stream.clone();
+        let group = p.group;
+        if cfg.url.is_empty() {
+            return Err(Error::Invalid("the stream has no URL".into()));
+        }
+        if cfg.output.is_empty() {
+            return Err(Error::Invalid("the stream has no output".into()));
+        }
+        let slot = self
+            .backend
+            .slot(&cfg.output)
+            .ok_or_else(|| Error::Invalid(format!("output {} does not exist", cfg.output)))?;
+        let channels = self
+            .backend
+            .defs()
+            .iter()
+            .find(|d| d.key == cfg.output)
+            .map_or(2, |d| d.channels);
+        let running = self.players.values().filter(|p| p.run.is_some()).count();
+        if running >= crate::engine::MAX_STREAMS {
+            return Err(Error::Conflict(format!(
+                "{} streams are already running, the limit is reached",
+                crate::engine::MAX_STREAMS
+            )));
+        }
+        let (src, stream) = crate::stream::Stream::start(
+            crate::stream::StreamSettings {
+                url: cfg.url.clone(),
+                buffer_ms: cfg.buffer_ms,
+                out_channels: channels,
+            },
+            slot,
+            Some(group),
+            cfg.gain,
+        );
+        let voice = self.next_voice;
+        self.next_voice += 1;
+        if let Err(e) = self.send(Command::PlayStream {
+            id: voice,
+            src: Box::new(src),
+        }) {
+            stream.stop();
+            return Err(e);
+        }
+        self.player_mut(id)?.run = Some(StreamRun { voice, stream });
+        Ok(voice)
+    }
+
+    fn stop_stream(&mut self, id: &str) -> Result<(), Error> {
+        if let Some(r) = self.player_mut(id)?.run.take() {
+            r.stream.stop();
+            self.send(Command::StopStream {
+                id: r.voice,
+                samples: STOP_FADE_SAMPLES,
+            })?;
+        }
+        Ok(())
     }
 
     /// Build and start a voice. Returns its id and the length in frames.
@@ -1569,6 +1779,11 @@ impl Session {
     }
 
     pub fn pause(&mut self, id: &str) -> Result<(), Error> {
+        if self.player(id)?.kind == PlayerKind::Stream {
+            return Err(Error::Conflict(
+                "a stream cannot be paused, stop it instead".into(),
+            ));
+        }
         let voices = self.voices_where(id, Transport::Playing)?;
         for v in &voices {
             self.send(Command::Pause { id: *v })?;
@@ -1585,6 +1800,7 @@ impl Session {
     }
 
     pub fn stop(&mut self, id: &str) -> Result<(), Error> {
+        self.stop_stream(id)?;
         let voices: Vec<u64> = self.player(id)?.active.iter().map(|a| a.voice).collect();
         for v in &voices {
             self.send(Command::FadeOut {
@@ -1645,6 +1861,9 @@ impl Session {
         })?;
         for p in self.players.values_mut() {
             p.active.clear();
+            if let Some(r) = p.run.take() {
+                r.stream.stop();
+            }
         }
         Ok(())
     }
@@ -1752,13 +1971,14 @@ impl Session {
                         }
                     })
                     .collect();
-                let state = if active.iter().any(|a| a.state == Transport::Playing) {
-                    Transport::Playing
-                } else if active.iter().any(|a| a.state == Transport::Paused) {
-                    Transport::Paused
-                } else {
-                    Transport::Stopped
-                };
+                let state =
+                    if p.run.is_some() || active.iter().any(|a| a.state == Transport::Playing) {
+                        Transport::Playing
+                    } else if active.iter().any(|a| a.state == Transport::Paused) {
+                        Transport::Paused
+                    } else {
+                        Transport::Stopped
+                    };
                 PlayerState {
                     id: id.clone(),
                     name: p.name.clone(),
@@ -1771,6 +1991,29 @@ impl Session {
                     group: p.group,
                     panning: p.panning,
                     live_mute: p.live_mute,
+                    stream: (p.kind == PlayerKind::Stream).then(|| {
+                        let (info, fill) = p.run.as_ref().map_or_else(
+                            || (crate::stream::StreamInfo::default(), 0.0),
+                            |r| r.stream.status(),
+                        );
+                        StreamState {
+                            cfg: p.stream.clone(),
+                            phase: if p.run.is_some() {
+                                info.phase
+                            } else {
+                                "idle".into()
+                            },
+                            error: info.error,
+                            format: info.format,
+                            fill_ms: fill as u32,
+                            underruns: p.run.as_ref().map_or(0, |r| {
+                                r.stream
+                                    .ctl
+                                    .underruns
+                                    .load(std::sync::atomic::Ordering::Relaxed)
+                            }),
+                        }
+                    }),
                     web: WebState {
                         enabled: p.web.enabled,
                         port: p.web.port,
@@ -1824,6 +2067,9 @@ impl Session {
         self.backend.release_all(&mut self.engine);
         for p in self.players.values_mut() {
             p.active.clear();
+            if let Some(r) = p.run.take() {
+                r.stream.stop();
+            }
         }
     }
 }
@@ -2232,6 +2478,7 @@ mod show_tests {
         show.players.push(ShowPlayer {
             panning: PanMode::Off,
             web: WebCfg::default(),
+            stream: StreamCfg::default(),
             id: "p2".into(),
             name: "Two".into(),
             kind: PlayerKind::Cuelist,
@@ -2810,5 +3057,101 @@ mod pan_tests {
             s.set_panning("nope", PanMode::Off),
             Err(Error::NotFound(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod stream_player_tests {
+    use super::tests::*;
+    use super::*;
+    use crate::stream::tests::{data, radio};
+
+    fn wait(what: &str, mut f: impl FnMut() -> bool) {
+        for _ in 0..400 {
+            if f() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("timeout: {what}");
+    }
+
+    fn stream_state(s: &Session) -> StreamState {
+        s.snapshot().players.remove(0).stream.unwrap()
+    }
+
+    fn cfg(url: &str) -> StreamCfg {
+        StreamCfg {
+            url: url.into(),
+            output: "main".into(),
+            gain: 1.0,
+            buffer_ms: 500,
+        }
+    }
+
+    #[test]
+    fn a_stream_player_plays_and_stops_and_the_show_keeps_it() {
+        let (mut s, _d, rec) = session();
+        s.create_player_of("radio", "Radio", PlayerKind::Stream)
+            .unwrap();
+        assert_eq!(stream_state(&s).phase, "idle");
+        // settings are checked
+        assert!(s.set_stream("radio", cfg("ftp://example.com/x")).is_err());
+        let mut bad = cfg("http://192.0.2.1/x");
+        bad.output = "nope".into();
+        assert!(s.set_stream("radio", bad).is_err());
+        let mut bad = cfg("http://192.0.2.1/x");
+        bad.buffer_ms = 10;
+        assert!(s.set_stream("radio", bad).is_err());
+        assert!(s.start("radio", None, true).is_err(), "no URL yet");
+
+        let (url, _c) = radio(data("sine_44k.mp3"), "audio/mpeg", 200, true);
+        s.set_stream("radio", cfg(&url)).unwrap();
+        s.start("radio", None, true).unwrap();
+        assert_eq!(s.snapshot().players[0].state, Transport::Playing);
+        wait("playing", || stream_state(&s).phase == "playing");
+        let st = stream_state(&s);
+        assert_eq!(st.format, "MP3 44.1 kHz stereo");
+        assert!(s.pause("radio").is_err(), "a stream cannot be paused");
+        wait("audio on the output", || {
+            rec.0.lock().unwrap().iter().any(|v| v.abs() > 0.05)
+        });
+
+        // the show keeps the settings; editing a running stream is refused
+        assert_eq!(s.export_show().players[0].stream.url, url);
+        assert!(s.set_stream("radio", cfg(&url)).is_err());
+        // the level changes while it plays, also in show mode
+        s.set_mode(Mode::Show);
+        s.set_stream_gain("radio", 0.5).unwrap();
+        assert!(s.set_stream("radio", cfg(&url)).is_err());
+        assert!(s.set_stream_gain("radio", 9.0).is_err());
+        s.set_mode(Mode::Edit);
+        assert_eq!(stream_state(&s).cfg.gain, 0.5);
+
+        s.stop("radio").unwrap();
+        assert_eq!(stream_state(&s).phase, "idle");
+        assert_eq!(s.snapshot().players[0].state, Transport::Stopped);
+        wait("silence after stop", || {
+            let v = rec.0.lock().unwrap();
+            v.len() > 4800 && v[v.len() - 2400..].iter().all(|x| x.abs() < 1e-6)
+        });
+    }
+
+    #[test]
+    fn a_missing_stream_is_reported_and_panic_stops_it() {
+        let (mut s, _d, _r) = session();
+        s.create_player_of("radio", "Radio", PlayerKind::Stream)
+            .unwrap();
+        let (url, _c) = radio(Vec::new(), "audio/mpeg", 404, false);
+        s.set_stream("radio", cfg(&url)).unwrap();
+        s.start("radio", None, true).unwrap();
+        wait("missing", || stream_state(&s).phase == "missing");
+        assert!(stream_state(&s).error.starts_with("stream missing"));
+        s.panic().unwrap();
+        assert_eq!(stream_state(&s).phase, "idle");
+        // a stream player is deleted while it runs
+        s.start("radio", None, true).unwrap();
+        s.delete_player("radio").unwrap();
+        assert!(s.snapshot().players.is_empty());
     }
 }

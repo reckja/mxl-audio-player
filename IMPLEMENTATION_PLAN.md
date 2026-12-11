@@ -17,6 +17,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 10 | MIDI and keyboard learn | Done here with the keyboard and synthetic events; real MIDI devices wait for hardware |
 | 11 | Widgets | Done |
 | 12 | Fader Start and panel control (after agreement with the mixer) | Control: open API and `docs/api.md` (the owner's bridge does the panel). Fader Start: waits for the agreement with the mixer maintainer |
+| 12c | Stream player (idea from Jan, 11 Dec) | Done: `kind: stream`, URL, buffer, fade-out and «stream missing», PCM; SPECIFICATION.md «Stream-Player». Not tested against a real web radio or on hardware |
 | 12b | Own web page per player (idea from Jan, 11 Dec) | Done: `/player/<id>`, password, switch, own port; SPECIFICATION.md «Eigene Webseite pro Player» |
 | 13 | Acceptance V1 to V14, then v1.0.0 | Acceptance table below; the tag waits for the owner's OK |
 
@@ -68,9 +69,9 @@ Not tested with a real counterpart: a real Receiver connecting through IS-05 (th
 
 Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free arrangement of the fields by the user (the fixed fields are built), PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
 
-## Idea from Jan: stream player (11 Dec, liked, not built, needs a spec section first)
+## Idea from Jan: stream player (built, see CHANGELOG and SPECIFICATION.md "Stream-Player")
 
-A player whose source is not a file but a stream: an HTTP or Icecast web radio URL, or a live input. It starts, stops, fades and has a level like the other players and writes to the outputs, but there is no position bar, no waveform and no seeking. Needs decisions before building: codecs (MP3, AAC, Ogg through the existing `symphonia`), reconnect and buffering policy (a jitter buffer, so a dropped stream goes silent instead of glitching), sample-rate conversion of the live stream to 48 kHz, one URL per player or a list. Spotify is out of scope (no audio access for other software, terms of use); background music from a phone belongs on an input of the console or on the Pi music player.
+Jan's decisions (11 Dec): the usual public codecs, one URL per player, on a lost connection a quick fade-out and the message «stream missing» in the player, a buffer in the player (best practice), and PCM as well. Built: HTTP client (`ureq`), MP3, AAC, Ogg Vorbis, FLAC (`symphonia`), PCM (WAV and raw `audio/L16/L24/L8`, own reader), streaming 48 kHz converter, ring buffer with a 50 ms guard fade, reconnect with back-off. Spotify stays out of scope (no audio access for other software, terms of use).
 
 ## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 

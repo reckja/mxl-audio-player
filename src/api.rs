@@ -64,6 +64,8 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
         .route("/players/{id}/web", put(put_web))
+        .route("/players/{id}/stream", put(put_stream))
+        .route("/players/{id}/stream/level", put(put_stream_level))
         .route("/players/{id}/panning", put(put_panning))
         .route(
             "/downmix",
@@ -273,7 +275,7 @@ async fn get_players(State(app): Shared) -> Json<Value> {
 struct NewPlayer {
     id: String,
     name: String,
-    /// `cuelist` (default) or `cartwall`.
+    /// `cuelist` (default), `cartwall` or `stream`.
     #[serde(default)]
     kind: crate::session::PlayerKind,
 }
@@ -314,6 +316,56 @@ async fn put_web(State(app): Shared, Path(id): Path<String>, Json(b): Json<WebBo
     })
     .await
     .map_err(|e| Error::Engine(e.to_string()))??;
+    ok()
+}
+
+/// Settings of a stream player (edit mode); absent fields stay as they are.
+#[derive(Deserialize)]
+struct StreamBody {
+    url: Option<String>,
+    output: Option<String>,
+    gain: Option<f32>,
+    buffer_ms: Option<u32>,
+}
+
+async fn put_stream(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<StreamBody>,
+) -> Reply {
+    with_session(&app, |s| {
+        let mut cfg = s
+            .stream_cfg(&id)
+            .ok_or_else(|| crate::session::Error::Conflict("this is not a stream player".into()))?;
+        if let Some(v) = b.url {
+            cfg.url = v.trim().to_string();
+        }
+        if let Some(v) = b.output {
+            cfg.output = v;
+        }
+        if let Some(v) = b.gain {
+            cfg.gain = v;
+        }
+        if let Some(v) = b.buffer_ms {
+            cfg.buffer_ms = v;
+        }
+        s.set_stream(&id, cfg)
+    })?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct LevelBody {
+    gain: f32,
+}
+
+/// Level of a stream player, also while it plays and in show mode.
+async fn put_stream_level(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<LevelBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_stream_gain(&id, b.gain))?;
     ok()
 }
 
@@ -1404,6 +1456,7 @@ pub async fn ticker(app: Arc<AppState>) {
                         "monitoring": per[usize::from(p.group)],
                         "viewers": viewers.get(&p.id).copied().unwrap_or(0),
                         "state": p.state,
+                        "stream": p.stream,
                         "active": p.active,
                         "timecode": p.timecode.as_ref().map(|t| json!({ "value": t.value, "running": t.running })),
                     })
@@ -1464,10 +1517,12 @@ async fn openapi() -> Json<Value> {
             "/api/v1/mode": { "get": op("Mode", false), "put": op("Set mode {mode: edit|show}. Show mode runs the preload check first and decodes the files; on failure 409 with {error, needed_bytes, available_bytes, limit_bytes, reserve_bytes, files (largest 10), missing, unsupported}", true) },
             "/api/v1/preload": { "get": op("Preload estimate of the current cues and pads: needed_bytes (all files of the show, once), to_load_bytes, loaded_bytes, other_bytes (loaded, not used), available_bytes (limit minus reserve), limit_bytes, reserve_bytes, the 50 largest files, missing, unsupported, ok (read-only, also in show mode)", false) },
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
-            "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall}", true) },
+            "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall|stream}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
+            "/api/v1/players/{id}/stream/level": { "put": op("Stream player: level {gain} 0 to 4, also while it plays and in show mode", true), "parameters": id },
             "/api/v1/players/{id}/pads/{bank}/{index}/press": { "post": op("Cartwall: press a pad", false) },
             "/api/v1/players/{id}/pads/{bank}/{index}/release": { "post": op("Cartwall: release a pad (gate pads stop)", false) },
             "/api/v1/players/{id}/go": { "post": op("Start the standby cue, move standby on", false), "parameters": id },
@@ -2190,6 +2245,78 @@ mod show_api_tests {
             headers,
             String::from_utf8_lossy(&bytes).into_owned(),
         )
+    }
+
+    #[tokio::test]
+    async fn a_stream_player_is_set_up_started_and_stopped_through_the_api() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"r","name":"Radio","kind":"stream"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (url, _c) = crate::stream::tests::radio(
+            crate::stream::tests::data("sine_44k.mp3"),
+            "audio/mpeg",
+            200,
+            true,
+        );
+        for (body, want) in [
+            (json!({"url":"ftp://x/y"}), StatusCode::BAD_REQUEST),
+            (json!({"output":"nope"}), StatusCode::BAD_REQUEST),
+            (json!({"buffer_ms":5}), StatusCode::BAD_REQUEST),
+            (
+                json!({"url":url,"output":"main","buffer_ms":500}),
+                StatusCode::OK,
+            ),
+        ] {
+            let (st, b) = call(&app, "PUT", "/api/v1/players/r/stream", body, None).await;
+            assert_eq!(st, want, "{b}");
+        }
+        let (st, _) = call(&app, "POST", "/api/v1/players/r/go", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let mut phase = String::new();
+        for _ in 0..200 {
+            let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+            phase = state["players"][0]["stream"]["phase"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            if phase == "playing" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert_eq!(phase, "playing");
+        let (st, _) = call(&app, "POST", "/api/v1/players/r/pause", json!({}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "no pause for a stream");
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/r/stream",
+            json!({"url":url}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "not while it plays");
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/r/stream/level",
+            json!({"gain":0.5}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["stream"]["gain"], 0.5);
+        call(&app, "POST", "/api/v1/players/r/stop", json!({}), None).await;
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["stream"]["phase"], "idle");
     }
 
     #[tokio::test]

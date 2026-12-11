@@ -22,5 +22,6 @@ pub mod rt;
 pub mod server;
 pub mod session;
 pub mod state;
+pub mod stream;
 pub mod timing;
 pub mod widgets;
