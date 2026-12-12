@@ -1,6 +1,6 @@
 [package]
 name = "mxl-audio-player"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.97"
 description = "Multi-track audio player (cue lists and cartwall) for the MXL platform"

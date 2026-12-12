@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+First release for the platform: multi-track cue-list and cartwall players on MXL audio flows with NMOS IS-04/IS-05, edit and show mode, web UI (English and German), own web page per player, stream player, open API. Reviewed against the specification and run in the platform lab; the findings of that review are fixed below. Not yet tried on real audio hardware.
+
 ### Fixed
 - Security: the page password hash is never output (not in `GET /api/v1/show`, the configuration export or the package); loading a show keeps the hash of the player with the same id. The login cookie is now an HMAC with a secret of the running process (before: a hash of the stored hash, which anyone who could read the show could forge). A restart logs everyone out.
 - An output key that was removed can no longer come back with another channel count or LTC flag (the flow and sender ids hang on the key): every used key is kept in `output-keys.json` in the state directory, also across restarts.
