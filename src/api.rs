@@ -575,7 +575,7 @@ async fn set_layer(
 /// The show as JSON: the export, and the format `PUT /api/v1/show` loads.
 async fn get_show(State(app): Shared) -> Json<Value> {
     let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-    Json(serde_json::to_value(s.export_show()).unwrap_or_default())
+    Json(serde_json::to_value(s.export_show().without_secrets()).unwrap_or_default())
 }
 
 /// Load a show (edit mode, nothing playing). The files must be in the library.
@@ -615,7 +615,10 @@ async fn config_export(State(app): Shared) -> Reply {
     need_edit(&app)?;
     let (show, dir) = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-        (s.export_show(), s.clips().dir().to_path_buf())
+        (
+            s.export_show().without_secrets(),
+            s.clips().dir().to_path_buf(),
+        )
     };
     let doc = tokio::task::spawn_blocking(move || crate::config_io::export_doc(show, &dir))
         .await
@@ -685,7 +688,10 @@ async fn package_export(State(app): Shared) -> Result<Response, ApiError> {
     need_edit(&app)?;
     let (show, dir) = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-        (s.export_show(), s.clips().dir().to_path_buf())
+        (
+            s.export_show().without_secrets(),
+            s.clips().dir().to_path_buf(),
+        )
     };
     let out = scratch(&app, "package")?;
     let target = out.clone();
@@ -1207,6 +1213,30 @@ fn parse_content_range(h: &str) -> Option<(u64, u64, u64)> {
 /// Upload: the raw file as the body, in one piece or in chunks (`Content-Range`). Everything is
 /// written to the hidden upload directory first; the file moves into the library only after it
 /// was analysed, so an aborted or broken upload leaves nothing behind.
+/// A file that cues use cannot be replaced: their in and out points and channel choices were
+/// made for the old file. Delete the cues' use first, or upload under a new name.
+async fn refuse_replacing_a_used_file(
+    app: &Arc<AppState>,
+    name: &str,
+    target: &std::path::Path,
+) -> Result<(), ApiError> {
+    if !tokio::fs::try_exists(target).await.unwrap_or(false) {
+        return Ok(());
+    }
+    let used = app
+        .session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .files_in_use();
+    if used.iter().any(|f| f == name) {
+        return Err(Error::Conflict(format!(
+            "{name} is used by cues and cannot be replaced; upload it under a new name"
+        ))
+        .into());
+    }
+    Ok(())
+}
+
 async fn put_library(
     State(app): Shared,
     Path(name): Path<String>,
@@ -1227,6 +1257,7 @@ async fn put_library(
         .into());
     }
     let _guard = UploadGuard::take(&name)?;
+    refuse_replacing_a_used_file(&app, &name, &target).await?;
     let range = match headers.get(header::CONTENT_RANGE) {
         Some(h) => Some(
             h.to_str()
@@ -1326,6 +1357,10 @@ async fn put_library(
                 tokio::fs::create_dir_all(parent)
                     .await
                     .map_err(|e| Error::Engine(e.to_string()))?;
+            }
+            if let Err(e) = refuse_replacing_a_used_file(&app, &name, &target).await {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(e);
             }
             tokio::fs::rename(&part, &target)
                 .await
@@ -1574,6 +1609,7 @@ pub(crate) mod tests {
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
+            live_watch: std::sync::Mutex::new((0, std::time::Instant::now())),
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
             viewers: Default::default(),
@@ -2136,6 +2172,7 @@ mod show_api_tests {
             mediamtx: Arc::default(),
             mediamtx_builtin: true,
             widget_frame_ancestors: "'self'".into(),
+            live_watch: std::sync::Mutex::new((0, std::time::Instant::now())),
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
             viewers: Default::default(),
@@ -2494,6 +2531,45 @@ mod show_api_tests {
                 .0,
             StatusCode::OK
         );
+        // The hash never leaves the server, so a cookie cannot be made from it.
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        let text = show.to_string();
+        assert!(
+            !text.contains("password_hash") && !text.contains("pbkdf2"),
+            "{text}"
+        );
+        let stored = app
+            .session
+            .lock()
+            .unwrap()
+            .web_cfg("p1")
+            .unwrap()
+            .password_hash
+            .unwrap();
+        let forged = {
+            use sha2::{Digest, Sha256};
+            let mut h = Sha256::new();
+            h.update(b"mxl-audio-player page login|");
+            h.update(stored.as_bytes());
+            let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+            format!("mxlp={hex}")
+        };
+        assert_eq!(
+            page_req(&main, "GET", "/player/p1", Value::Null, Some(&forged))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED,
+            "a forged cookie is refused"
+        );
+        // Loading the exported show keeps the password.
+        let (st, _) = call(&app, "PUT", "/api/v1/show", show, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(
+            page_req(&main, "GET", "/player/p1", Value::Null, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
         // A new password logs the old cookie out.
         call(
             &app,
@@ -2834,6 +2910,22 @@ mod show_api_tests {
             raw(&app, "POST", "/api/v1/config/package", &[], ok).await.0,
             StatusCode::CONFLICT
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cues_use_cannot_be_replaced() {
+        let (app, dir) = app(None);
+        with_cue(&app).await;
+        let before = std::fs::read(dir.path().join("long.wav")).unwrap();
+        let data = wav_bytes(5000, 0.25);
+        let (st, _, b) = raw(&app, "PUT", "/api/v1/library/long.wav", &[], data.clone()).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{}", String::from_utf8_lossy(&b));
+        assert_eq!(std::fs::read(dir.path().join("long.wav")).unwrap(), before);
+        // a new name is fine, and so is a file no cue uses
+        let (st, ..) = raw(&app, "PUT", "/api/v1/library/other.wav", &[], data.clone()).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, ..) = raw(&app, "PUT", "/api/v1/library/other.wav", &[], data).await;
+        assert_eq!(st, StatusCode::OK);
     }
 
     #[tokio::test]

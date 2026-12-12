@@ -253,6 +253,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
     }
 
     let mut outputs = Outputs::new(instance, own.id, &config.nmos_seed, COMMIT_SAMPLES);
+    outputs.remember_keys_in(config.state_dir.join("output-keys.json"));
     if let Err(e) = outputs.apply(&mut engine, &node, &wanted_outputs) {
         return fail(EX_CONFIG, format!("outputs: {e}"));
     }
@@ -311,6 +312,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         mediamtx: mediamtx_child.clone(),
         mediamtx_builtin,
         widget_frame_ancestors: config.widget_frame_ancestors.clone(),
+        live_watch: std::sync::Mutex::new((0, std::time::Instant::now())),
         routing: Arc::new(routing::Routing::new(config.nmos_query.is_some())),
         page_errors: Default::default(),
         viewers: Default::default(),

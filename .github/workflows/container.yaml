@@ -67,6 +67,13 @@ jobs:
           awk -v v="$VER" '$0 ~ "^## \\["v"\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
           { echo; echo "Image: \`$(cat image-digest.txt)\`"; } >> notes.md
           FILES="image-digest.txt"
-          for f in deploy/k8s/deployment.yaml deploy/monitoring/servicemonitor.yaml; do [ -f "$f" ] && FILES="$FILES $f"; done
+          # A release without its manifests is wrong: a missing file fails the job.
+          # Same file names in two folders would clash as assets, so they get a prefix.
+          mkdir -p assets
+          for pair in k8s-audio-player.yaml=deploy/k8s/audio-player.yaml compose-audio-player.yaml=deploy/compose/audio-player.yaml servicemonitor.yaml=deploy/monitoring/servicemonitor.yaml; do
+            name="${pair%%=*}"; src="${pair#*=}"
+            [ -f "$src" ] || { echo "release file missing: $src" >&2; exit 1; }
+            cp "$src" "assets/$name"; FILES="$FILES assets/$name"
+          done
           PRE=""; [[ "$VER" == *-* ]] && PRE="--prerelease"
           gh release create "v${VER}" $FILES --title "v${VER}" --notes-file notes.md $PRE

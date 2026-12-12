@@ -47,6 +47,8 @@ pub struct AppState {
     pub page_errors: crate::pages::PageErrors,
     /// Open own web pages per player (WebSocket connections that name the player).
     pub viewers: crate::pages::Viewers,
+    /// Last block count seen by `/livez` and when it last moved.
+    pub live_watch: Mutex<(u64, std::time::Instant)>,
 }
 
 impl AppState {
@@ -113,10 +115,48 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/widget/{id}", get(crate::widgets::page))
         .route("/player/{id}", get(crate::pages::page))
         .route("/player/{id}/login", post(crate::pages::login))
-        .route("/livez", get(|| async { "ok\n" }))
+        .route("/livez", get(livez))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
         .with_state(state)
+}
+
+/// The audio thread has to produce blocks. When the counter has not moved for this long,
+/// the process is alive but silent (a panic in the audio thread, a stuck clock): not healthy.
+pub const LIVE_STALL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// `true` when the block counter has stood still for `limit`.
+pub fn stalled(
+    watch: &Mutex<(u64, std::time::Instant)>,
+    blocks: u64,
+    now: std::time::Instant,
+    limit: std::time::Duration,
+) -> bool {
+    let mut w = watch.lock().unwrap_or_else(|e| e.into_inner());
+    if blocks != w.0 {
+        *w = (blocks, now);
+        return false;
+    }
+    now.duration_since(w.1) >= limit
+}
+
+async fn livez(State(app): State<Arc<AppState>>) -> Response {
+    let blocks = app
+        .session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .shared()
+        .blocks
+        .load(Ordering::Relaxed);
+    if stalled(
+        &app.live_watch,
+        blocks,
+        std::time::Instant::now(),
+        LIVE_STALL,
+    ) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "audio thread stalled\n").into_response();
+    }
+    "ok\n".into_response()
 }
 
 async fn readyz(State(app): State<Arc<AppState>>) -> Response {
@@ -194,6 +234,13 @@ pub fn render_metrics(app: &AppState) -> String {
         "Blocks where the audio thread woke up late and re-synchronised (xruns).",
         "counter",
         s.late_blocks.load(Ordering::Relaxed),
+    );
+    metric(
+        &mut out,
+        "audio_clock_jumps_total",
+        "Times the TAI clock jumped back and the audio thread re-synchronised.",
+        "counter",
+        s.clock_jumps.load(Ordering::Relaxed),
     );
     metric(
         &mut out,
@@ -352,4 +399,23 @@ async fn index() -> Response {
         include_str!("../web/index.html"),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_standing_block_counter_is_a_stalled_audio_thread() {
+        let t0 = Instant::now();
+        let w = Mutex::new((0, t0));
+        let limit = Duration::from_secs(3);
+        assert!(!stalled(&w, 0, t0 + Duration::from_secs(1), limit));
+        assert!(stalled(&w, 0, t0 + Duration::from_secs(3), limit));
+        // it moves again: healthy, and the clock restarts
+        assert!(!stalled(&w, 500, t0 + Duration::from_secs(4), limit));
+        assert!(!stalled(&w, 500, t0 + Duration::from_secs(6), limit));
+        assert!(stalled(&w, 500, t0 + Duration::from_secs(8), limit));
+    }
 }

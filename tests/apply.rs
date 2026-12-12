@@ -163,6 +163,24 @@ fn a_different_channel_count_needs_a_new_key_and_a_bad_list_changes_nothing() {
         r.node.resource_id(ResourceType::Sender, "p1/main"),
         r.node.resource_id(ResourceType::Sender, "p1/main-2")
     );
+    // A key that was removed never comes back with another count (the ids hang on the key),
+    // also not after a restart (the used keys are in a file).
+    let file = r.dir.join("output-keys.json");
+    r.outputs.remember_keys_in(file.clone());
+    r.outputs
+        .apply(&mut r.engine, &r.node, &[def("p1/gone", "Gone", 1)])
+        .unwrap();
+    r.outputs
+        .apply(&mut r.engine, &r.node, &[def("p1/main-2", "Main", 2)])
+        .unwrap();
+    let e = r
+        .outputs
+        .validate(&[def("p1/gone", "Gone", 8)])
+        .unwrap_err();
+    assert!(e.contains("use a new key"), "{e}");
+    assert!(r.outputs.validate(&[def("p1/gone", "Gone", 1)]).is_ok());
+    r.outputs.remember_keys_in(file);
+    assert!(r.outputs.validate(&[def("p1/gone", "Gone", 8)]).is_err());
     r.outputs.release_all(&mut r.engine);
     r.engine.shutdown();
 }

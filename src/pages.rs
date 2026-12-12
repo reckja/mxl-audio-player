@@ -22,7 +22,7 @@ use axum::{Json, Router};
 use pbkdf2::pbkdf2_hmac;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 
 use crate::server::AppState;
 use crate::session::WebCfg;
@@ -79,16 +79,32 @@ pub fn verify_password(password: &str, stored: &str) -> bool {
     same(&out, &want)
 }
 
-/// Value of the login cookie: derived from the stored hash, so a new password logs everyone out.
-fn session_value(stored: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(b"mxl-audio-player page login|");
-    h.update(stored.as_bytes());
-    hex(&h.finalize())
+/// Secret of this process that signs the login cookies. It is random, never leaves the
+/// process and is not stored, so a restart logs everyone out.
+fn cookie_key() -> &'static [u8; 32] {
+    static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut k = [0u8; 32];
+        k[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        k[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        k
+    })
 }
 
-fn cookie_ok(headers: &HeaderMap, stored: &str) -> bool {
-    let want = session_value(stored);
+/// Value of the login cookie: an HMAC with the server secret over the player and the stored
+/// hash. Without the secret it cannot be made, and a new password logs everyone out.
+fn session_value(id: &str, stored: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(cookie_key()).expect("any key length");
+    m.update(b"mxl-audio-player page login|");
+    m.update(id.as_bytes());
+    m.update(b"|");
+    m.update(stored.as_bytes());
+    hex(&m.finalize().into_bytes())
+}
+
+fn cookie_ok(headers: &HeaderMap, id: &str, stored: &str) -> bool {
+    let want = session_value(id, stored);
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -181,7 +197,7 @@ fn serve_page(app: &AppState, id: &str, headers: &HeaderMap, login_path: &str) -
         return not_found();
     };
     if let Some(h) = &cfg.password_hash {
-        if !cookie_ok(headers, h) {
+        if !cookie_ok(headers, id, h) {
             return login_html(&name_of(app, id).unwrap_or_default(), login_path);
         }
     }
@@ -216,7 +232,7 @@ async fn do_login(app: &AppState, id: &str, body: LoginBody, cookie_path: &str) 
     }
     let cookie = format!(
         "{COOKIE}={}; Path={cookie_path}; HttpOnly; SameSite=Strict; Max-Age=31536000",
-        session_value(&stored)
+        session_value(id, &stored)
     );
     let mut res = StatusCode::NO_CONTENT.into_response();
     if let Ok(v) = HeaderValue::from_str(&cookie) {
@@ -373,7 +389,7 @@ async fn guard(
         return next.run(req).await;
     }
     if let Some(h) = &cfg.password_hash {
-        if !cookie_ok(req.headers(), h) {
+        if !cookie_ok(req.headers(), &id, h) {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(json!({ "error": "login required" })),
