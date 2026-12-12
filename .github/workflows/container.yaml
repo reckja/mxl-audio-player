@@ -76,4 +76,10 @@ jobs:
             cp "$src" "assets/$name"; FILES="$FILES assets/$name"
           done
           PRE=""; [[ "$VER" == *-* ]] && PRE="--prerelease"
-          gh release create "v${VER}" $FILES --title "v${VER}" --notes-file notes.md $PRE
+          # A release made by hand in the browser before this job ran is completed, not an error.
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release upload "v${VER}" $FILES --clobber
+            gh release edit "v${VER}" --title "v${VER}" --notes-file notes.md
+          else
+            gh release create "v${VER}" $FILES --title "v${VER}" --notes-file notes.md $PRE
+          fi
