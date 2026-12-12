@@ -18,6 +18,15 @@ pub const FORMAT: &str = "mxl-audio-player-config";
 pub const VERSION: u32 = 1;
 /// More entries than this in a package are refused.
 pub const MAX_ZIP_ENTRIES: usize = 10_000;
+/// One unpacked file and all of them together (a zip bomb stays far below the disk).
+#[cfg(not(test))]
+pub const MAX_ZIP_ENTRY_BYTES: u64 = 4 << 30;
+#[cfg(not(test))]
+pub const MAX_ZIP_TOTAL_BYTES: u64 = 32 << 30;
+#[cfg(test)]
+pub const MAX_ZIP_ENTRY_BYTES: u64 = 8 << 20;
+#[cfg(test)]
+pub const MAX_ZIP_TOTAL_BYTES: u64 = 24 << 20;
 /// Name of the hidden directory in the library for uploads and packages in flight.
 pub const UPLOADS: &str = ".uploads";
 
@@ -267,6 +276,7 @@ pub struct Extracted {
     pub conflicts: Vec<String>,
 }
 
+#[derive(Debug)]
 pub enum PackageError {
     /// 400
     Invalid(String),
@@ -301,15 +311,20 @@ pub fn extract_package(
             return Err(bad("config.json is too large".into()));
         }
         let mut buf = Vec::new();
-        entry
+        (&mut entry)
+            .take((64 << 20) + 1)
             .read_to_end(&mut buf)
             .map_err(|e| bad(e.to_string()))?;
+        if buf.len() > 64 << 20 {
+            return Err(bad("config.json is too large".into()));
+        }
         serde_json::from_slice(&buf).map_err(|e| bad(format!("config.json: {e}")))?
     };
     let (mut show, refs) = parse_doc(doc).map_err(|e| bad(e.to_string()))?;
     let tmp_dir = uploads_dir(library).map_err(|e| bad(e.to_string()))?;
     let mut out = Extracted::default();
     let mut result: Result<(), PackageError> = Ok(());
+    let mut unpacked = 0u64;
     for i in 0..zip.len() {
         let mut entry = match zip.by_index(i) {
             Ok(e) => e,
@@ -328,8 +343,13 @@ pub fn extract_package(
             result = Err(bad(format!("file name {name:?} is not allowed")));
             break;
         }
-        // extract to a temp file while hashing
+        if entry.size() > MAX_ZIP_ENTRY_BYTES || unpacked + entry.size() > MAX_ZIP_TOTAL_BYTES {
+            result = Err(bad(format!("{name}: unpacks to more than the limit")));
+            break;
+        }
+        // extract to a temp file while hashing; the real size counts, not the declared one
         let tmp = tmp_dir.join(format!("extract-{}.part", uuid::Uuid::new_v4()));
+        let mut entry_bytes = 0u64;
         let hash = (|| -> std::io::Result<String> {
             let mut f = std::fs::File::create(&tmp)?;
             let mut hasher = Sha256::new();
@@ -338,6 +358,11 @@ pub fn extract_package(
                 let n = entry.read(&mut buf)?;
                 if n == 0 {
                     break;
+                }
+                entry_bytes += n as u64;
+                if entry_bytes > MAX_ZIP_ENTRY_BYTES || unpacked + entry_bytes > MAX_ZIP_TOTAL_BYTES
+                {
+                    return Err(std::io::Error::other("unpacks to more than the limit"));
                 }
                 hasher.update(&buf[..n]);
                 f.write_all(&buf[..n])?;
@@ -357,6 +382,7 @@ pub fn extract_package(
                 break;
             }
         };
+        unpacked += entry_bytes;
         if let Some(r) = refs.iter().find(|r| r.name == name) {
             if !r.sha256.is_empty() && r.sha256 != hash {
                 let _ = std::fs::remove_file(&tmp);
@@ -463,5 +489,50 @@ mod tests {
         assert!(check_files(d.path(), &needed, &refs, false)
             .mismatch
             .is_empty());
+    }
+
+    #[test]
+    fn a_zip_bomb_is_stopped_by_the_size_limits() {
+        use std::io::Write;
+        let make = |files: &[(&str, usize)]| {
+            let d = tempfile::tempdir().unwrap();
+            let zp = d.path().join("p.zip");
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            w.start_file("config.json", o).unwrap();
+            w.write_all(br#"{"format":"mxl-audio-player-config","version":1,"outputs":[],"players":[],"files":[]}"#)
+                .unwrap();
+            for (n, size) in files {
+                w.start_file(format!("audio/{n}"), o).unwrap();
+                w.write_all(&vec![0u8; *size]).unwrap();
+            }
+            w.finish().unwrap();
+            (d, zp)
+        };
+        let lib = tempfile::tempdir().unwrap();
+        // one entry over the limit (the zip itself is a few KB)
+        let (_d, zp) = make(&[("big.wav", 10 << 20)]);
+        let e = format!("{:?}", extract_package(&zp, lib.path(), false).unwrap_err());
+        assert!(e.contains("limit"), "{e}");
+        // each below the limit, together over it
+        let (_d, zp) = make(&[
+            ("a.wav", 7 << 20),
+            ("b.wav", 7 << 20),
+            ("c.wav", 7 << 20),
+            ("d.wav", 7 << 20),
+        ]);
+        let e = format!("{:?}", extract_package(&zp, lib.path(), false).unwrap_err());
+        assert!(e.contains("limit"), "{e}");
+        let left: Vec<_> = std::fs::read_dir(lib.path())
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name() != "uploads")
+            .collect();
+        assert!(
+            left.iter()
+                .all(|f| !f.file_name().to_string_lossy().ends_with(".wav")),
+            "{left:?}"
+        );
     }
 }

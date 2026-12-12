@@ -85,7 +85,7 @@ In edit mode the **Web** button of a player switches the page off (it then answe
 
 ## Stream player
 
-A player of type **Stream** (`+ Player`, then «Stream») plays an internet stream from one URL to one output: web radio (Icecast, Shoutcast), HTTP streams in MP3, AAC, Ogg Vorbis, FLAC or PCM (WAV, `audio/L16`). It buffers before it starts (default 2 s, 0.5 to 10 s), converts to 48 kHz, and has Play, Stop, a level, Live mute and Monitor. When the connection drops, the player shows «stream missing» and the reason, plays out what is buffered, fades out quickly and reconnects by itself. There is no pause, position or seeking. Spotify and other services that need their own login are not supported. See SPECIFICATION.md «Stream-Player» and `docs/api.md`.
+A player of type **Stream** (`+ Player`, then «Stream») plays an internet stream from one URL to one output: web radio (Icecast, Shoutcast), HTTP streams in MP3, AAC, Ogg Vorbis, FLAC or PCM (WAV, `audio/L16`). It buffers before it starts (default 2 s, 0.5 to 10 s), converts to 48 kHz, and has Play, Stop, a level, Live mute and Monitor. When the connection drops, the player shows «stream missing» and the reason, plays out what is buffered, fades out quickly and reconnects by itself. There is no pause, position or seeking. Spotify and other services that need their own login are not supported. The player opens the URL from the server's own network position, also addresses inside your network; only people who may edit the show can set it, so keep the API closed or use `API_TOKEN`. See SPECIFICATION.md «Stream-Player» and `docs/api.md`.
 
 ## Real time and resources
 

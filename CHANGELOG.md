@@ -4,6 +4,16 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Fixed
+- Security: the page password hash is never output (not in `GET /api/v1/show`, the configuration export or the package); loading a show keeps the hash of the player with the same id. The login cookie is now an HMAC with a secret of the running process (before: a hash of the stored hash, which anyone who could read the show could forge). A restart logs everyone out.
+- An output key that was removed can no longer come back with another channel count or LTC flag (the flow and sender ids hang on the key): every used key is kept in `output-keys.json` in the state directory, also across restarts.
+- A cue is checked against the file it plays now (range and channels), and the audio thread refuses a cue that does not fit (before: a replaced file could make the audio thread panic). A library file that cues use cannot be replaced by an upload (`409`).
+- `/livez` answers 503 when the audio thread has produced no block for 3 s.
+- Clock jumped back: the audio thread no longer sleeps until the old time (silence as long as the jump), it re-synchronises (`audio_clock_jumps_total`). After a stall it writes silence for the missed blocks (at most the last second), so that readers do not hear old audio from the ring.
+- ZIP import: limits for one unpacked file (4 GiB) and all together (32 GiB), counted while unpacking; `config.json` limited while reading.
+- Release workflow: attaches `deploy/k8s/audio-player.yaml`, `deploy/compose/audio-player.yaml` and the new `deploy/monitoring/servicemonitor.yaml` (and fails when one is missing); the k8s example has a `Service`.
+- Repository: `docs/anfragen-an-mxl-stack.md` removed (names, requests to a person), names removed from the plan, `tests/data/README.md` says where the test files come from. The stream player and the API documentation say that the player opens any URL from the server's network position.
+
 ### Changed
 - Each player card shows how many own web pages of that player are open (`⌂ 2`, next to the Monitor listeners; tick field `viewers`; the pages name their player in the WebSocket URL `?page=<id>`). Live mute is bright red when on, and the card gets a red outline.
 - Web UI on a desktop screen (at least 1101 x 820 px): players and cartwalls sit in fixed fields that fill the work area, so nothing scrolls on Full HD (cue lists scroll inside their field; with more fields than fit the player area scrolls, not the page). Cue-list players share the upper rows, cartwalls get the row below. Smaller screens keep the flowing layout. The header is one row and `+ Player` moved into it.

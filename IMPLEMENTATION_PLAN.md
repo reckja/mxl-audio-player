@@ -17,8 +17,8 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 10 | MIDI and keyboard learn | Done here with the keyboard and synthetic events; real MIDI devices wait for hardware |
 | 11 | Widgets | Done |
 | 12 | Fader Start and panel control (after agreement with the mixer) | Control: open API and `docs/api.md` (the owner's bridge does the panel). Fader Start: waits for the agreement with the mixer maintainer |
-| 12c | Stream player (idea from Jan, 11 Dec) | Done: `kind: stream`, URL, buffer, fade-out and «stream missing», PCM; SPECIFICATION.md «Stream-Player». Not tested against a real web radio or on hardware |
-| 12b | Own web page per player (idea from Jan, 11 Dec) | Done: `/player/<id>`, password, switch, own port; SPECIFICATION.md «Eigene Webseite pro Player» |
+| 12c | Stream player (idea from the owner, 11 Dec) | Done: `kind: stream`, URL, buffer, fade-out and «stream missing», PCM; SPECIFICATION.md «Stream-Player». Not tested against a real web radio or on hardware |
+| 12b | Own web page per player (idea from the owner, 11 Dec) | Done: `/player/<id>`, password, switch, own port; SPECIFICATION.md «Eigene Webseite pro Player» |
 | 13 | Acceptance V1 to V14, then v1.0.0 | Acceptance table below; the tag waits for the owner's OK |
 
 ## Platform contract V1 to V14
@@ -69,28 +69,28 @@ Not tested with a real counterpart: a real Receiver connecting through IS-05 (th
 
 Known open features (no hardware needed, not built): several backing outputs per player in the wizard, free arrangement of the fields by the user (the fixed fields are built), PFL buttons on single cues and tiles, a pan control for cartwall layers in the UI (API only), a timecode track from a file, per-cue timecode start from the BWF `time_reference`, translated server error messages in the German UI, touch drag of library files into cues (use "+ Cue").
 
-## Idea from Jan: stream player (built, see CHANGELOG and SPECIFICATION.md "Stream-Player")
+## Idea from the owner: stream player (built, see CHANGELOG and SPECIFICATION.md "Stream-Player")
 
-Jan's decisions (11 Dec): the usual public codecs, one URL per player, on a lost connection a quick fade-out and the message «stream missing» in the player, a buffer in the player (best practice), and PCM as well. Built: HTTP client (`ureq`), MP3, AAC, Ogg Vorbis, FLAC (`symphonia`), PCM (WAV and raw `audio/L16/L24/L8`, own reader), streaming 48 kHz converter, ring buffer with a 50 ms guard fade, reconnect with back-off. Spotify stays out of scope (no audio access for other software, terms of use).
+The owner's decisions (11 Dec): the usual public codecs, one URL per player, on a lost connection a quick fade-out and the message «stream missing» in the player, a buffer in the player (best practice), and PCM as well. Built: HTTP client (`ureq`), MP3, AAC, Ogg Vorbis, FLAC (`symphonia`), PCM (WAV and raw `audio/L16/L24/L8`, own reader), streaming 48 kHz converter, ring buffer with a 50 ms guard fade, reconnect with back-off. Spotify stays out of scope (no audio access for other software, terms of use).
 
-## Idea from Jan: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
+## Idea from the owner: panning (built, see CHANGELOG and SPECIFICATION.md "Panning")
 
-A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. Jan agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
+A stereo (or mono) layer on a multichannel output (for example 5.1) with a pan position, and a pan that moves over the clip (automation, rear to front). Needs a decision: pan law and layout per output (5.1 front/rear axis, 7.1.4 height), automation as keyframes with curve per layer, editor UI (pan pad plus timeline lane), engine: per-layer gain matrix updated per block. The owner agreed (9 Dec): panning is a choice when creating the player (off by default, so simple stereo/mono players stay simple); constant-power pan law. To be added to SPECIFICATION.md before building.
 
-## Idea from Jan: new-player wizard (agreed in principle, 9 Dec)
+## Idea from the owner: new-player wizard (agreed in principle, 9 Dec)
 
 A small click-through dialog when adding a player, replacing the plain name prompt. Questions: kind (cue list or cartwall), name, colour; main output layout (mono to 7.1.4) and backing-track layout (stereo, none); click track (yes/no); timecode (yes/no, own mono LTC sender); panning (no / static / over time); Fader Start (yes/no, and which fader triggers it, once step 12 is agreed with the mixer); default behaviour after a cue (play next automatically or wait for the next Go). Each answer maps to a field of the player in `show.json` (new fields with defaults, so old shows still load) and the outputs it needs are created together with it. Built in pieces: the wizard shell with the answers that already exist (kind, name, colour, layouts, after-cue behaviour) comes with step 9, timecode with step 9, panning, click and Fader Start when their steps land (those questions stay hidden until then).
 
-## Idea from Jan: several backing tracks, BWF and compressed files (9 Dec)
+## Idea from the owner: several backing tracks, BWF and compressed files (9 Dec)
 
 - A player may have several backing-track outputs (each stereo or mono), not just one.
 - Broadcast WAV: read the `bext` and iXML chunks; a polyphonic file (for example 5.1 main plus stereo backing plus click) is split by a track map per file (channel to output, taken from iXML track names when present, otherwise chosen in the import dialog and kept with the file in the library). Wave-Format-Extensible and RF64 for files over 4 GB.
 - MP3 and AAC (also in m4a): decode with the pure-Rust `symphonia` crate (MPL-2.0, used as an unmodified dependency, listed in THIRD_PARTY_NOTICES), together with FLAC and OGG. Needs a resampler for files that are not 48 kHz (`rubato`, MIT), done once at import into the cache, so the show never resamples live. AAC decoding may need a patent licence in some countries; noted in the notices.
 Order: resampling and FLAC/MP3/AAC first (small), BWF track map with the wizard.
 
-## Idea from Jan: monitoring the live playback in the browser (10 Dec, built: see CHANGELOG)
+## Idea from the owner: monitoring the live playback in the browser (10 Dec, built: see CHANGELOG)
 
-Jan's answers (10 Dec): «Live stumm» is always off after a restart; several browsers may listen at once, with a display of how many listen now; the downmix to stereo is a JSON parameter like in the mixer (defaults ITU). Built as sketched below, hub thread in `preview/monitor.rs`, JSON in `downmix.rs` (format of the mixer's downmix preset since 10 Dec; channel orders confirmed by Jan with the mixer's table on 10 Dec).
+The owner's answers (10 Dec): «Live stumm» is always off after a restart; several browsers may listen at once, with a display of how many listen now; the downmix to stereo is a JSON parameter like in the mixer (defaults ITU). Built as sketched below, hub thread in `preview/monitor.rs`, JSON in `downmix.rs` (format of the mixer's downmix preset since 10 Dec; channel orders confirmed by Jan with the mixer's table on 10 Dec).
 
 Wanted: a «Monitor» button per player or cartwall, and one for the whole browser window. With it on, a normal Play sounds live (on the MXL outputs) and also in this browser. A second button «Live stumm» per player keeps the sound off the live outputs while it is still heard in the browser (rehearsal, check before the cue goes out).
 
@@ -162,6 +162,10 @@ Decisions and limits:
 Done: settings from environment and JSON file with exit 78 and 75 (`src/config.rs`), NMOS node through the `mxl-nmos` crate (IS-04, IS-05 for MXL, registration, persistence of connections), Apply of outputs at run time (flows and senders created, removed and relabelled, ids follow the stable key, a changed channel count needs a new key), `/livez`, `/readyz`, `/metrics`, clean shutdown with exit 143. Measured: `tests/apply.rs` (2 tests) and `tests/process.rs` (4 tests) pass against real libmxl; unit tests for the settings.
 
 Not tested: registration against a real registry (none in the sandbox; the crate has its own registry tests), AMWA nmos-testing (the mixer's `ci/amwa.sh` is the template, to add), real-time scheduling, `master_enable` false on a sender.
+
+## Platform review (12 Dec) and what was done
+
+Fixed in this repository: password hash never output and cookie signed with a process secret; used output keys remembered (a removed key cannot come back with another channel count); cues checked against the file they play now, replacing a file that cues use refused, `/livez` fails when the audio thread stands still; release manifests; clock jump back and silence after a stall; ZIP size limits; documentation of the stream URL (opens any address from the server's network); repository hygiene (no request document to a person, no names, provenance of the test files). Not in this repository (owner): make the image public or give the platform pull access, branch protection on `main`, the release `0.1.0` (no tag without the owner).
 
 ## Deviations from the specification
 

@@ -1,0 +1,15 @@
+# Prometheus Operator: scrapes /metrics of the audio player (service `audio-player`, port `web`).
+# Placeholders only: adjust namespace and labels to your Prometheus.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: audio-player
+spec:
+  selector:
+    matchLabels: {app: audio-player}
+  namespaceSelector:
+    any: false
+  endpoints:
+    - port: web
+      path: /metrics
+      interval: 15s

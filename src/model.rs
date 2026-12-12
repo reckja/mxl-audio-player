@@ -127,6 +127,18 @@ pub struct Cue {
 }
 
 impl Cue {
+    /// Every layer reads inside its clip: the played range and the chosen channels exist.
+    /// The audio thread relies on this and never checks again.
+    pub fn is_sound(&self) -> bool {
+        self.layers.iter().all(|l| {
+            l.in_frame <= l.out_frame
+                && l.out_frame <= l.clip.frames
+                && l.channels.as_ref().is_none_or(|c| {
+                    !c.is_empty() && c.iter().all(|&i| usize::from(i) < l.clip.channels)
+                })
+        })
+    }
+
     /// Length in frames: the longest layer.
     pub fn len(&self) -> usize {
         self.layers.iter().map(LayerSpec::len).max().unwrap_or(0)

@@ -136,13 +136,15 @@ Preview (PFL) and monitor deliver audio to the browser through WHEP. Both need t
 
 `GET /player/{id}` is the web UI for that one player (see SPECIFICATION.md). Setting it up (edit mode only):
 
-`PUT /players/{id}/web` with any of `{"enabled": true|false, "port": 8201 | null, "password": "text" | null}`. Absent keeps a value, `null` removes the port or the password. The state shows `web: {enabled, port, password_set, port_error?}`, never the hash. Ports must be 1024 or higher and unique per player.
+`PUT /players/{id}/web` with any of `{"enabled": true|false, "port": 8201 | null, "password": "text" | null}`. Absent keeps a value, `null` removes the port or the password. The state shows `web: {enabled, port, password_set, port_error?}`, never the hash. Ports must be 1024 or higher and unique per player. The password hash never leaves the server: `GET /show`, the configuration export and the package do not contain it (only the show file in the state directory does), and loading a show keeps the hash of the player with the same id. The login cookie is an HMAC with a secret that exists only in the running process, so it cannot be made from anything the API shows, and a restart logs everyone out.
 
 The WebSocket accepts `?page=<id>`; the connection then counts as an open page of that player (`viewers` per player in the `tick` message). Own ports count their pages themselves.
 
 `POST /player/{id}/login` `{"password"}` sets the login cookie (`204`, `401` when wrong). On an own port the same is `POST /login`, and the page is `GET /`. An own port answers `404` to everything except the page, the login, `GET /api/v1/state` and `/ws` (only that player), `GET /api/v1/library`, `GET /api/v1/monitor`, `PUT`/`DELETE /api/v1/monitor/{session}`, `POST /api/v1/preview/{session}/keepalive`, and the transport calls `go play pause resume stop seek select next prev`, `pads/{bank}/{index}/press|release` and `PUT live-mute` of that player.
 
 ## Stream player
+
+**The player fetches the URL it is given from the server's own network position**, also addresses inside your network (`http://10.…`, a metadata service, an internal web page). It only plays what decodes as audio and shows nothing else, but it does open the connection. Only people who may edit the show can set a URL (edit mode; with `API_TOKEN` set only with the token). Keep the API closed to people you do not trust, and run the container in a network that only reaches what it needs.
 
 `POST /players` `{"id","name","kind":"stream"}` creates one. `PUT /players/{id}/stream` (edit mode, not while it plays) with any of `{"url": "https://…", "output": "key", "gain": 1.0, "buffer_ms": 2000}`; the URL must be `http://` or `https://`, `buffer_ms` 500 to 10000, `gain` 0 to 4. `POST /players/{id}/go` (or `play`) starts it, `POST /players/{id}/stop` stops it; `pause`, `resume` and `seek` answer `409`. `PUT /players/{id}/stream/level` `{"gain"}` also works while it plays and in show mode (and on the own page of the player).
 
@@ -154,7 +156,7 @@ The state has `stream: {url, output, gain, buffer_ms, phase, error, format, fill
 
 ## Other endpoints (outside `/api/v1`)
 
-- `GET /livez`, `GET /readyz`: health
+- `GET /livez`: `200`, or `503` when the audio thread has produced no block for 3 s (the process is alive but silent). `GET /readyz`: health
 - `GET /metrics`: Prometheus
 - NMOS: IS-04/IS-05 on `NMOS_PORT`
 

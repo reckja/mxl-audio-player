@@ -575,6 +575,16 @@ pub struct Snapshot {
     pub players: Vec<PlayerState>,
 }
 
+impl ShowFile {
+    /// For everything that leaves the server: the page password hashes stay inside.
+    pub fn without_secrets(mut self) -> Self {
+        for p in &mut self.players {
+            p.web.password_hash = None;
+        }
+        self
+    }
+}
+
 /// The show as it is stored and exported: outputs, players with their cue lists,
 /// and the mode. Layout, MIDI and the like join it in later steps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1186,6 +1196,14 @@ impl Session {
         let old = std::mem::take(&mut self.players);
         match self.apply_outputs(&show.outputs) {
             Ok(report) => {
+                let mut show = show;
+                // The export carries no page password hashes: players of the same id keep theirs.
+                for p in &mut show.players {
+                    if p.web.password_hash.is_none() {
+                        p.web.password_hash =
+                            old.get(&p.id).and_then(|o| o.web.password_hash.clone());
+                    }
+                }
                 self.install_players(&show);
                 self.mode = show.mode;
                 Ok(report)
@@ -1249,6 +1267,7 @@ impl Session {
                 .backend
                 .slot(&l.output)
                 .ok_or_else(|| Error::Invalid(format!("output {} does not exist", l.output)))?;
+            let (clip_frames, clip_channels) = (clip.frames, clip.channels);
             let mut spec = LayerSpec::new(clip, slot);
             spec.gain = l.gain;
             spec.mute = l.mute;
@@ -1258,6 +1277,21 @@ impl Session {
             spec.fade_out = l.fade_out_ms.saturating_mul(48);
             spec.curve = l.curve;
             spec.channels = l.channels.clone();
+            // The file may have been replaced since the cue was made.
+            if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
+                return Err(Error::Invalid(format!(
+                    "{}: the range {}..{} is outside the file ({} frames)",
+                    l.file, spec.in_frame, spec.out_frame, clip_frames
+                )));
+            }
+            if let Some(c) = &spec.channels {
+                if c.is_empty() || c.iter().any(|&i| usize::from(i) >= clip_channels) {
+                    return Err(Error::Invalid(format!(
+                        "{}: channels {:?} do not exist in the file ({} channels)",
+                        l.file, c, clip_channels
+                    )));
+                }
+            }
             if let Some(keys) = &l.pan {
                 let channels = self
                     .backend
@@ -3153,5 +3187,39 @@ mod stream_player_tests {
         s.start("radio", None, true).unwrap();
         s.delete_player("radio").unwrap();
         assert!(s.snapshot().players.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod replaced_file_tests {
+    use super::tests::*;
+    use super::*;
+
+    #[test]
+    fn a_cue_is_checked_against_the_file_it_plays_now() {
+        let (mut s, d, _rec) = session();
+        s.create_player("p1", "P").unwrap();
+        s.clips().load("long.wav").unwrap();
+        s.clips().load("short.wav").unwrap();
+        // a cue made for a long file, then the file was replaced by a short one
+        let mut long = cue("a", "long.wav", "main");
+        long.layers[0].in_frame = Some(10_000);
+        long.layers[0].out_frame = Some(200_000);
+        let mut other = cue("b", "long.wav", "aux");
+        other.layers[0].channels = Some(vec![1]);
+        s.set_cues("p1", vec![long, other]).unwrap();
+        wav(d.path(), "long.wav", 1, 480, 0.5);
+        s.clips().forget("long.wav");
+        s.clips().load("long.wav").unwrap();
+        let e = s.start("p1", Some(0), false).unwrap_err().to_string();
+        assert!(e.contains("outside the file"), "{e}");
+        // channel 1 does not exist in a mono file
+        let e = s.start("p1", Some(1), false).unwrap_err().to_string();
+        assert!(e.contains("do not exist"), "{e}");
+        assert_eq!(s.snapshot().players[0].state, Transport::Stopped);
+        // the engine still runs: it renders blocks
+        let before = s.shared().blocks.load(std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(s.shared().blocks.load(std::sync::atomic::Ordering::Relaxed) > before);
     }
 }

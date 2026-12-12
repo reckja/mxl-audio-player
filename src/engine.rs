@@ -241,6 +241,8 @@ pub struct Shared {
     pub blocks: AtomicU64,
     /// Blocks where the thread woke up too late and re-synchronised.
     pub late_blocks: AtomicU64,
+    /// Times the TAI clock was found to have jumped back and the thread re-synchronised.
+    pub clock_jumps: AtomicU64,
     /// Sink write errors.
     pub write_errors: AtomicU64,
     /// Commands that could not run (no free voice slot, bad slot).
@@ -294,6 +296,7 @@ impl Shared {
         let shared = Self {
             blocks: AtomicU64::new(0),
             late_blocks: AtomicU64::new(0),
+            clock_jumps: AtomicU64::new(0),
             write_errors: AtomicU64::new(0),
             rejected_commands: AtomicU64::new(0),
             leaked: AtomicU64::new(0),
@@ -585,6 +588,10 @@ impl Core {
                     self.discard(Garbage::Cue(cue));
                     return self.reject();
                 };
+                if !cue.is_sound() {
+                    self.discard(Garbage::Cue(cue));
+                    return self.reject();
+                }
                 let len = cue.len() as u64;
                 self.voices[free] = Some(Voice {
                     id,
@@ -887,6 +894,18 @@ impl Core {
                 if let Some(v) = self.streams[i].take() {
                     self.discard(Garbage::Stream(v.src));
                 }
+            }
+        }
+    }
+
+    /// A block of silence on every output, for the time the thread did not run (V7). The
+    /// readers must not hear what was in the ring from a lap ago.
+    pub fn silence(&mut self, start: u64) {
+        let commit = self.commit;
+        for out in self.outputs.iter_mut().flatten() {
+            out.buf.fill(0.0);
+            if out.sink.write(start, commit, &out.buf).is_err() {
+                self.shared.write_errors.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -1227,6 +1246,27 @@ impl Engine {
     }
 }
 
+/// More than this ahead of the clock (200 ms) is a clock that went back.
+const CLOCK_JUMP_NS: u64 = 200_000_000;
+/// After a stall at most this much silence is written (1 s: more than any ring holds).
+const SILENCE_SAMPLES: u64 = 48_000;
+
+/// The thread woke up late at sample index `now` (block `start` was due): write silence for
+/// the missed blocks (the last second of them), so that readers do not hear old audio from the
+/// ring, and return the start of the next block to render.
+fn catch_up(core: &mut Core, start: u64, now: u64, commit: u64) -> u64 {
+    let wanted = now.saturating_sub(commit);
+    let mut s = start;
+    if wanted > start + SILENCE_SAMPLES {
+        s = start + (wanted - SILENCE_SAMPLES - start).div_ceil(commit) * commit;
+    }
+    while s < wanted {
+        core.silence(s);
+        s += commit;
+    }
+    s
+}
+
 fn run(
     mut core: Core,
     mut commands: rtrb::Consumer<Command>,
@@ -1239,11 +1279,19 @@ fn run(
     // Late by more than this (a block and a half) means resynchronising.
     let tolerance = commit * 3 / 2;
     while !stop.load(Ordering::Relaxed) {
-        timing::sleep_until_tai(timing::time_of(start + commit));
+        // The block is never further ahead than a few commits. Far ahead means the clock
+        // jumped back: sleeping until the old time would be silence as long as the jump.
+        let target = timing::time_of(start + commit);
+        if target.saturating_sub(timing::tai_ns()) > CLOCK_JUMP_NS {
+            core.shared.clock_jumps.fetch_add(1, Ordering::Relaxed);
+            start = timing::index_at(timing::tai_ns()) + commit;
+            continue;
+        }
+        timing::sleep_until_tai(target);
         let now = timing::index_at(timing::tai_ns());
         if now > start + commit + tolerance {
             core.shared.late_blocks.fetch_add(1, Ordering::Relaxed);
-            start = now.saturating_sub(commit);
+            start = catch_up(&mut core, start, now, commit);
         }
         while let Ok(command) = commands.pop() {
             core.apply(command, start);
@@ -1311,6 +1359,33 @@ mod tests {
             assert_eq!(planar.len(), channels * COMMIT);
         }
         found
+    }
+
+    #[test]
+    fn after_a_stall_the_missed_blocks_are_silent_and_the_grid_goes_on() {
+        let (mut core, _rx) = core();
+        let blocks = output(&mut core, 0, 1);
+        let commit = COMMIT as u64;
+        // a short stall: every missed block is written, in order, without a hole
+        let next = catch_up(&mut core, 80, 80 + 10 * commit, commit);
+        let starts: Vec<u64> = blocks.lock().unwrap().iter().map(|b| b.0).collect();
+        assert_eq!(starts, (0..9).map(|k| 80 + k * commit).collect::<Vec<_>>());
+        assert_eq!(next, 80 + 9 * commit);
+        assert!(blocks
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|b| b.1.iter().all(|s| *s == 0.0)));
+        // a long stall: only the last second is written, on the same grid
+        blocks.lock().unwrap().clear();
+        let now = 80 + 100_000_000;
+        let next = catch_up(&mut core, 80, now, commit);
+        let got = blocks.lock().unwrap();
+        assert!(got.len() as u64 <= SILENCE_SAMPLES / commit + 1);
+        assert!(got.iter().all(|b| (b.0 - 80) % commit == 0));
+        assert!(got.windows(2).all(|w| w[1].0 == w[0].0 + commit));
+        assert!(next >= now - commit && next < now);
+        assert_eq!(got.last().unwrap().0 + commit, next);
     }
 
     #[test]

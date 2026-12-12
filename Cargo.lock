@@ -1073,6 +1073,7 @@ name = "mxl-audio-player"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "hmac",
  "hound",
  "http-body-util",
  "libc",

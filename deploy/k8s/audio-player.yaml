@@ -109,3 +109,16 @@ spec:
           hostPath: {path: /var/lib/mxl, type: Directory}   # the MXL domains of this node
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 64Mi}
+---
+# The web port (UI, API, /metrics) inside the cluster. Placeholders only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: audio-player
+  labels:
+    app: audio-player
+spec:
+  selector:
+    app: audio-player
+  ports:
+    - {name: web, port: 8200, targetPort: web}

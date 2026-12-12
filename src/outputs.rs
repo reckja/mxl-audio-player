@@ -68,6 +68,10 @@ pub struct Outputs {
     seed: String,
     commit: usize,
     published: BTreeMap<String, Published>,
+    /// Every key that was ever published with its channel count (and LTC flag). The ids hang
+    /// on the key, so a key must never come back as a different format (V3).
+    used: BTreeMap<String, (usize, bool)>,
+    used_file: Option<std::path::PathBuf>,
 }
 
 impl Outputs {
@@ -78,6 +82,30 @@ impl Outputs {
             seed: seed.to_string(),
             commit,
             published: BTreeMap::new(),
+            used: BTreeMap::new(),
+            used_file: None,
+        }
+    }
+
+    /// Remember the used keys in a file (read now, written at every change).
+    pub fn remember_keys_in(&mut self, path: std::path::PathBuf) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            match serde_json::from_slice(&bytes) {
+                Ok(m) => self.used = m,
+                Err(e) => {
+                    tracing::warn!(file = %path.display(), "used output keys not readable: {e}")
+                }
+            }
+        }
+        self.used_file = Some(path);
+    }
+
+    fn save_used(&self) {
+        if let Some(p) = &self.used_file {
+            let json = serde_json::to_vec_pretty(&self.used).unwrap_or_default();
+            if let Err(e) = crate::state::write_atomic(p, &json) {
+                tracing::warn!("used output keys not saved: {e}");
+            }
         }
     }
 
@@ -128,6 +156,18 @@ impl Outputs {
                         def.key,
                         crate::engine::MAX_TC
                     ));
+                }
+            }
+            if !self.published.contains_key(&def.key) {
+                if let Some((ch, ltc)) = self.used.get(&def.key) {
+                    if *ch != def.channels || *ltc != def.ltc.is_some() {
+                        return Err(format!(
+                            "output key {:?} was used with {} channel{} before; the ids hang on the key, so use a new key",
+                            def.key,
+                            ch,
+                            if *ch == 1 { "" } else { "s" }
+                        ));
+                    }
                 }
             }
             if let Some(p) = self.published.get(&def.key) {
@@ -234,6 +274,10 @@ impl Outputs {
                 flow,
             },
         );
+        let now = (def.channels, def.ltc.is_some());
+        if self.used.insert(def.key.clone(), now) != Some(now) {
+            self.save_used();
+        }
         Ok(())
     }
 
