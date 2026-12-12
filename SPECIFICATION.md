@@ -547,7 +547,7 @@ Die Namen und die Bedeutung der Vorhör-Einstellungen folgen dem MXL Audio Mixer
 | `AGENTS.md` | Kurze Regeln für den Coding-Agenten (Build, Tests, was nie ins Repo darf) |
 | `CHANGELOG.md` | Pro Version ein Abschnitt `## [X.Y.Z] - JJJJ-MM-TT`; daraus entsteht der Release-Text |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | Eigene Lizenz; jede Fremdbibliothek im Image mit Lizenz und Version |
-| `deploy/k8s/deployment.yaml`, `deploy/monitoring/servicemonitor.yaml` | Beispiel-Manifeste, werden mit jedem Release angehängt |
+| `deploy/k8s/audio-player.yaml`, `deploy/compose/audio-player.yaml`, `deploy/monitoring/servicemonitor.yaml` | Beispiel-Manifeste, werden mit jedem Release angehängt |
 | `docker/Dockerfile` | Mehrstufiger Build; Laufzeit-Image als Benutzer 1000, nicht root |
 | `tests/` | Unit-Tests, Integrationstests (Skripte gegen das laufende Image), NMOS-Tests |
 | `web/` | Web UI, beim Build ins Binary eingebettet |
