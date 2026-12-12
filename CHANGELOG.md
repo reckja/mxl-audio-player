@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Changed
+- Names removed from the plan; the maintainer in the Companion manifest is the GitHub user `reckja`.
 - README: screenshots of the web UI (`docs/screenshots/`, demo data). The own page of a stream player shows only Play, Stop and the level (no URL, output or buffer fields); the Stop button of a stream player is red, not blue with red text.
 
 ## [0.1.0] - 2026-12-12

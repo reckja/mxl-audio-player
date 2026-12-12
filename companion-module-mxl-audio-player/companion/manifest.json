@@ -8,7 +8,7 @@
   "license": "MIT",
   "repository": "git+https://github.com/reckja/mxl-audio-player.git",
   "bugs": "https://github.com/reckja/mxl-audio-player/issues",
-  "maintainers": [{ "name": "Jan", "email": "noreply@example.com" }],
+  "maintainers": [{ "name": "reckja", "email": "noreply@example.com" }],
   "legacyIds": [],
   "runtime": {
     "type": "node22",
