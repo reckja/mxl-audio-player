@@ -29,6 +29,26 @@ Outputs come from `STATE_DIR/outputs.json` until the show exists, for example:
 
 Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75 (port or libmxl), 78 (configuration), 143 (SIGTERM).
 
+## Screenshots
+
+The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meters of the outputs at the bottom:
+
+![Web UI, dark theme](docs/screenshots/ui-dark-edit.png)
+
+The same in the light theme:
+
+![Web UI, light theme](docs/screenshots/ui-light.png)
+
+Every player has its own web page for the person who operates only that player (here a cue list and a cartwall on a laptop, a stream player on a phone):
+
+![Own page of a cue-list player](docs/screenshots/page-cuelist.png)
+
+![Own page of a cartwall](docs/screenshots/page-cartwall.png)
+
+![Own page of a stream player on a phone](docs/screenshots/page-stream-phone.png)
+
+The screenshots show demo data made from generated sounds (the stream URL is a placeholder). The web UI is English by default with German as the second language.
+
 ## Build
 
 ```sh

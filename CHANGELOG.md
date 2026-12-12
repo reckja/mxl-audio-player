@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+- README: screenshots of the web UI (`docs/screenshots/`, demo data). The own page of a stream player shows only Play, Stop and the level (no URL, output or buffer fields); the Stop button of a stream player is red, not blue with red text.
+
 ## [0.1.0] - 2026-12-12
 
 First release for the platform: multi-track cue-list and cartwall players on MXL audio flows with NMOS IS-04/IS-05, edit and show mode, web UI (English and German), own web page per player, stream player, open API. Reviewed against the specification and run in the platform lab; the findings of that review are fixed below. Not yet tried on real audio hardware.
