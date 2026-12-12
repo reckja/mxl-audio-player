@@ -228,7 +228,8 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card.st .sfill{height:6px;background:var(--raised2);border-radius:3px;overflow:hidden;flex:1 1 120px}
 .card.st .sfill>i{display:block;height:100%;width:0;background:var(--run);transition:width .2s}
 .card.st .slvl{flex:2 1 200px;display:flex;gap:8px;align-items:center}
-.card.st .slvl input{flex:1}
+.card.st .slvl input{flex:1;min-width:60px}
+.card.st .slvl>span{white-space:nowrap}
 .card.st.missing{border-color:#d3342b}
 .cmain{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
 button.go{width:132px;height:96px;font-size:34px;font-weight:800;letter-spacing:.1em;background:var(--go);border-color:var(--go-line);color:#fff;flex-direction:column;gap:2px;border-radius:12px}
@@ -2028,6 +2029,8 @@ function createStream(p) {
       <div class="srow"><span class="sstat" data-r="stat"></span><div class="sfill" title="Audio in the buffer"><i data-r="fill"></i></div></div>
       <div class="sinfo" data-r="info"></div>
     </div>`;
+  // the own page of a player only plays and sets the level: no URL, output or buffer there
+  if (window.MXL_PAGE) el.querySelector('.srow').style.display = 'none';
   const refs = {};
   $$('[data-r]', el).forEach(n => { refs[n.dataset.r] = n; });
   const base = `/players/${p.id}`;
@@ -2078,6 +2081,7 @@ function paintStream(c, p) {
   txt(r.play, run ? 'Stop' : 'Play');
   r.play.dataset.act = run ? 'stop' : 'go';
   r.play.classList.toggle('danger', run);
+  r.play.classList.toggle('primary', !run);
   const stat = { idle: 'Stopped', connecting: 'Connecting …', buffering: 'Buffering …', playing: 'Playing' }[ph];
   txt(r.stat, missing ? (s.error || 'stream missing') : stat);
   r.stat.classList.toggle('bad', missing);
