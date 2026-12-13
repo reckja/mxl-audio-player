@@ -164,8 +164,16 @@ body.show #top{background:var(--show-head)}
 #panic.fired{animation:flash .5s}
 @keyframes flash{0%{box-shadow:0 0 0 0 var(--panic-flash)}100%{box-shadow:0 0 0 18px transparent}}
 #tools{display:contents}
+/* header buttons: an icon, the label only in the menu of small screens (the title stays as tooltip) */
+#top button .bl,.toolbar #btnAddPlayer .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#top #tools>button,#top>#btnLib{min-width:38px;padding:0 9px;gap:6px}
+#top button .i{width:19px;height:19px}
+.toolbar #btnAddPlayer{gap:6px}
+.toolbar #btnAddPlayer .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+@media (max-width:900px){#top.open #tools .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
 .menu-only{display:none}
 #langSwitch button{min-width:44px;padding:0 10px;font-size:12px}
+.langrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 #themeSwitch button{min-width:44px;padding:0 10px;font-size:12px;gap:6px;text-transform:uppercase;letter-spacing:.04em}
 @media (max-width:2199px){#themeSwitch .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#themeSwitch button{padding:0}}
 #langSwitch button[aria-pressed=true],#themeSwitch button[aria-pressed=true]{background:var(--pri);color:var(--pri-fg)}
@@ -293,7 +301,6 @@ body.learning #learnBar{display:flex}
 .cue .num{font:600 14px var(--mono);color:var(--dim);text-align:right}
 .cue .ctext{min-width:0;display:flex;flex-direction:column}
 .cue .cname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
-.cue .cnrow{display:flex;align-items:center;gap:8px;min-width:0}
 .cue .cflags{display:flex;gap:6px;color:var(--dim);align-items:center;flex:none}
 .cue .cflags .i{width:17px;height:17px}
 .cue .cflags .fl{display:inline-flex;align-items:center;gap:2px;font:11px var(--mono)}
@@ -301,7 +308,8 @@ body.learning #learnBar{display:flex}
 .panel .pafter label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
 .panel .pafter input[type=number]{width:72px}
 .cue .cdur{font:13px var(--mono);color:var(--dim);text-align:right}
-.cue .clayers{font-size:12px;line-height:1.3;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cue .clayers{font-size:12px;line-height:1.3;color:var(--dim);display:flex;align-items:center;gap:8px;min-width:0}
+.cue .clt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .cue .cstat{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
 .cue.standby .cstat{color:var(--standby)}
 .cue.running .cstat{color:var(--run)}
@@ -688,27 +696,23 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   <button id="panic" title="Tap twice: stop everything"><span>PANIC</span><small>tap twice</small></button>
   <div class="spacer"></div>
   <div id="conn" class="wait"><i></i><span>connecting …</span></div>
-  <button id="btnLib" aria-pressed="true">Library</button>
+  <button id="btnLib" aria-pressed="true"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><rect width="8" height="18" x="3" y="3" rx="1" /> <path d="M7 3v18" /> <path d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z" /></svg><span class="bl">Library</span></button>
   <button id="btnMenu" class="menu-only" aria-expanded="false" aria-controls="tools" title="More controls" aria-label="Menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   <div id="tools">
-    <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here">Monitor</button>
-    <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer">Downmix</button>
+    <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="bl">Monitor</span></button>
+    <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="m8 6 4-4 4 4" /> <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" /> <path d="m20 22-5-5" /></svg><span class="bl">Downmix</span></button>
     <span id="monCount" hidden title="Browsers currently listening live"></span>
-    <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)">Learn</button>
-    <button id="btnControls" title="MIDI and keyboard assignments">Controls</button>
-    <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues">Waveform</button>
-    <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio">Export show</button>
-    <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)">Load show</button>
+    <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M14 4.1 12 6" /> <path d="m5.1 8-2.9-.8" /> <path d="m6 12-1.9 2" /> <path d="M7.2 2.2 8 5.1" /> <path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z" /></svg><span class="bl">Learn</span></button>
+    <button id="btnControls" title="MIDI and keyboard assignments"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Controls</span></button>
+    <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg><span class="bl">Waveform</span></button>
+    <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
+    <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 12v6" /> <path d="m15 15-3-3-3 3" /></svg><span class="bl">Load show</span></button>
     <input type="file" id="showFile" accept="application/json,.json,application/zip,.zip" hidden>
-    <button id="btnOutputs" class="lock">Outputs / Apply</button>
+    <button id="btnOutputs" class="lock"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z" /> <path d="M17 21v-2" /> <path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10" /> <path d="M21 21v-2" /> <path d="M3 5V3" /> <path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z" /> <path d="M7 5V3" /></svg><span class="bl">Outputs / Apply</span></button>
     <div class="seg" id="themeSwitch" role="group" aria-label="Theme">
       <button data-th="auto" aria-pressed="true" title="Theme: follow the system setting"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg><span class="tl">Auto</span></button>
       <button data-th="light" aria-pressed="false" title="Theme: light"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tl">Light</span></button>
       <button data-th="dark" aria-pressed="false" title="Theme: dark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><span class="tl">Dark</span></button>
-    </div>
-    <div class="seg" id="langSwitch" role="group" aria-label="Language / Sprache" translate="no">
-      <button data-lang="en" aria-pressed="true" title="English">EN</button>
-      <button data-lang="de" aria-pressed="false" title="Deutsch">DE</button>
     </div>
   </div>
 </header>
@@ -732,7 +736,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   <main>
     <div class="toolbar">
       <h2>Player</h2>
-      <button id="btnAddPlayer" class="lock">+ Player</button>
+      <button id="btnAddPlayer" class="lock"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M8 12h8" /> <path d="M12 8v8" /></svg><span class="bl">Player</span></button>
     </div>
     <div id="players"></div>
     <div id="noplayers" hidden></div>
@@ -1454,8 +1458,8 @@ function cueHtml(p, cue, i) {
       <div class="fill"></div>
       <span class="grip edit-only" title="Drag to reorder">${ic('grip')}</span>
       <span class="num">${i + 1}</span>
-      <span class="ctext"><span class="cnrow"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span><span class="cflags">${cueFlags(cue)}</span></span>
-        <span class="clayers" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span></span>
+      <span class="ctext"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span>
+        <span class="clayers"><span class="clt" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span><span class="cflags">${cueFlags(cue)}</span></span></span>
       <span class="cdur">${dur == null ? '?' : fmtTime(dur / SR)}</span>
       <span class="cstat"></span>
       <span class="cacts">
@@ -4226,8 +4230,11 @@ const Controls = (() => {
   }
   function dialog() {
     startMidi();
-    const m = modal({ title: 'Controls: MIDI and keyboard', cls: 'wide',
-      html: `<p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>
+    const m = modal({ title: 'Controls: language, MIDI and keyboard', cls: 'wide',
+      html: `<div class="langrow"><span>Language / Sprache</span><div class="seg" id="langSwitch" role="group" aria-label="Language / Sprache" translate="no">
+        <button data-lang="en" aria-pressed="${lang === 'en'}" title="English">EN</button>
+        <button data-lang="de" aria-pressed="${lang === 'de'}" title="Deutsch">DE</button></div></div>
+        <p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>
         <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ctlSeekPlay"> <span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
@@ -4386,7 +4393,7 @@ const DE = {
   "Columns": "Spalten",
   "Connection to the preview stream lost": "Verbindung zum Vorhör-Stream verloren",
   "Controls": "Steuerung",
-  "Controls: MIDI and keyboard": "Steuerung: MIDI und Tastatur",
+  "Controls: language, MIDI and keyboard": "Steuerung: Sprache, MIDI und Tastatur",
   "Create": "Anlegen",
   "Create a new bank (page)": "Neue Bank (Seite) anlegen",
   "Create cue": "Cue anlegen",
@@ -4910,7 +4917,7 @@ function initialLang() {
   try { const v = localStorage.getItem(LANG_KEY); if (v === 'en' || v === 'de') return v; } catch (e) { /* storage blocked */ }
   return (navigator.language || '').toLowerCase().startsWith('de') ? 'de' : 'en';
 }
-$('#langSwitch').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== lang) setLang(b.dataset.lang, true); });
+document.addEventListener('click', e => { const b = e.target.closest('#langSwitch [data-lang]'); if (b && b.dataset.lang !== lang) setLang(b.dataset.lang, true); });
 
 /* =====================================================================
  * 10. Boot

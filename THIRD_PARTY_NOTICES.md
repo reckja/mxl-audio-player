@@ -16,6 +16,7 @@ Every third-party library that ends up in the image is listed here with its lice
 | ureq, rustls, rustls-pki-types, webpki-roots | 2.12, see Cargo.lock | MIT or Apache-2.0 (ureq, rustls, rustls-pki-types); CDLA-Permissive-2.0 (webpki-roots, root certificate data) | HTTP and HTTPS client of the stream player |
 | pbkdf2 | 0.12 | MIT or Apache-2.0 | password hash of the own player pages |
 | sha2, zip, tokio-util | see Cargo.lock | MIT or Apache-2.0 | SHA-256 of library files, ZIP packages, streaming files in HTTP responses |
+| Lucide icons (lucide-static 1.91.0, https://lucide.dev) | 1.91.0 | ISC | the icons of the header buttons, copied as inline SVG into `web/index.html` (copyright Lucide Icons and Contributors; the licence text is below) |
 | tracing-subscriber | see Cargo.lock | MIT | log output |
 | uuid, serde_json, libc, tracing | see Cargo.lock | MIT or Apache-2.0 | ids, JSON, system calls, logging |
 
@@ -24,3 +25,11 @@ Code adapted from `LeeO86/mxl-audio-mixer` (MIT, Copyright (c) 2026 Adrian Hilbe
 Planned (not yet used, choose and record in step 1): an audio decoder (for example libsndfile, LGPL, dynamically linked, or pure-Rust decoders), libebur128 or a own implementation for LUFS (MIT).
 
 Code from GPL projects (for example Audacity) must never be copied into this repository.
+
+## Lucide (ISC License)
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
