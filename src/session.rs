@@ -879,7 +879,9 @@ impl Session {
         for (id, p) in &self.players {
             for key in self.player_refs(id, p) {
                 if let Some(d) = wanted.iter().find(|d| d.key == key) {
-                    if d.player.as_deref() != Some(id.as_str()) {
+                    if d.key != crate::ownership::MAIN_LTC_KEY
+                        && d.player.as_deref() != Some(id.as_str())
+                    {
                         return Err(Error::Conflict(format!(
                             "player {:?} uses the output {:?} of another player",
                             p.name, d.label
@@ -1749,9 +1751,20 @@ impl Session {
         outputs: &[OutputDef],
     ) -> Result<(), Error> {
         let mut used = std::collections::BTreeSet::new();
+        let mut main_fps: Option<Fps> = None;
         for (kind, cfg) in players {
             let Some(cfg) = cfg else { continue };
-            if cfg.generator >= MAX_TC || !used.insert(cfg.generator) {
+            // players on the main LTC share one generator (and so one frame rate)
+            let shared = cfg.output == crate::ownership::MAIN_LTC_KEY;
+            if shared {
+                if main_fps.is_some_and(|f| f != cfg.fps) {
+                    return Err(Error::Invalid(
+                        "all players on the main LTC need the same frame rate".into(),
+                    ));
+                }
+                main_fps = Some(cfg.fps);
+            }
+            if cfg.generator >= MAX_TC || (!shared && !used.insert(cfg.generator)) {
                 return Err(Error::Invalid(format!(
                     "timecode generator {} is twice or not below {MAX_TC}",
                     cfg.generator
@@ -1809,7 +1822,15 @@ impl Session {
             .collect();
         Self::check_timecodes(others.iter().map(|(k, c)| (*k, c)), &self.backend.defs())?;
         if let Some(old) = self.player(id)?.timecode.clone() {
-            self.send(Command::TcReset { tc: old.generator })?;
+            let shared = self.players.iter().any(|(k, p)| {
+                k != id
+                    && p.timecode
+                        .as_ref()
+                        .is_some_and(|t| t.generator == old.generator)
+            });
+            if !shared {
+                self.send(Command::TcReset { tc: old.generator })?;
+            }
         }
         self.player_mut(id)?.timecode = cfg;
         Ok(())
@@ -3387,6 +3408,67 @@ mod timecode_tests {
         );
         wait(|| tc(&s).0.starts_with("10:00:00:"));
         s.stop("p1").unwrap();
+    }
+
+    fn main_cfg(mode: TcMode, start: &str) -> TimecodeCfg {
+        TimecodeCfg {
+            generator: 3,
+            output: crate::ownership::MAIN_LTC_KEY.into(),
+            ..cfg(mode, start)
+        }
+    }
+
+    #[test]
+    fn players_share_the_main_ltc_and_the_last_started_drives_it() {
+        let (mut s, _d, _r) = with_ltc();
+        let main_ltc = OutputDef {
+            ltc: Some(3),
+            ..out(crate::ownership::MAIN_LTC_KEY, 1)
+        };
+        s.apply_outputs(&[
+            out("main", 2),
+            out("aux", 1),
+            ltc_out("p1-ltc", 2),
+            main_ltc,
+        ])
+        .unwrap();
+        s.create_player("p2", "Q").unwrap();
+        s.clips().load("long.wav").unwrap();
+        for id in ["p1", "p2"] {
+            s.set_cues(id, vec![cue("a", "long.wav", "main")]).unwrap();
+        }
+        s.set_timecode("p1", Some(main_cfg(TcMode::Follow, "10:00:00:00")))
+            .unwrap();
+        // the second player shares the generator
+        s.set_timecode("p2", Some(main_cfg(TcMode::Follow, "20:00:00:00")))
+            .unwrap();
+        // but not with another frame rate
+        let mut odd = main_cfg(TcMode::Follow, "20:00:00:00");
+        odd.fps = Fps::F30;
+        assert!(matches!(
+            s.set_timecode("p2", Some(odd)),
+            Err(Error::Invalid(_))
+        ));
+        s.start("p1", None, false).unwrap();
+        wait(|| tc(&s).1);
+        assert!(tc(&s).0.starts_with("10:00:"), "{}", tc(&s).0);
+        s.start("p2", None, false).unwrap();
+        wait(|| {
+            s.snapshot().players[1]
+                .timecode
+                .as_ref()
+                .is_some_and(|t| t.value.starts_with("20:00:"))
+        });
+        // the first player ends: the generator keeps running for the second
+        s.stop("p1").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let snap = s.snapshot();
+        let t = snap.players[1].timecode.as_ref().unwrap();
+        assert!(t.running && t.value.starts_with("20:00:"), "{}", t.value);
+        s.stop("p2").unwrap();
+        // leaving the main LTC does not reset it for the other player
+        s.set_timecode("p1", None).unwrap();
+        s.set_timecode("p2", None).unwrap();
     }
 
     #[test]

@@ -35,6 +35,8 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 | Pan | Pan | Panning of the player: off, fixed position or over time |
 | TC | Timecode | Timecode and LTC output of this player |
 
+The Timecode dialog (and the wizard) lets a player send its LTC on **its own output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
+
 In the Timecode dialog, mode *Follows playback* has a field **Delay (s)** (0–600): the LTC then runs that many seconds behind the cue. It starts at the start value minus the delay and reaches the start value after the delay, so the cue and the timecode can be shifted without moving the audio.
 | Web | Web | Own web page of the player: on or off, port, password |
 | Pencil | Rename | Rename the player |
