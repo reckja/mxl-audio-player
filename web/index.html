@@ -687,7 +687,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   body{grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr)}
   #learnBar,#timingWarn{grid-column:2}
   #work{grid-column:2;grid-row:3}
-  #meters{grid-column:3;grid-row:1 / span 3;width:272px;flex-direction:column;align-items:stretch;gap:8px;overflow-x:hidden;overflow-y:auto;border-top:0;border-left:1px solid var(--line);padding:10px 10px max(8px,env(safe-area-inset-bottom))}
+  #meters{grid-column:3;grid-row:1 / span 3;width:var(--mw,200px);flex-direction:column;align-items:stretch;gap:8px;overflow-x:hidden;overflow-y:auto;border-top:0;border-left:1px solid var(--line);padding:10px 10px max(8px,env(safe-area-inset-bottom))}
   #meters .mframe{width:100%;padding:6px 8px}
     #meters .mgrp{width:auto;max-width:100%}
   #meters .mgrp .ml,#meters .mroute{max-width:100%}
@@ -3941,6 +3941,9 @@ function renderMeterGroups() {
   if (!S.outputs.length) { meterBox.innerHTML = '<span class="none">No outputs</span>'; return; }
   const scale = [0, -12, -24, -40, -60];
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
+  // The column is as wide as its widest output needs (at most 12 meters in a line), but not narrower than six meters
+  const widest = Math.min(12, Math.max(6, ...S.outputs.map(o => o.channels)));
+  meterBox.style.setProperty('--mw', (widest * 18 + 52) + 'px');
   const bar = '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>';
   const rows = (n, names) => `<div class="mbars">${bar.repeat(n)}</div>
       <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;

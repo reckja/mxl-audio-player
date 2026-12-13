@@ -233,6 +233,8 @@ impl Outputs {
                         .map_err(|e| format!("NMOS: {e}"))?;
                     if let Some(p) = self.published.get_mut(&def.key) {
                         p.def.label = def.label.clone();
+                        p.def.player = def.player.clone();
+                        p.def.kind = def.kind.clone();
                     }
                     report.relabelled.push(def.key.clone());
                 }
