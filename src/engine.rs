@@ -982,6 +982,43 @@ impl Core {
                     let mon_at = group.map_or(0, |g| g * 2 * commit);
                     let (mon_l, mon_r) =
                         self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
+                    if !layer.bal.is_empty() && out.channels == 2 {
+                        // pan curve on a stereo output: a mono layer is panned (constant power,
+                        // -3 dB in the middle), a stereo layer gets a balance (the far side is
+                        // turned down, the near side stays)
+                        let stereo = layer.width() >= 2;
+                        let src =
+                            |c: usize| layer.channels.as_ref().map_or(c, |m| usize::from(m[c]));
+                        for k in k0..k1 {
+                            let off = pos + k - done - lstart;
+                            let frame = layer.in_frame + off as usize;
+                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                            let p = bal_pos(&layer.bal, off);
+                            let (l, r) = if stereo {
+                                (
+                                    layer.clip.data[frame * clip_ch + src(0)]
+                                        * g
+                                        * (1.0 - p).min(1.0),
+                                    layer.clip.data[frame * clip_ch + src(1)]
+                                        * g
+                                        * (1.0 + p).min(1.0),
+                                )
+                            } else {
+                                let (s, c) = ((p + 1.0) * std::f32::consts::FRAC_PI_4).sin_cos();
+                                let v = layer.clip.data[frame * clip_ch + src(0)] * g;
+                                (v * c, v * s)
+                            };
+                            if !live_muted {
+                                out.buf[k as usize] += l;
+                                out.buf[commit + k as usize] += r;
+                            }
+                            if monitored {
+                                mon_l[k as usize] += l * dml[0] + r * dml[1];
+                                mon_r[k as usize] += l * dmr[0] + r * dmr[1];
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(pan) = &layer.pan {
                         // placed on the speakers: gains at the start and the end of this part of
                         // the block, in between they move linearly
@@ -1148,6 +1185,20 @@ fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, a
         g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
     }
     g
+}
+
+/// Position (-1 left to 1 right) of a pan curve at frame `off` of the played range: a straight
+/// line between the points, the first and last value outside. No allocation.
+fn bal_pos(bal: &[(u32, f32)], off: i64) -> f32 {
+    let i = bal.partition_point(|k| i64::from(k.0) <= off);
+    if i == 0 {
+        return bal[0].1;
+    }
+    if i == bal.len() {
+        return bal[i - 1].1;
+    }
+    let (a, b) = (bal[i - 1], bal[i]);
+    a.1 + (b.1 - a.1) * (off - i64::from(a.0)) as f32 / (b.0 - a.0) as f32
 }
 
 /// Gain (linear) of an envelope at frame `off` of the played range: a straight line in dB
@@ -1739,6 +1790,71 @@ mod tests {
         assert!(s[4] > 0.0 && s[4] < 1.0, "fade starts at the layer: {s:?}");
         assert!(s[6..10].iter().all(|v| (*v - 1.0).abs() < 1e-6), "{s:?}");
         assert!(s[10..].iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn a_pan_curve_moves_a_mono_layer_from_left_to_right_with_constant_power() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(steady(COMMIT), 0);
+        layer.bal = vec![(0, -1.0), (COMMIT as u32 - 1, 1.0)];
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        let blocks = out.lock().unwrap();
+        let b = &blocks[0].1;
+        let (l, r) = b.split_at(COMMIT);
+        assert!(
+            (l[0] - 1.0).abs() < 1e-5 && r[0].abs() < 1e-5,
+            "starts on the left"
+        );
+        assert!(
+            l[COMMIT - 1].abs() < 1e-5 && (r[COMMIT - 1] - 1.0).abs() < 1e-5,
+            "ends on the right"
+        );
+        for k in 0..COMMIT {
+            assert!(
+                (l[k] * l[k] + r[k] * r[k] - 1.0).abs() < 1e-4,
+                "constant power at {k}"
+            );
+            if k > 0 {
+                assert!(l[k] < l[k - 1] && r[k] > r[k - 1], "it moves");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pan_curve_on_a_stereo_layer_is_a_balance() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let clip = Arc::new(Clip::new(2, vec![1.0; 2 * COMMIT]).unwrap());
+        let mut layer = LayerSpec::new(clip, 0);
+        layer.bal = vec![(0, 0.5)];
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        let blocks = out.lock().unwrap();
+        let (l, r) = blocks[0].1.split_at(COMMIT);
+        assert!((l[0] - 0.5).abs() < 1e-6, "the left side is turned down");
+        assert!((r[0] - 1.0).abs() < 1e-6, "the right side stays");
     }
 
     #[test]
