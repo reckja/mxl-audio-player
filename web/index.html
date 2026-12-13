@@ -2715,22 +2715,10 @@ async function panModeDialog(pid) {
   $('#panMode', m.root).value = p.panning || 'off';
 }
 
-/** Surround pan of one layer, like the mixer's dialog: speaker ring, puck, spread, divergence, LFE. Static: one
- *  position; timed: key points on a time axis from the start (left) to the end (right). */
-async function layerPanDialog(p, i, j) {
-  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
-  const l = p.cues[i].layers[j], timed = p.panning === 'timed';
-  const out = outputOf(l.output), lay = out && PAN_LAYOUTS[out.channels];
-  if (!lay) { toast(`Output «${out ? out.label : l.output}» has ${out ? out.channels : '?'} channels: panning needs 3, 6, 8, 10 or 12.`, 'err'); return; }
-  const f = lib.map[l.file], total = f ? (l.out_frame != null ? l.out_frame : f.frames) - (l.in_frame || 0) : 0;
-  let keys = (l.pan && l.pan.length ? l.pan : [PAN_KEY0]).map(k => ({ ...PAN_KEY0, ...k }));
-  let sel = 0;
-  const R = 100, CX = 150, CY = 130, NS = 'http://www.w3.org/2000/svg';
-  const hasH = lay.height.length > 0;
-  const pt = (az, r) => [CX + r * Math.sin(az * Math.PI / 180), CY - r * Math.cos(az * Math.PI / 180)];
-  const m = modal({ title: `Surround pan: ${baseName(l.file)} → ${out.label} (${out.channels} ch)`, cls: 'wide',
-    html: `<div id="panTl"></div>
-      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+/** The surround pan widget (ring with puck, height, spread, divergence, LFE) shared by the layer dialog and the
+ *  point popup of the waveform editor. `cur()` returns the key being edited; `others()` the azimuths of other points. */
+function panPadHtml(hasH) {
+  return `<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
         <svg id="panRing" width="300" height="260" viewBox="0 0 300 260" style="touch-action:none;flex:none;max-width:100%;height:auto"></svg>
         ${hasH ? '<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">Height<input type="range" id="panEl" min="0" max="90" step="1" orient="vertical" style="writing-mode:vertical-lr;direction:rtl;height:150px"><span id="panElv" class="mono"></span></label>' : ''}
         <div style="flex:1;min-width:220px;display:grid;gap:10px">
@@ -2739,12 +2727,11 @@ async function layerPanDialog(p, i, j) {
           <label>LFE <span id="panLfv" class="mono"></span><input type="range" id="panLf" min="-100" max="10" step="1"></label>
           <label class="chk"><input type="checkbox" id="panLo"> LFE only</label>
           <div class="small" id="panAz"></div>
-        </div></div>`,
-    buttons: [{ label: 'Cancel', value: null },
-      { label: 'Pan off', onclick: () => { editCues(p.id, cues => { delete cues[i].layers[j].pan; }); m.close(true); } },
-      { label: 'Save', cls: 'primary', onclick: save }] });
-  const root = m.root, $r = id => $(id, root);
-  const cur = () => keys[sel];
+        </div></div>`;
+}
+function panPad(root, lay, cur, { others = () => [], onChange = () => {} } = {}) {
+  const R = 100, CX = 150, CY = 130, NS = 'http://www.w3.org/2000/svg', $r = id => $(id, root), hasH = lay.height.length > 0;
+  const pt = (az, r) => [CX + r * Math.sin(az * Math.PI / 180), CY - r * Math.cos(az * Math.PI / 180)];
   function mk(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
   function drawRing() {
     const svg = $r('#panRing'); svg.innerHTML = '';
@@ -2755,19 +2742,7 @@ async function layerPanDialog(p, i, j) {
       const t = mk('text', { x, y: y + 20, 'text-anchor': 'middle', fill: 'var(--dim)', 'font-size': 11 }, svg); t.textContent = n; }
     const k = cur(), [px, py] = pt(k.azimuth_deg, R), rr = 9 + k.spread_pct * 0.2;
     mk('circle', { id: 'panPuck', cx: px, cy: py, r: rr, fill: 'var(--edit)', 'fill-opacity': .85, stroke: 'var(--pri-fg)', 'stroke-width': 2, style: 'cursor:grab' }, svg);
-    if (timed && keys.length > 1) {   // the path of all key points
-      keys.forEach((q, n) => { if (n !== sel) { const [x, y] = pt(q.azimuth_deg, R); mk('circle', { cx: x, cy: y, r: 4, fill: 'none', stroke: 'var(--edit)' }, svg); } });
-    }
-  }
-  function drawTl() {
-    const tl = $r('#panTl');
-    if (!timed) { tl.innerHTML = ''; return; }
-    tl.innerHTML = `<div style="position:relative;height:34px;margin:4px 30px 6px;border-bottom:2px solid var(--line2)">
-      ${keys.map((k, n) => `<button data-sel="${n}" class="${n === sel ? 'primary' : ''}" style="position:absolute;left:${total ? Math.min(100, k.frame / total * 100) : n * 100 / Math.max(1, keys.length - 1)}%;transform:translateX(-50%);min-width:30px;padding:2px 6px">${n === 0 ? 'Start' : n === keys.length - 1 ? 'End' : n + 1}</button>`).join('')}</div>
-      <div class="form" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:8px">
-        <label>Time (s)<input type="number" id="panT" step="0.01" min="0" value="${(cur().frame / SR).toFixed(2)}" style="width:100px"></label>
-        <button id="panAdd">+ Point</button><button id="panDel" class="danger" ${keys.length < 2 ? 'disabled' : ''}>Delete point</button>
-        <span class="small">Start on the left, end on the right; any number of steps in between.</span></div>`;
+    for (const az of others()) { const [x, y] = pt(az, R); mk('circle', { cx: x, cy: y, r: 4, fill: 'none', stroke: 'var(--edit)' }, svg); }   // the path of the other points
   }
   function paintVals() {
     const k = cur();
@@ -2777,11 +2752,11 @@ async function layerPanDialog(p, i, j) {
     txt($r('#panAz'), `Azimuth ${Math.round(k.azimuth_deg)}° (center 0°, right positive)`);
     if (hasH) { $r('#panEl').value = k.elevation_deg; txt($r('#panElv'), Math.round(k.elevation_deg) + '°'); }
   }
-  const all = () => { drawTl(); drawRing(); paintVals(); };
+  const redraw = () => { drawRing(); paintVals(); };
   const ring = $r('#panRing');
   const move = e => {
     const b = ring.getBoundingClientRect(), x = e.clientX - b.left - CX * b.width / 300, y = e.clientY - b.top - CY * b.height / 260;
-    cur().azimuth_deg = Math.round(Math.atan2(x, -y) * 180 / Math.PI); drawRing(); paintVals();
+    cur().azimuth_deg = Math.round(Math.atan2(x, -y) * 180 / Math.PI); redraw(); onChange();
   };
   let drag = false;
   ring.addEventListener('pointerdown', e => { drag = true; ring.setPointerCapture(e.pointerId); move(e); });
@@ -2792,11 +2767,59 @@ async function layerPanDialog(p, i, j) {
     const k = cur(), id = e.target.id, v = +e.target.value;
     if (id === 'panSp') k.spread_pct = v; else if (id === 'panDv') k.divergence_pct = v; else if (id === 'panLf') k.lfe_db = v;
     else if (id === 'panEl') k.elevation_deg = v; else if (id === 'panLo') k.lfe_only = e.target.checked;
-    else if (id === 'panT') { k.frame = Math.max(0, Math.round(parseFloat(e.target.value || '0') * SR)); drawTl_keep(); return; }
     else return;
-    drawRing(); paintVals();
+    redraw(); onChange();
   });
-  function drawTl_keep() { /* the time is read on save; keep the field while typing */ }
+  redraw();
+  return { redraw };
+}
+
+/** Popup of the waveform editor: the surround position at one point of the pan curve. Resolves with the edited key,
+ *  'delete' or null (cancel). */
+function panPointDialog(out, lay, key, title, canDelete) {
+  const k = { ...PAN_KEY0, ...key };
+  const m = modal({ title, cls: 'wide', html: panPadHtml(lay.height.length > 0),
+    buttons: [{ label: 'Cancel', value: null }, ...(canDelete ? [{ label: 'Delete point', cls: 'danger', value: 'delete' }] : []),
+      { label: 'OK', cls: 'primary', onclick: () => m.close(k) }] });
+  panPad(m.root, lay, () => k);
+  return m.done;
+}
+
+/** Surround pan of one layer, like the mixer's dialog: speaker ring, puck, spread, divergence, LFE. Static: one
+ *  position; timed: key points on a time axis from the start (left) to the end (right). */
+async function layerPanDialog(p, i, j) {
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
+  const l = p.cues[i].layers[j], timed = p.panning === 'timed';
+  const out = outputOf(l.output), lay = out && PAN_LAYOUTS[out.channels];
+  if (!lay) { toast(`Output «${out ? out.label : l.output}» has ${out ? out.channels : '?'} channels: panning needs 3, 6, 8, 10 or 12.`, 'err'); return; }
+  const f = lib.map[l.file], total = f ? (l.out_frame != null ? l.out_frame : f.frames) - (l.in_frame || 0) : 0;
+  let keys = (l.pan && l.pan.length ? l.pan : [PAN_KEY0]).map(k => ({ ...PAN_KEY0, ...k }));
+  let sel = 0;
+  const hasH = lay.height.length > 0;
+  const m = modal({ title: `Surround pan: ${baseName(l.file)} → ${out.label} (${out.channels} ch)`, cls: 'wide',
+    html: `<div id="panTl"></div>
+      ${panPadHtml(hasH)}`,
+    buttons: [{ label: 'Cancel', value: null },
+      { label: 'Pan off', onclick: () => { editCues(p.id, cues => { delete cues[i].layers[j].pan; }); m.close(true); } },
+      { label: 'Save', cls: 'primary', onclick: save }] });
+  const root = m.root, $r = id => $(id, root);
+  const cur = () => keys[sel];
+  const pad = panPad(root, lay, cur, { others: () => timed ? keys.filter((q, n) => n !== sel).map(q => q.azimuth_deg) : [] });
+  function drawTl() {
+    const tl = $r('#panTl');
+    if (!timed) { tl.innerHTML = ''; return; }
+    tl.innerHTML = `<div style="position:relative;height:34px;margin:4px 30px 6px;border-bottom:2px solid var(--line2)">
+      ${keys.map((k, n) => `<button data-sel="${n}" class="${n === sel ? 'primary' : ''}" style="position:absolute;left:${total ? Math.min(100, k.frame / total * 100) : n * 100 / Math.max(1, keys.length - 1)}%;transform:translateX(-50%);min-width:30px;padding:2px 6px">${n === 0 ? 'Start' : n === keys.length - 1 ? 'End' : n + 1}</button>`).join('')}</div>
+      <div class="form" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:8px">
+        <label>Time (s)<input type="number" id="panT" step="0.01" min="0" value="${(cur().frame / SR).toFixed(2)}" style="width:100px"></label>
+        <button id="panAdd">+ Point</button><button id="panDel" class="danger" ${keys.length < 2 ? 'disabled' : ''}>Delete point</button>
+        <span class="small">Start on the left, end on the right; any number of steps in between.</span></div>`;
+  }
+  const all = () => { drawTl(); pad.redraw(); };
+  root.addEventListener('input', e => {
+    if (e.target.id !== 'panT') return;
+    cur().frame = Math.max(0, Math.round(parseFloat(e.target.value || '0') * SR));   // the time is read on save
+  });
   root.addEventListener('click', e => {
     const b = e.target.closest('[data-sel]');
     if (b) { sel = +b.dataset.sel; all(); return; }
@@ -3190,16 +3213,22 @@ function drawWave(cv, o) {
     g.strokeStyle = colour; g.lineWidth = active ? 2 : 1.4; g.globalAlpha = active || !o.envOn ? 1 : 0.45; g.stroke(); g.globalAlpha = 1;
     if (o.envOn && active) ks.forEach(k => {
       const x = X(k.f); if (x < -8 || x > w + 8) return;
-      g.beginPath(); g.arc(x, yOf(k.db), 5, 0, 7);
-      g.fillStyle = o.envKeys[o.envSel] === k ? CC.handleLine : CC.handle; g.fill(); g.lineWidth = 2; g.strokeStyle = CC.handleLine; g.stroke();
+      const on = o.envKeys[o.envSel] === k;     // the selected point is bigger with a dark outline
+      g.beginPath(); g.arc(x, yOf(k.db), on ? 7 : 5, 0, 7);
+      g.fillStyle = CC.handle; g.fill(); g.lineWidth = on ? 3 : 2; g.strokeStyle = on ? CC.lab : CC.handleLine; g.stroke();
     });
   };
-  if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, o.cm === 'pan' ? h / 2 : 3 + (h - 6) * 12 / 72, w, 1); }
+  if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, o.cm === 'gain' ? 3 + (h - 6) * 12 / 72 : h / 2, w, 1); }
   drawCurve(o.panKeys, v => 3 + (h - 6) * (v + 1) / 2, '#3b9bd6', o.cm === 'pan');
-  drawCurve(o.gainKeys, db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72, CC.fade, o.cm !== 'pan');
+  drawCurve(o.spKeys, az => 3 + (h - 6) * (az + 180) / 360, '#8a63d2', o.cm === 'sp');
+  drawCurve(o.gainKeys, db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72, CC.fade, o.cm === 'gain');
+  if (o.envOn && o.cm === 'sp') {
+    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.lab; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('−180° rear', 40, 4);
+    g.textBaseline = 'middle'; g.fillText('0° front', 40, h / 2 - 8); g.textBaseline = 'bottom'; g.fillText('+180° rear', 40, h - 4);
+  }
   if (o.envOn && o.cm === 'pan') {
-    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.flagText; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('L', 6, 4);
-    g.textBaseline = 'bottom'; g.fillText('R', 6, h - 4);
+    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.lab; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('L', 40, 4);
+    g.textBaseline = 'bottom'; g.fillText('R', 40, h - 4);
   }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
   if (o.handles) {
@@ -3306,8 +3335,14 @@ async function openLayerEditor(t) {
   E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
   E.bal = (L0.balance || []).map(k => ({ f: E.inF + k.frame, db: k.pos }));       // the pan position is kept in `db` too
   const outDef = S.outputs.find(o => o.key === L0.output);
-  const canPan = !!outDef && outDef.channels === 2 && !(L0.pan && L0.pan.length);
-  const pts = () => E.cm === 'pan' ? E.bal : E.env;
+  // surround position over time (azimuth is kept in `db` for the drawing, the whole position in `key`)
+  E.sp = (L0.pan || []).map(k => ({ f: E.inF + (k.frame | 0), db: k.azimuth_deg || 0, key: { ...PAN_KEY0, ...k } }));
+  const spLay = outDef && PAN_LAYOUTS[outDef.channels];
+  const canBal = !!outDef && outDef.channels === 2 && !(L0.pan && L0.pan.length);
+  const canSp = !!spLay && p.panning !== 'off' && fmeta.channels <= 2 && !(L0.balance && L0.balance.length);
+  const canPan = canBal || canSp, panMode = canSp ? 'sp' : 'pan';
+  const spMax = p.panning === 'static' ? 1 : 64;
+  const pts = () => E.cm === 'pan' ? E.bal : E.cm === 'sp' ? E.sp : E.env;
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
   let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
@@ -3321,6 +3356,12 @@ async function openLayerEditor(t) {
       .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
     upd.balance = E.bal.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), pos: k.db }))
       .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
+    if (canSp) {
+      const sp = E.sp.filter(k => p.panning === 'static' || (k.f >= E.inF && k.f <= E.outF)).sort((a, b) => a.f - b.f)
+        .map(k => ({ ...k.key, azimuth_deg: k.db, frame: p.panning === 'static' ? 0 : Math.round(k.f - E.inF) }))
+        .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
+      upd.pan = sp.length ? sp : null;
+    }
     return upd;
   };
 
@@ -3406,7 +3447,7 @@ async function openLayerEditor(t) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, gainKeys: E.env, panKeys: E.bal, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
     drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
@@ -3481,12 +3522,13 @@ async function openLayerEditor(t) {
     setVal(R('edOff'), E.off);
     R('edSplit').disabled = t.kind !== 'cue' || E.cursor == null || E.cursor < E.inF + WF_MINLEN || E.cursor > E.outF - WF_MINLEN;
     R('edEnv').setAttribute('aria-pressed', String(E.envOn && E.cm === 'gain'));
-    R('edPanC').setAttribute('aria-pressed', String(E.envOn && E.cm === 'pan')); R('edPanC').disabled = !canPan;
+    R('edPanC').setAttribute('aria-pressed', String(E.envOn && E.cm !== 'gain')); R('edPanC').disabled = !canPan;
+    R('edPanC').title = canPan ? 'Pan over time: click to add a point, drag a point, double-click to delete it (surround: click a point to set the whole position)' : spLay && p.panning === 'off' ? 'Turn on panning for this player first (player menu → Panning)' : 'Pan over time needs a mono or stereo file on a stereo or surround output';
     R('edEnvClr').disabled = !pts().length;
-    const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length && !E.bal.length;
-    const kk = pts()[envSel], pv = v => E.cm === 'pan' ? (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100) + ' %') : (v <= -100 ? '−∞ dB' : dbStr(v) + ' dB');
+    const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length && !E.bal.length && !E.sp.length;
+    const kk = pts()[envSel], pv = v => E.cm === 'sp' ? Math.round(v) + '° (click the point for the whole position)' : E.cm === 'pan' ? (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100) + ' %') : (v <= -100 ? '−∞ dB' : dbStr(v) + ' dB');
     et.textContent = envSel >= 0 && kk ? `Point ${envSel + 1}: ${fmtHMS(kk.f / SR)} · ${pv(kk.db)}`
-      : pts().length ? `${pts().length} point${pts().length > 1 ? 's' : ''} in the ${E.cm === 'pan' ? 'pan' : 'level'} curve` : 'Click in the played range to add a point.';
+      : pts().length ? `${pts().length} point${pts().length > 1 ? 's' : ''} in the ${E.cm === 'gain' ? 'level' : 'pan'} curve` : 'Click in the played range to add a point.';
     normPreview();
     redraw();
   }
@@ -3560,9 +3602,13 @@ async function openLayerEditor(t) {
   const panY = v => 3 + (wave.clientHeight - 6) * (v + 1) / 2;
   const panV = y => { const v = clamp((y - 3) / Math.max(1, wave.clientHeight - 6) * 2 - 1, -1, 1); return Math.abs(v) < 0.04 ? 0 : Math.round(v * 50) / 50; };
   const envY0 = db => 3 + (wave.clientHeight - 6) * (ENV_TOP - Math.max(ENV_BOT, db)) / (ENV_TOP - ENV_BOT);
-  const envY = v => E.cm === 'pan' ? panY(v) : envY0(v);
+  const azY = v => 3 + (wave.clientHeight - 6) * (v + 180) / 360;
+  const azV = y => { const v = clamp(Math.round((y - 3) / Math.max(1, wave.clientHeight - 6) * 360 - 180), -180, 180); return Math.abs(v) < 6 ? 0 : v; };
+  const envY = v => E.cm === 'pan' ? panY(v) : E.cm === 'sp' ? azY(v) : envY0(v);
   const envDb0 = y => { const d = ENV_TOP - (y - 3) / Math.max(1, wave.clientHeight - 6) * (ENV_TOP - ENV_BOT); return d <= ENV_BOT + 0.8 ? -100 : clamp(Math.round(d * 2) / 2, ENV_BOT, ENV_TOP); };
-  const envDb = y => E.cm === 'pan' ? panV(y) : envDb0(y);
+  const envDb = y => E.cm === 'pan' ? panV(y) : E.cm === 'sp' ? azV(y) : envDb0(y);
+  // set the value of a point (for a surround point also its azimuth)
+  const setV = (k, v) => { k.db = v; if (k.key) k.key.azimuth_deg = v; };
   const hit = (x, y, touch) => {
     const tol = touch ? 24 : 10;
     if (E.envOn) {
@@ -3594,7 +3640,7 @@ async function openLayerEditor(t) {
       return;
     }
     const what = hit(p.x, p.y, e.pointerType !== 'mouse');
-    drag = { what, id: e.pointerId, x0: p.x, from0: view.from, moved: false };
+    drag = { what, id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false };
     if (what) normMsg = '';
     if (what && what.startsWith('ep:')) { envSel = +what.slice(3); sync(); }
   });
@@ -3614,6 +3660,7 @@ async function openLayerEditor(t) {
     }
     if (!drag || drag.id !== e.pointerId) return;
     if (Math.abs(p.x - drag.x0) > 4) drag.moved = true;
+    if (Math.hypot(p.x - drag.x0, p.y - drag.y0) > 4) drag.pmoved = true;
     const f = clamp(fx(p.x), 0, frames);
     switch (drag.what) {
       case 'in': setIn(f); sync(); break;
@@ -3624,19 +3671,29 @@ async function openLayerEditor(t) {
         if (drag.what && drag.what.startsWith('ep:')) {
           const P = pts(), i = +drag.what.slice(3), k = P[i];
           const lo = i > 0 ? P[i - 1].f + 48 : E.inF, hi = i < P.length - 1 ? P[i + 1].f - 48 : E.outF;
-          k.f = Math.round(clamp(f, lo, Math.max(lo, hi))); k.db = envDb(p.y); envSel = i; sync();
+          k.f = Math.round(clamp(f, lo, Math.max(lo, hi))); setV(k, envDb(p.y)); envSel = i; sync();
           break;
         }
         if (drag.moved) { const dx = p.x - drag.x0; setView(drag.from0 - dx / W() * span(), drag.from0 - dx / W() * span() + span()); }
     }
   });
+  /** The popup with the whole surround position of one point. */
+  const editSp = async i => {
+    const k = E.sp[i]; if (!k) return;
+    const r = await panPointDialog(outDef, spLay, k.key, `Surround pan at ${fmtHMS((k.f - E.inF) / SR)}`, p.panning !== 'static');
+    if (r === 'delete') { E.sp.splice(i, 1); envSel = -1; } else if (r) { k.key = r; k.db = r.azimuth_deg; envSel = i; }
+    sync();
+  };
   const up = e => {
     if (!ptrs.has(e.pointerId)) return;
     const p = posOf(e);
+    if (drag && drag.id === e.pointerId && drag.what && drag.what.startsWith('ep:') && !drag.pmoved && E.cm === 'sp' && e.type === 'pointerup') editSp(+drag.what.slice(3));
     if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
       const f = clamp(Math.round(fx(p.x)), 0, frames);
-      if (E.envOn && f >= E.inF && f <= E.outF && pts().length < 64 && !pts().some(k => Math.abs(k.f - f) < 48)) {
-        const P = pts(); P.push({ f, db: envDb(p.y) }); P.sort((a, b) => a.f - b.f); envSel = P.findIndex(k => k.f === f); sync();
+      if (E.envOn && f >= E.inF && f <= E.outF && pts().length < (E.cm === 'sp' ? spMax : 64) && !pts().some(k => Math.abs(k.f - f) < 48)) {
+        const P = pts(), v = envDb(p.y), pt = { f, db: v };
+        if (E.cm === 'sp') { const prev = [...P].reverse().find(k => k.f < f) || P[0]; pt.key = { ...(prev ? prev.key : PAN_KEY0), azimuth_deg: v }; }
+        P.push(pt); P.sort((a, b) => a.f - b.f); envSel = P.findIndex(k => k.f === f); sync();
       } else if (!E.envOn) { E.cursor = f; sync(); }
     }
     ptrs.delete(e.pointerId);
@@ -3682,18 +3739,26 @@ async function openLayerEditor(t) {
       delete A.env; delete B.env; delete A.balance; delete B.balance;
       const [ga, gb] = cutCurve(upd.env, 'db'); if (ga) { A.env = ga; B.env = gb; }
       const [pa, pb] = cutCurve(upd.balance, 'pos'); if (pa) { A.balance = pa; B.balance = pb; }
+      if (upd.pan && upd.pan.length > 1) {                 // surround points: every number moves in a straight line, the flags stay
+        const ks = upd.pan, at = c - E.inF;
+        const j = ks.findIndex(k => k.frame >= at);
+        const lerp = (a, b, t) => ({ ...a, ...Object.fromEntries(['azimuth_deg', 'elevation_deg', 'spread_pct', 'divergence_pct', 'lfe_db'].map(n => [n, a[n] + (b[n] - a[n]) * t])) });
+        const mid = j < 0 ? ks[ks.length - 1] : j === 0 ? ks[0] : lerp(ks[j - 1], ks[j], (at - ks[j - 1].frame) / (ks[j].frame - ks[j - 1].frame));
+        A.pan = [...ks.filter(k => k.frame < at), { ...mid, frame: at }];
+        B.pan = [{ ...mid, frame: 0 }, ...ks.filter(k => k.frame > at).map(k => ({ ...k, frame: k.frame - at }))];
+      }
       cues.splice(t.i + 1, 0, { ...JSON.parse(JSON.stringify(cue)), name: cue.name + ' 2', layers: [B] });
       await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(cueBody) });
       await refreshState(); clearTimeout(fetchT); m.close(true);
       toast('Split into two cues', 'ok');
     } catch (e) { m.error(e.message); }
   };
-  const curveBtn = mode => () => { E.envOn = !(E.envOn && E.cm === mode); E.cm = mode; envSel = -1; sync(); };
+  const curveBtn = mode => () => { if (mode === 'pan') mode = panMode; E.envOn = !(E.envOn && E.cm === mode); E.cm = mode; envSel = -1; sync(); };
   R('edEnv').onclick = curveBtn('gain'); R('edPanC').onclick = curveBtn('pan');
-  R('edEnvClr').onclick = () => { if (E.cm === 'pan') E.bal = []; else E.env = []; envSel = -1; sync(); };
+  R('edEnvClr').onclick = () => { if (E.cm === 'pan') E.bal = []; else if (E.cm === 'sp') E.sp = []; else E.env = []; envSel = -1; sync(); };
   wave.addEventListener('dblclick', e => {
     const p = posOf(e), w = hit(p.x, p.y, false);
-    if (w && w.startsWith('ep:')) { pts().splice(+w.slice(3), 1); envSel = -1; sync(); }
+    if (w && w.startsWith('ep:') && E.cm !== 'sp') { pts().splice(+w.slice(3), 1); envSel = -1; sync(); }
   });
   // minimap: drag the window, or jump there
   let mdrag = null;
@@ -4898,6 +4963,7 @@ const DE = {
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
   "Pan curve": "Pan-Kurve",
+  "Surround pan at": "Surround-Pan bei",
   "Pan over time (stereo output): click to add a point, drag a point, double-click to delete it": "Pan über die Zeit (Stereo-Ausgang): klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",
   "Remove all points of the curve being edited": "Alle Punkte der gerade bearbeiteten Kurve entfernen",
   "Repeat list": "Liste wiederholen",
