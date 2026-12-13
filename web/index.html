@@ -1492,7 +1492,7 @@ function layerFrames(l) {
 }
 function cueFrames(c) {
   let m = 0, unknown = false;
-  for (const l of c.layers) { const n = layerFrames(l); if (n == null) unknown = true; else m = Math.max(m, n); }
+  for (const l of c.layers) { const n = layerFrames(l); if (n == null) unknown = true; else m = Math.max(m, n + (l.offset_ms | 0) * 48); }
   return unknown && !m ? null : m;
 }
 
@@ -1870,7 +1870,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
-  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}) });
+  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -3291,13 +3291,22 @@ async function openLayerEditor(t) {
     inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
     fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
     db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
-    env: [], envOn: false,
+    env: [], envOn: false, off: L0.offset_ms | 0,
   };
   E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
   let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
   const running = p.state !== 'stopped' || (p.active && p.active.length);
+
+  const collectUpd = () => {
+    const upd = { in_frame: E.inF > 0 ? E.inF : null, out_frame: E.outF < frames ? E.outF : null, fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, mute: E.mute,
+      offset_ms: clamp(E.off | 0, 0, 3600000) };
+    if (E.gainTouched) upd.gain = dbToGain(E.db);
+    upd.env = E.env.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), db: k.db }))
+      .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
+    return upd;
+  };
 
   const html = `
     <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
@@ -3318,6 +3327,8 @@ async function openLayerEditor(t) {
         <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
           <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out point"></label>
           <label>Length<span class="mono ro" id="edLen"></span></label></div>
+        <div class="frow3"><label title="The layer starts this long after the start of the cue (silence in front of it)">Start delay (ms)<input type="number" id="edOff" min="0" max="3600000" step="10"></label>
+          <label>&nbsp;<button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split at cursor</button></label></div>
         </div>
       <div class="edbox"><h4>Fades and curve</h4>
         <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
@@ -3341,10 +3352,7 @@ async function openLayerEditor(t) {
     { label: 'Cancel', value: false },
     { label: 'Save', cls: 'primary', onclick: async (m, btn) => {
       if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
-      const upd = { in_frame: E.inF > 0 ? E.inF : null, out_frame: E.outF < frames ? E.outF : null, fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, mute: E.mute };
-      if (E.gainTouched) upd.gain = dbToGain(E.db);
-      upd.env = E.env.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), db: k.db }))
-        .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
+      const upd = collectUpd();
       m.error(''); btn.disabled = true;
       try { if (await saveLayerEdit(t, L0.file, upd)) { clearTimeout(fetchT); m.close(true); } else btn.disabled = false; }
       catch (e) { m.error(e.message); btn.disabled = false; }
@@ -3454,6 +3462,8 @@ async function openLayerEditor(t) {
     if (normMsg) w.push(['', normMsg]);
     const html = w.map(x => `<div class="${x[0]}">${esc(x[1])}</div>`).join('');
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
+    setVal(R('edOff'), E.off);
+    R('edSplit').disabled = t.kind !== 'cue' || E.cursor == null || E.cursor < E.inF + WF_MINLEN || E.cursor > E.outF - WF_MINLEN;
     R('edEnv').setAttribute('aria-pressed', String(E.envOn)); R('edEnvClr').disabled = !E.env.length;
     const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length;
     et.textContent = envSel >= 0 && E.env[envSel] ? `Point ${envSel + 1}: ${fmtHMS(E.env[envSel].f / SR)} · ${E.env[envSel].db <= -100 ? '−∞' : dbStr(E.env[envSel].db)} dB`
@@ -3618,6 +3628,38 @@ async function openLayerEditor(t) {
     else zoomAt(Math.exp(-e.deltaY * 0.0015), p.x);
   }, { passive: false });
 
+  R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); };
+  R('edSplit').onclick = async () => {
+    const c = Math.round(E.cursor);
+    if (running) { m.error('The player is running: the server rejects saving while anything is playing. Stop it first.'); return; }
+    m.error('');
+    const upd = collectUpd();
+    const abs = upd.env.map(k => ({ f: E.inF + k.frame, db: k.db }));
+    const envAt = f => {                          // the level of the curve at frame f (a straight line in dB)
+      if (!abs.length) return null;
+      if (f <= abs[0].f) return abs[0].db;
+      for (let i = 1; i < abs.length; i++) if (f <= abs[i].f) { const a = abs[i - 1], b = abs[i]; return a.db + (b.db - a.db) * (f - a.f) / (b.f - a.f); }
+      return abs[abs.length - 1].db;
+    };
+    try {
+      const cues = JSON.parse(JSON.stringify(player(t.pid).cues));
+      const cue = cues[t.i], A = cue.layers[t.j];
+      Object.assign(A, upd);
+      const mid = envAt(c);
+      const B = JSON.parse(JSON.stringify(A));
+      A.out_frame = c; A.fade_out_ms = 0;
+      B.in_frame = c; B.fade_in_ms = 0; B.offset_ms = 0;
+      delete A.env; delete B.env;
+      if (abs.length) {
+        const ea = abs.filter(k => k.f < c).map(k => ({ frame: k.f - E.inF, db: k.db })); ea.push({ frame: c - E.inF, db: mid }); A.env = ea;
+        const eb = abs.filter(k => k.f > c).map(k => ({ frame: k.f - c, db: k.db })); eb.unshift({ frame: 0, db: mid }); B.env = eb;
+      }
+      cues.splice(t.i + 1, 0, { ...JSON.parse(JSON.stringify(cue)), name: cue.name + ' 2', layers: [B] });
+      await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(cueBody) });
+      await refreshState(); clearTimeout(fetchT); m.close(true);
+      toast('Split into two cues', 'ok');
+    } catch (e) { m.error(e.message); }
+  };
   R('edEnv').onclick = () => { E.envOn = !E.envOn; envSel = -1; sync(); };
   R('edEnvClr').onclick = () => { E.env = []; envSel = -1; sync(); };
   wave.addEventListener('dblclick', e => {
@@ -4826,6 +4868,12 @@ const DE = {
   "Timecode active": "Timecode aktiv",
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
+  "Start delay (ms)": "Startverzögerung (ms)",
+  "Split at cursor": "Am Cursor teilen",
+  "The layer starts this long after the start of the cue (silence in front of it)": "Der Layer startet so lange nach dem Cue-Start (davor ist Stille)",
+  "Cut the layer at the cursor into two cues": "Den Layer am Cursor in zwei Cues schneiden",
+  "Only for cue-list players": "Nur für Cue-List-Player",
+  "Split into two cues": "In zwei Cues geteilt",
   "Level curve": "Level-Kurve",
   "Clear curve": "Kurve löschen",
   "Edit the level over time: click to add a point, drag a point, double-click to delete it": "Pegel über die Zeit bearbeiten: klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",

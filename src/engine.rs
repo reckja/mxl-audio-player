@@ -965,9 +965,11 @@ impl Core {
                         continue;
                     };
                     let len = layer.len() as i64;
-                    // positions in the cue of this part: pos + (k - done)
-                    let k0 = done + (-pos).max(0);
-                    let k1 = end.min(done + len - pos);
+                    let lstart = layer.start as i64;
+                    // positions in the cue of this part: pos + (k - done); the layer sounds
+                    // from `lstart` on
+                    let k0 = done + (lstart - pos).max(0);
+                    let k1 = end.min(done + lstart + len - pos);
                     if gain == 0.0 || k1 <= k0 {
                         continue;
                     }
@@ -985,11 +987,14 @@ impl Core {
                         // the block, in between they move linearly
                         let width = layer.width().min(2);
                         let stereo = width == 2;
-                        let (o0, o1) = ((pos + k0 - done) as u32, (pos + k1 - done) as u32);
+                        let (o0, o1) = (
+                            (pos + k0 - done - lstart) as u32,
+                            (pos + k1 - done - lstart) as u32,
+                        );
                         let (g0, g1) = (pan.gains(o0, stereo), pan.gains(o1, stereo));
                         let span = (k1 - k0).max(1) as f32;
                         for k in k0..k1 {
-                            let off = pos + k - done;
+                            let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
                             let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
                             let t = (k - k0) as f32 / span;
@@ -1017,7 +1022,7 @@ impl Core {
                         let src = layer.channels.as_ref().map_or(c, |m| usize::from(m[c]));
                         let dst = &mut out.buf[c * commit..(c + 1) * commit];
                         for k in k0..k1 {
-                            let off = pos + k - done;
+                            let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
                             let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
                             let v = layer.clip.data[frame * clip_ch + src] * g;
@@ -1702,6 +1707,38 @@ mod tests {
         let expect: Vec<f32> = (4..10).map(|i| i as f32 / 16.0 * 0.5).collect();
         assert_eq!(&samples[..6], &expect[..]);
         assert!(samples[6..].iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn a_layer_with_a_start_offset_is_silent_first_and_the_cue_gets_longer() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        let clip = Arc::new(Clip::new(1, vec![1.0; 6]).unwrap());
+        let mut layer = LayerSpec::new(clip, 0);
+        layer.start = 4;
+        // a fade-in of 2 frames counts from the start of the layer, not of the cue
+        layer.fade_in = 2;
+        let cue = Cue {
+            layers: vec![layer],
+        };
+        assert_eq!(cue.len(), 10);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(cue),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        core.render(COMMIT as u64);
+        let blocks = out.lock().unwrap();
+        let s: Vec<f32> = blocks.iter().flat_map(|(_, p)| p.clone()).collect();
+        assert!(s[..4].iter().all(|v| *v == 0.0), "{s:?}");
+        assert!(s[4] > 0.0 && s[4] < 1.0, "fade starts at the layer: {s:?}");
+        assert!(s[6..10].iter().all(|v| (*v - 1.0).abs() < 1e-6), "{s:?}");
+        assert!(s[10..].iter().all(|v| *v == 0.0));
     }
 
     #[test]

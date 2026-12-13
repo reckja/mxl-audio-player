@@ -208,6 +208,9 @@ pub const MAX_ENV_KEYS: usize = 64;
 
 /// Lowest gain of an envelope point; this value and below is silence.
 pub const ENV_MIN_DB: f32 = -100.0;
+
+/// The longest start offset of a layer.
+pub const MAX_LAYER_OFFSET_MS: u32 = 3_600_000;
 /// Highest gain of an envelope point.
 pub const ENV_MAX_DB: f32 = 12.0;
 
@@ -254,6 +257,9 @@ pub struct LayerDef {
     /// Gain over time (see `EnvKey`), on top of `gain` and the fades. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<EnvKey>,
+    /// The layer starts this long after the start of the cue (ms): silence in front of it.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub offset_ms: u32,
 }
 
 fn one() -> f32 {
@@ -1266,6 +1272,12 @@ impl Session {
                     )));
                 }
                 Self::check_env(&l.env, b - a)?;
+                if l.offset_ms > MAX_LAYER_OFFSET_MS {
+                    return Err(Error::Invalid(format!(
+                        "the start offset of a layer is at most {} s",
+                        MAX_LAYER_OFFSET_MS / 1000
+                    )));
+                }
             }
         }
         Ok(())
@@ -1546,6 +1558,7 @@ impl Session {
             spec.curve = l.curve;
             spec.channels = l.channels.clone();
             spec.env = l.env.iter().map(|k| (k.frame, k.db)).collect();
+            spec.start = l.offset_ms as usize * 48;
             // The file may have been replaced since the cue was made.
             if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
                 return Err(Error::Invalid(format!(
@@ -2628,6 +2641,7 @@ pub(crate) mod tests {
                 channels: None,
                 pan: None,
                 env: Vec::new(),
+                offset_ms: 0,
             }],
             ..Default::default()
         }
@@ -3575,6 +3589,25 @@ mod timecode_tests {
         s.set_cues("p1", with(vec![k(0, -6.0)])).unwrap();
         let json = serde_json::to_string(&s.snapshot().players[0].cues).unwrap();
         assert!(json.contains("\"env\""), "{json}");
+    }
+
+    #[test]
+    fn a_layer_offset_is_checked_and_makes_the_cue_longer() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        let with = |ms: u32| {
+            let mut c = cue("a", "long.wav", "main");
+            c.layers[0].offset_ms = ms;
+            vec![c]
+        };
+        s.set_cues("p1", with(2_000)).unwrap();
+        assert!(matches!(
+            s.set_cues("p1", with(MAX_LAYER_OFFSET_MS + 1)),
+            Err(Error::Invalid(_))
+        ));
+        let plain = s.build_cue(&with(0)[0]).unwrap().1;
+        let late = s.build_cue(&with(2_000)[0]).unwrap().1;
+        assert_eq!(late, plain + 2_000 * 48);
     }
 
     #[test]
