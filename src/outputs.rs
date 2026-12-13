@@ -28,14 +28,23 @@ pub const DEVICE_NAME: &str = "Audio Player";
 pub struct OutputDef {
     /// Stable key, `a-z 0-9 -`, one or two parts separated by `/`
     /// (for example `player-1/out-a`). Never reused for something else.
+    #[serde(default)]
     pub key: String,
     /// The sender label, for example `Main Playback`.
+    #[serde(default)]
     pub label: String,
+    #[serde(default)]
     pub channels: usize,
     /// Set: this mono output carries the LTC of timecode generator `n` (one per
     /// player that has timecode) instead of cue audio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ltc: Option<usize>,
+    /// The player this output belongs to (every output has exactly one owner, D8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
+    /// mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, ltc or `<n>ch`; sets the channel count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 struct Published {
@@ -224,10 +233,18 @@ impl Outputs {
                         .map_err(|e| format!("NMOS: {e}"))?;
                     if let Some(p) = self.published.get_mut(&def.key) {
                         p.def.label = def.label.clone();
+                        p.def.player = def.player.clone();
+                        p.def.kind = def.kind.clone();
                     }
                     report.relabelled.push(def.key.clone());
                 }
-                Some(_) => {}
+                Some(_) => {
+                    // owner and kind follow the wanted list (the key and format never change)
+                    if let Some(p) = self.published.get_mut(&def.key) {
+                        p.def.player = def.player.clone();
+                        p.def.kind = def.kind.clone();
+                    }
+                }
             }
         }
         Ok(report)

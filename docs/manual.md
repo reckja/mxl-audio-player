@@ -20,10 +20,11 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 | Document with down arrow | Export show | Save the show as a JSON file or as a ZIP package with the audio |
 | Document with up arrow | Load show | Load a show from a JSON file or a ZIP package (Edit mode, nothing may play) |
 | Plus in a circle | Player | Create a cue-list player, a cartwall or a stream player |
-| Cable | Outputs / Apply | Create, rename and remove outputs (MXL flows and NMOS senders) and apply the changes |
 | Half circle, sun, moon | Theme | Automatic (system), light or dark |
 
 ## Player card
+
+The **Outputs** button of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
 
 | Symbol | Name | What it does |
 | --- | --- | --- |

@@ -4,8 +4,12 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Changed
-- Web UI (desktop, 901 px and wider): the header is a slim bar on the left with the name «aPlay», Edit/Show, Panic and the icon buttons stacked, and the meter bridge is a column on the right (frames per player, at most about 12 meters per line, vertical bars). The players get the full height. Narrow screens keep the menu button and the bridge at the bottom.
+- **Outputs belong to exactly one player** (deviation D8). You create them with the player (wizard step «Outputs») or with the **Outputs** button of the player. The kind (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC) fixes the channel count; the name is fixed: `<player name> <kind>`, numbered when a player has several of one kind. A layer, pad, stream or timecode can only use outputs of its own player; there is no routing in the player, the audio mixer mixes. The global «Outputs / Apply» dialog is gone. Renaming a player renames its outputs; deleting a player removes them. Old shows and `outputs.json` are migrated when loaded (the first user keeps the output and its NMOS ids, the other players get an own copy with a new key, unused outputs are dropped, so **NMOS senders of a shared output change for the second player**).
+- API: `GET`/`PUT /outputs` carry `player` and `kind` (see `docs/api.md`); `PUT` needs the complete list; entries without `key` are new.
+- Web UI (desktop, 901 px and wider): the header is a slim bar on the left with the name «aPlay», Edit/Show, Panic and the icon buttons stacked; the meter bridge is a column on the right (a frame per player, vertical bars; as wide as the widest output needs, at most 12 meters in a line). The players get the full height. Narrow screens keep the menu button and the bridge at the bottom.
 - Meter bridge: the channels of multichannel outputs carry their names (3: L R C; 6: L R C LFE Ls Rs; 8: L R C LFE Lss Rss Lrs Rrs; 10 and 12 with Ltf Rtf Ltr Rtr); other channel counts stay numbered.
 - Meter bridge: no «Not used» frame any more; an output that no player uses has no meter.
 - Monitor: while you listen, a volume slider appears next to the headphones button. It sets the volume in this browser only and is remembered there.

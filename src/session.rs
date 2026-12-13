@@ -838,6 +838,94 @@ impl Session {
             .map_err(Error::Invalid)
     }
 
+    /// Apply the outputs of the players (D8): every output has its player and kind, the server
+    /// makes missing keys, channel counts and labels, and no layer, pad, stream or timecode may
+    /// use the output of another player.
+    pub fn apply_player_outputs(
+        &mut self,
+        mut wanted: Vec<OutputDef>,
+    ) -> Result<ApplyReport, Error> {
+        self.need_edit()?;
+        let names: Vec<(String, String)> = self
+            .players
+            .iter()
+            .map(|(k, p)| (k.clone(), p.name.clone()))
+            .collect();
+        let names: Vec<(&str, &str)> = names
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        crate::ownership::fill(&mut wanted, &names).map_err(Error::Invalid)?;
+        for (id, p) in &self.players {
+            for key in self.player_refs(id, p) {
+                if let Some(d) = wanted.iter().find(|d| d.key == key) {
+                    if d.player.as_deref() != Some(id.as_str()) {
+                        return Err(Error::Conflict(format!(
+                            "player {:?} uses the output {:?} of another player",
+                            p.name, d.label
+                        )));
+                    }
+                }
+            }
+        }
+        self.apply_outputs(&wanted)
+    }
+
+    /// Output keys a player uses (cues, pads, stream, timecode).
+    fn player_refs(&self, _id: &str, p: &Player) -> Vec<String> {
+        let mut v: Vec<String> = p
+            .all_cues()
+            .flat_map(|c| c.layers.iter().map(|l| l.output.clone()))
+            .collect();
+        if !p.stream.output.is_empty() {
+            v.push(p.stream.output.clone());
+        }
+        if let Some(t) = &p.timecode {
+            v.push(t.output.clone());
+        }
+        v
+    }
+
+    /// A player may only use outputs that belong to it.
+    fn check_owned<'a>(&self, id: &str, keys: impl Iterator<Item = &'a str>) -> Result<(), Error> {
+        let defs = self.backend.defs();
+        for k in keys {
+            if let Some(d) = defs.iter().find(|d| d.key == k) {
+                if d.player.as_deref().is_some_and(|o| o != id) {
+                    return Err(Error::Conflict(format!(
+                        "the output {:?} belongs to another player; every player has its own outputs",
+                        d.label
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The labels of the outputs follow the names of the players.
+    fn relabel_outputs(&mut self) -> Result<(), Error> {
+        let before = self.backend.defs();
+        let mut after = before.clone();
+        let names: Vec<(&str, &str)> = self
+            .players
+            .iter()
+            .map(|(k, p)| (k.as_str(), p.name.as_str()))
+            .collect();
+        crate::ownership::relabel(&mut after, &names);
+        if after == before {
+            return Ok(());
+        }
+        if self.is_playing() {
+            return Err(Error::Conflict(
+                "stop all players before renaming a player".into(),
+            ));
+        }
+        self.backend
+            .apply(&mut self.engine, &after)
+            .map(|_| ())
+            .map_err(Error::Invalid)
+    }
+
     // ---- players and cues -------------------------------------------------
 
     pub fn create_player(&mut self, id: &str, name: &str) -> Result<(), Error> {
@@ -889,7 +977,11 @@ impl Session {
 
     pub fn rename_player(&mut self, id: &str, name: &str) -> Result<(), Error> {
         self.need_edit()?;
-        self.player_mut(id)?.name = name.to_string();
+        let old = std::mem::replace(&mut self.player_mut(id)?.name, name.to_string());
+        if let Err(e) = self.relabel_outputs() {
+            self.player_mut(id)?.name = old;
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -900,6 +992,30 @@ impl Session {
             self.send(Command::Stop { id: voice })?;
         }
         self.stop_stream(id)?;
+        // its outputs go with it (the NMOS senders are removed)
+        let mine: Vec<String> = self
+            .backend
+            .defs()
+            .into_iter()
+            .filter(|d| d.player.as_deref() == Some(id))
+            .map(|d| d.key)
+            .collect();
+        if !mine.is_empty() {
+            if self.is_playing() {
+                return Err(Error::Conflict(
+                    "stop all players before deleting a player that has outputs".into(),
+                ));
+            }
+            let rest: Vec<OutputDef> = self
+                .backend
+                .defs()
+                .into_iter()
+                .filter(|d| !mine.contains(&d.key))
+                .collect();
+            self.backend
+                .apply(&mut self.engine, &rest)
+                .map_err(Error::Invalid)?;
+        }
         if let Some(p) = self.players.remove(id) {
             self.shared().live_mute[usize::from(p.group)]
                 .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1159,6 +1275,11 @@ impl Session {
                 "stop the player before changing its cues".into(),
             ));
         }
+        self.check_owned(
+            id,
+            cues.iter()
+                .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
+        )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         let p = self.player_mut(id)?;
         p.cues = cues;
@@ -1226,9 +1347,12 @@ impl Session {
     /// Load a show (edit mode, nothing playing). Everything is checked before
     /// anything changes; the files must be in the clip cache. If Apply of the
     /// outputs fails the old players stay.
-    pub fn load_show(&mut self, show: ShowFile) -> Result<ApplyReport, Error> {
+    pub fn load_show(&mut self, mut show: ShowFile) -> Result<ApplyReport, Error> {
         self.need_edit()?;
+        // an old show (shared outputs) is brought to the rule: every output has one player
+        crate::ownership::migrate(&mut show).map_err(Error::Invalid)?;
         Self::check_show_shape(&show)?;
+        crate::ownership::check(&show).map_err(Error::Invalid)?;
         for p in &show.players {
             let cues: Vec<CueDef> = p.all_cues().cloned().collect();
             self.validate_cues(&cues, &show.outputs, p.panning)?;
@@ -1460,6 +1584,7 @@ impl Session {
             return Err(Error::Conflict("this is not a stream player".into()));
         }
         Self::check_stream_cfg(&cfg)?;
+        self.check_owned(id, std::iter::once(cfg.output.as_str()))?;
         if !cfg.output.is_empty() && self.backend.slot(&cfg.output).is_none() {
             return Err(Error::Invalid(format!(
                 "output {} does not exist",
@@ -1641,6 +1766,9 @@ impl Session {
                 "stop the player before changing its timecode".into(),
             ));
         }
+        if let Some(c) = &cfg {
+            self.check_owned(id, std::iter::once(c.output.as_str()))?;
+        }
         let others: Vec<(PlayerKind, Option<TimecodeCfg>)> = self
             .players
             .iter()
@@ -1760,6 +1888,11 @@ impl Session {
             .iter()
             .flat_map(|b| b.pads.iter().map(|p| p.cue.clone()))
             .collect();
+        self.check_owned(
+            id,
+            cues.iter()
+                .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
+        )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         self.player_mut(id)?.banks = banks;
         let keep = self.files_in_use();
@@ -2284,7 +2417,11 @@ pub(crate) mod tests {
                 keep
             });
             for w in wanted {
-                if self.outs.iter().any(|(d, _)| d.key == w.key) {
+                if let Some((d, _)) = self.outs.iter_mut().find(|(d, _)| d.key == w.key) {
+                    if d != w {
+                        *d = w.clone();
+                        report.relabelled.push(w.key.clone());
+                    }
                     continue;
                 }
                 let slot = (0..128)
@@ -2324,6 +2461,8 @@ pub(crate) mod tests {
 
     pub fn out(key: &str, channels: usize) -> OutputDef {
         OutputDef {
+            player: None,
+            kind: None,
             key: key.into(),
             label: key.into(),
             channels,
@@ -2777,7 +2916,7 @@ mod show_tests {
             name: "Two".into(),
             kind: PlayerKind::Cuelist,
             banks: vec![],
-            cues: vec![],
+            cues: vec![cue("x", "long.wav", "extra")],
             standby: 0,
             timecode: None,
         });
@@ -3489,5 +3628,124 @@ mod replaced_file_tests {
         let before = s.shared().blocks.load(std::sync::atomic::Ordering::Relaxed);
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(s.shared().blocks.load(std::sync::atomic::Ordering::Relaxed) > before);
+    }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::tests::*;
+    use super::*;
+    use serde_json::json;
+
+    fn owned(player: &str, kind: &str) -> OutputDef {
+        serde_json::from_value(json!({"player": player, "kind": kind})).unwrap()
+    }
+
+    fn two_players() -> (Session, tempfile::TempDir) {
+        let (mut s, d, _r) = session();
+        for n in ["long.wav", "short.wav"] {
+            s.clips().load(n).unwrap();
+        }
+        s.apply_outputs(&[]).unwrap();
+        s.create_player("band", "Band Backing").unwrap();
+        s.create_player("radio", "Radio").unwrap();
+        s.apply_player_outputs(vec![
+            owned("band", "5.1"),
+            owned("band", "stereo"),
+            owned("band", "stereo"),
+            owned("radio", "stereo"),
+        ])
+        .unwrap();
+        (s, d)
+    }
+
+    fn labels(s: &Session) -> Vec<String> {
+        let mut v: Vec<String> = s.outputs().into_iter().map(|o| o.label).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn outputs_get_keys_channels_and_fixed_names_from_the_player() {
+        let (s, _d) = two_players();
+        assert_eq!(
+            labels(&s),
+            [
+                "Band Backing 5.1",
+                "Band Backing Stereo 1",
+                "Band Backing Stereo 2",
+                "Radio Stereo"
+            ]
+        );
+        let six = s
+            .outputs()
+            .into_iter()
+            .find(|o| o.label == "Band Backing 5.1")
+            .unwrap();
+        assert_eq!((six.channels, six.key.as_str()), (6, "band/5-1-1"));
+    }
+
+    #[test]
+    fn a_player_cannot_use_the_output_of_another_player() {
+        let (mut s, _d) = two_players();
+        let e = s.set_cues("radio", vec![cue("x", "long.wav", "band/stereo-1")]);
+        assert!(matches!(e, Err(Error::Conflict(m)) if m.contains("another player")));
+        s.set_cues("band", vec![cue("x", "long.wav", "band/stereo-1")])
+            .unwrap();
+        // moving the output to the other player in an Apply is refused while a cue uses it
+        let mut wanted = s.outputs();
+        wanted
+            .iter_mut()
+            .find(|o| o.key == "band/stereo-1")
+            .unwrap()
+            .player = Some("radio".into());
+        assert!(s.apply_player_outputs(wanted).is_err());
+    }
+
+    #[test]
+    fn an_apply_without_a_player_or_with_an_unknown_kind_is_refused() {
+        let (mut s, _d) = two_players();
+        let mut wanted = s.outputs();
+        wanted.push(OutputDef {
+            player: None,
+            ..owned("band", "stereo")
+        });
+        assert!(matches!(
+            s.apply_player_outputs(wanted),
+            Err(Error::Invalid(_))
+        ));
+        let mut wanted = s.outputs();
+        wanted.push(owned("band", "quad"));
+        assert!(matches!(
+            s.apply_player_outputs(wanted),
+            Err(Error::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn renaming_a_player_renames_its_outputs_and_deleting_it_removes_them() {
+        let (mut s, _d) = two_players();
+        let key = s
+            .outputs()
+            .into_iter()
+            .find(|o| o.label == "Radio Stereo")
+            .unwrap()
+            .key;
+        s.rename_player("radio", "Web Radio").unwrap();
+        assert!(labels(&s).contains(&"Web Radio Stereo".to_string()));
+        assert_eq!(
+            s.outputs()
+                .iter()
+                .find(|o| o.label == "Web Radio Stereo")
+                .unwrap()
+                .key,
+            key
+        );
+        s.delete_player("radio").unwrap();
+        assert_eq!(s.outputs().len(), 3);
+        assert!(s
+            .outputs()
+            .iter()
+            .all(|o| o.player.as_deref() == Some("band")));
     }
 }

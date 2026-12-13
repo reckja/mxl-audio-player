@@ -321,6 +321,9 @@ fn the_show_survives_a_restart() {
         .0,
         200
     );
+    // the outputs of the seed file belong to no player: give them to p1 (0.2.0: one owner each)
+    let outs = r#"{"outputs":[{"key":"player-1/main","player":"p1","kind":"5.1"},{"key":"player-1/click","player":"p1","kind":"mono"}]}"#;
+    assert_eq!(request(web, "PUT", "/api/v1/outputs", outs).0, 200);
     let cues = r#"{"cues":[{"name":"a","layers":[{"file":"a.wav","output":"player-1/click"}]},{"name":"b","layers":[{"file":"a.wav","output":"player-1/click","gain":0.5}]}]}"#;
     assert_eq!(request(web, "PUT", "/api/v1/players/p1/cues", cues).0, 200);
     assert_eq!(

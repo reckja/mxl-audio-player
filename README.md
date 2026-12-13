@@ -21,11 +21,7 @@ LD_LIBRARY_PATH=/opt/mxl/lib HOST_ID=dev MXL_DOMAIN_SCAN_PATH=/tmp/p/scan STATE_
 
 The show (outputs, players, cues, mode) is saved to `STATE_DIR/show.json` after every change and restored at start. `GET /api/v1/show` exports it, `PUT` loads it (the web UI has buttons). Audio files are not part of the JSON; the ZIP package with audio follows.
 
-Outputs come from `STATE_DIR/outputs.json` until the show exists, for example:
-
-```json
-[{"key": "player-1/main", "label": "Main", "channels": 6}]
-```
+Every output belongs to exactly one player (since 0.2.0). You create the outputs when you create the player (and later with «Outputs» on the player): a kind (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC for the timecode) fixes the channel count, and the name is fixed too: `<player name> <kind>`, with a number when a player has several of one kind («Band Backing Stereo 2»). Each output is an MXL flow and an NMOS sender. The player mixes nothing: the audio mixer mixes the senders of all players. A layer, pad, stream or timecode can only use an output of its own player. Old shows and `STATE_DIR/outputs.json` files with shared outputs are converted when they are loaded: the first player that uses an output keeps it (and its NMOS ids), the other players get a copy of their own, and outputs that nobody uses are dropped.
 
 Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75 (port or libmxl), 78 (configuration), 143 (SIGTERM).
 
