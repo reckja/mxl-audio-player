@@ -27,7 +27,7 @@ Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75
 
 ## Symbols and colours
 
-`docs/manual.md` explains every symbol and colour of the web UI: header buttons, player card, the end-of-cue symbols (continue, follow, loop, solo), colours of the time display, cartwall tiles, stream card and meter bridge.
+`docs/manual.md` (English) and `docs/manual.de.md` (German) explain every symbol and colour of the web UI: header buttons, player card, the end-of-cue symbols (continue, follow, loop, solo), colours of the time display, cartwall tiles, stream card and meter bridge.
 
 ## Screenshots
 
