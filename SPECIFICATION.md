@@ -141,6 +141,8 @@ Eine Cartwall ist ein Raster aus grossen Touch-Kacheln. Ein Tipp startet den Cli
 - Transport: Play, Pause, Stop, Vor, Zurück, dazu eine Positionsleiste mit grosser Restzeit
 - **Play bei laufendem Cue:** Standardmässig wird der Befehl ignoriert. Pro Player einstellbar sind ausserdem Neustart und Pause
 - **Nachlauf-Verhalten:** Pro Cue wird eingestellt, was danach passiert: Stopp (nichts folgt), Auto-Continue, Auto-Follow oder Loop. Bei Auto-Continue startet der nächste Cue, sobald der aktuelle startet, optional nach einer einstellbaren Wartezeit. Bei Auto-Follow startet der nächste Cue erst, wenn der aktuelle fertig ist, ebenfalls optional nach einer Wartezeit. Mit Auto-Continue und einer passenden Wartezeit lässt sich auch eine Überblendung bauen
+- **Solo:** Ein Cue kann als Solo markiert werden: Beim Start beendet er die laufenden Cues des Players mit kurzem Fade (50 ms). Im Cue-Zeilen-UI zeigen Symbole Loop, Solo, Auto-Continue und Auto-Follow
+- **Anzeige im Show-Mode:** Die Cue-Liste scrollt so, dass der laufende Cue oben steht und der nächste darunter sichtbar bleibt. Positionsbalken, Restzeit und Cartwall-Kachel werden bei 5 s Restzeit orange und bei 2 s rot (nicht bei Pause und bei Loop)
 - Pro Cue einstellbar: Name, Pegel, In/Out, Fades, Layer, Nachlauf-Verhalten
 - Aufgeklappt zeigt ein Cue seine Layer mit Wellenform, Ausgang, Pegel und Mute
 - Sortieren der Cues per Drag and Drop im Edit-Mode

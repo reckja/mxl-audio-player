@@ -17,6 +17,7 @@ Milestones follow the order in SPECIFICATION.md ("Reihenfolge"). Each milestone 
 | 10 | MIDI and keyboard learn | Done here with the keyboard and synthetic events; real MIDI devices wait for hardware |
 | 11 | Widgets | Done |
 | 12 | Fader Start and panel control (after agreement with the mixer) | Control: open API and `docs/api.md` (the owner's bridge does the panel). Fader Start: waits for the agreement with the mixer maintainer |
+| 12d | Cue end behaviour, running cue in view, end-of-track colours, stream meter (ideas from the owner, 13 Dec) | Done: per cue Stop / Auto-Continue / Auto-Follow with wait, Loop, Solo (`after`, `after_wait_ms`, `looping`, `solo`); symbols in the cue row; show mode scrolls to the running cue with the next one below; position bar, clock and tile turn orange at 5 s and red at 2 s; level bars (`peak_db`) on the stream card. Deviation D7 below |
 | 12c | Stream player (idea from the owner, 11 Dec) | Done: `kind: stream`, URL, buffer, fade-out and «stream missing», PCM; SPECIFICATION.md «Stream-Player». Not tested against a real web radio or on hardware |
 | 12b | Own web page per player (idea from the owner, 11 Dec) | Done: `/player/<id>`, password, switch, own port; SPECIFICATION.md «Eigene Webseite pro Player» |
 | 13 | Acceptance V1 to V14, then v1.0.0 | Acceptance table below; the tag waits for the owner's OK |
@@ -202,4 +203,5 @@ Deviations:
 - D4: `HOST_ID` (default: host name) is a setting; the defaults of `NMOS_SEED` and `NMOS_LABEL` use it, as in the mixer.
 - D5: State is a few JSON files written atomically (tmp, fsync, rename) instead of an SQLite database (V11). A plain file copy of `STATE_DIR` is consistent per file and no file depends on another (`show.json` wins over `outputs.json`, which is only a seed), so no online-backup API is needed. Revisit if a database appears; then use SQLite's online backup.
 - D6: Export, package and import of a show are refused in show mode (the spec locks save, load, export and import there), unlike the older `GET /api/v1/show`, which stays readable.
+- D7: Auto-Continue and Auto-Follow are started by the session poll (ten times a second), so the next cue starts within about 100 ms of its due time, not on the sample. Loop is sample-exact (engine). A paused player starts nothing by itself; a wait that ends during the pause fires at Resume.
 - D2: Start index `S` is the start of the next block the thread writes (about now), not now plus one commit. All layers share it, which is what the specification requires.

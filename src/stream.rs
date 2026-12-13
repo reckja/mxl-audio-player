@@ -228,6 +228,19 @@ impl Stream {
         self.stop.store(true, Ordering::Release);
     }
 
+    /// Level of the left and right channel in dBFS (-120 for silence), as the audio thread plays it.
+    pub fn peaks_db(&self) -> [f32; 2] {
+        let db = |c: usize| {
+            let v = f32::from_bits(self.ctl.peak[c].load(Ordering::Relaxed));
+            if v > 1e-6 {
+                (20.0 * v.log10()).max(-120.0)
+            } else {
+                -120.0
+            }
+        };
+        [db(0), db(1)]
+    }
+
     /// Where the stream is now: `connecting`, `buffering`, `playing` or `missing` (with the reason).
     pub fn status(&self) -> (StreamInfo, f32) {
         let mut i = self.info.lock().unwrap_or_else(|e| e.into_inner()).clone();
