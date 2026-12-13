@@ -1317,7 +1317,7 @@ function createCard(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: when the last cue ends the first one starts again">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: when the last cue ends the first one starts again">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
@@ -1761,6 +1761,7 @@ host.addEventListener('click', async e => {
     case 'repeat': closePMenus(); return done(call('PUT', base + '/repeat', { on: !p.repeat }));
     case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
+    case 'panelset': closePMenus(); return panelDialog(p);
     case 'rename': {
       const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
@@ -2154,7 +2155,7 @@ function createCw(p) {
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
       <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
       <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cwgrid" data-r="grid"></div>
     <div class="cfoot edit-only"><span>Drag a file from the library onto a pad. Tap a pad: settings. ${ic('play')} on the pad: test play.</span></div>`;
@@ -2174,7 +2175,7 @@ function createStream(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="sbody">
       <div class="srow">
@@ -2699,6 +2700,26 @@ function panText(keys) {
   if (!keys || !keys.length) return 'off';
   const t = k => Math.round(k.azimuth_deg) + '°';
   return keys.length === 1 ? t(keys[0]) : `${t(keys[0])} → ${t(keys[keys.length - 1])} (${keys.length} points)`;
+}
+
+/** «Control surface»: offer the player to the Fairlight console (GET /api/v1/panel/players), with a short display name and a position. */
+async function panelDialog(p) {
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
+  const c = p.panel || {};
+  const m = modal({ title: `Control surface: ${p.name}`,
+    html: `<p>Players shown on a control surface (the Fairlight console) appear in <span class="mono">GET /api/v1/panel/players</span> with their cues and state. The console starts, stops and steps them through the normal player API.</p>
+      <div class="form"><label class="chk"><input type="checkbox" id="pnOn"> Show this player on the control surface</label>
+      <label>Display name (up to 24 characters, empty: the player name)<input type="text" id="pnLabel" maxlength="24"></label>
+      <label>Position in the list (1 = first, empty: after the numbered ones)<input type="number" id="pnOrder" min="1" max="999" step="1"></label></div>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async (_m, btn) => {
+      btn.disabled = true;
+      try {
+        const o = parseInt($('#pnOrder', m.root).value, 10);
+        await api('PUT', `/players/${p.id}/panel`, { enabled: $('#pnOn', m.root).checked, label: $('#pnLabel', m.root).value.trim(), order: o > 0 ? o : null });
+        m.close(true); refreshState();
+      } catch (e) { m.error(e.message); btn.disabled = false; }
+    } }] });
+  $('#pnOn', m.root).checked = !!c.enabled; $('#pnLabel', m.root).value = c.label || ''; $('#pnOrder', m.root).value = c.order || '';
 }
 
 async function panModeDialog(pid) {
@@ -4963,6 +4984,9 @@ const DE = {
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
   "Pan curve": "Pan-Kurve",
+  "Control surface": "Bedienoberfläche",
+  "Show this player on a control surface such as the Fairlight console: on or off, display name, order": "Diesen Player auf einer Bedienoberfläche wie der Fairlight-Konsole anzeigen: ein oder aus, Anzeigename, Reihenfolge",
+  "Show this player on the control surface": "Diesen Player auf der Bedienoberfläche anzeigen",
   "Surround pan at": "Surround-Pan bei",
   "Pan over time (stereo output): click to add a point, drag a point, double-click to delete it": "Pan über die Zeit (Stereo-Ausgang): klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",
   "Remove all points of the curve being edited": "Alle Punkte der gerade bearbeiteten Kurve entfernen",

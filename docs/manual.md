@@ -44,6 +44,7 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 ### Pan, timecode, web page
 
 - **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
+- **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters) and the position in the console's list. The console reads the list and the cues of these players through the API (`docs/panel-api.md`).
 - **Pan:** panning of the player: off, fixed position or over time.
 - **Timecode (TC):** the timecode and LTC of this player. It is sent on an **own LTC output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
 - **Delay (s):** in mode *Follows playback* the LTC runs that many seconds behind the cue (0 to 600). It starts at the start value minus the delay and reaches the start value after the delay.

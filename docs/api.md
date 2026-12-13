@@ -142,6 +142,16 @@ The WebSocket accepts `?page=<id>`; the connection then counts as an open page o
 
 `POST /player/{id}/login` `{"password"}` sets the login cookie (`204`, `401` when wrong). On an own port the same is `POST /login`, and the page is `GET /`. An own port answers `404` to everything except the page, the login, `GET /api/v1/state` and `/ws` (only that player), `GET /api/v1/library`, `GET /api/v1/monitor`, `PUT`/`DELETE /api/v1/monitor/{session}`, `POST /api/v1/preview/{session}/keepalive`, and the transport calls `go play pause resume stop seek select next prev`, `pads/{bank}/{index}/press|release` and `PUT live-mute` of that player.
 
+## Control surface (Fairlight console)
+
+A player is offered to a control surface with `PUT /players/{id}/panel` `{"enabled":true,"label":"Band","order":1}` (edit mode; `label` up to 24 characters, empty = player name; `order` = position, empty = after the numbered ones). The state shows `panel: {enabled,label,order?}` per player.
+
+- `GET /panel/players` → `{"players":[{id,name,label,kind,state,standby,repeat,cue_count,running}]}` in console order, only enabled players.
+- `GET /panel/players/{id}/cues` → `{id,label,kind,state,standby,cues:[{index,name,state,looping,position,length}],pads:[{bank,index,label,color,state,position,length}]}`; `state` is `idle`, `standby` (the next Go starts it), `playing` or `paused`; `position`/`length` in frames at 48 kHz, 0 while idle. Cue-list players fill `cues`, cartwalls `pads`. `404` when the player is not offered.
+
+Operate the players with the normal transport calls. A complete briefing for implementers is in `panel-api.md`.
+
+
 ## Stream player
 
 **The player fetches the URL it is given from the server's own network position**, also addresses inside your network (`http://10.…`, a metadata service, an internal web page). It only plays what decodes as audio and shows nothing else, but it does open the connection. Only people who may edit the show can set a URL (edit mode; with `API_TOKEN` set only with the token). Keep the API closed to people you do not trust, and run the container in a network that only reaches what it needs.

@@ -491,6 +491,79 @@ struct Active {
     length: u64,
 }
 
+/// Whether a control surface (the Fairlight console) can see and operate this player, and how it is labelled.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PanelCfg {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Short name for the console display (up to 24 characters); empty: the player name.
+    #[serde(default)]
+    pub label: String,
+    /// Position in the console's list (ascending); none: after the numbered ones, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u16>,
+}
+
+impl PanelCfg {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// One player of the control surface list (`GET /api/v1/panel/players`).
+#[derive(Debug, Serialize)]
+pub struct PanelPlayer {
+    pub id: String,
+    pub name: String,
+    /// The label of the console display: the panel label, else the player name.
+    pub label: String,
+    pub kind: PlayerKind,
+    pub state: Transport,
+    /// Cue-list players: the cue the next Go starts.
+    pub standby: usize,
+    pub repeat: bool,
+    pub cue_count: usize,
+    /// Number of cues or pads running now.
+    pub running: usize,
+}
+
+/// One cue of a cue-list player for the console display.
+#[derive(Debug, Serialize)]
+pub struct PanelCue {
+    pub index: usize,
+    pub name: String,
+    /// `idle`, `standby` (the next Go starts it), `playing` or `paused`.
+    pub state: &'static str,
+    pub looping: bool,
+    /// Frames played and total frames of the running cue (0 when it is not running).
+    pub position: u64,
+    pub length: u64,
+}
+
+/// One pad of a cartwall for the console display.
+#[derive(Debug, Serialize)]
+pub struct PanelPad {
+    pub bank: usize,
+    pub index: usize,
+    pub label: String,
+    pub color: String,
+    pub state: &'static str,
+    pub position: u64,
+    pub length: u64,
+}
+
+/// The content of one player for the console display (`GET /api/v1/panel/players/{id}/cues`).
+#[derive(Debug, Serialize)]
+pub struct PanelContent {
+    pub id: String,
+    pub label: String,
+    pub kind: PlayerKind,
+    pub state: Transport,
+    pub standby: usize,
+    pub cues: Vec<PanelCue>,
+    pub pads: Vec<PanelPad>,
+}
+
 /// The own web page of a player (`/player/<id>`, optionally on its own port).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WebCfg {
@@ -609,6 +682,7 @@ pub enum PasswordChange {
 }
 
 struct Player {
+    panel: PanelCfg,
     /// Repeat the list: after the last cue the first one follows.
     repeat: bool,
     web: WebCfg,
@@ -652,6 +726,8 @@ pub struct PlayerState {
     pub standby: usize,
     /// Repeat the list: after the last cue the first one follows.
     pub repeat: bool,
+    /// Offered to the control surface (Fairlight console).
+    pub panel: PanelCfg,
     pub state: Transport,
     pub active: Vec<ActiveState>,
     pub timecode: Option<TimecodeState>,
@@ -707,6 +783,8 @@ pub struct ShowPlayer {
     pub standby: usize,
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat: bool,
+    #[serde(default, skip_serializing_if = "PanelCfg::is_default")]
+    pub panel: PanelCfg,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timecode: Option<TimecodeCfg>,
     #[serde(default, skip_serializing_if = "is_off")]
@@ -1036,6 +1114,7 @@ impl Session {
                 cues: Vec::new(),
                 standby: 0,
                 repeat: false,
+                panel: PanelCfg::default(),
                 active: Vec::new(),
                 pending: Vec::new(),
                 timecode: None,
@@ -1428,6 +1507,131 @@ impl Session {
         Ok(())
     }
 
+    /// Offer a player to the control surface (edit mode); the label is at most 24 characters.
+    pub fn set_panel(&mut self, id: &str, cfg: PanelCfg) -> Result<(), Error> {
+        self.need_edit()?;
+        let label = cfg.label.trim().to_string();
+        if label.chars().count() > 24 || label.chars().any(char::is_control) {
+            return Err(Error::Invalid(
+                "the panel label has at most 24 characters".into(),
+            ));
+        }
+        self.player_mut(id)?.panel = PanelCfg { label, ..cfg };
+        Ok(())
+    }
+
+    /// The players offered to the control surface, in the order of the console.
+    pub fn panel_players(&self) -> Vec<PanelPlayer> {
+        let mut list: Vec<(Option<u16>, PanelPlayer)> = self
+            .snapshot()
+            .players
+            .into_iter()
+            .filter(|p| p.panel.enabled)
+            .map(|p| {
+                let label = if p.panel.label.is_empty() {
+                    p.name.clone()
+                } else {
+                    p.panel.label.clone()
+                };
+                (
+                    p.panel.order,
+                    PanelPlayer {
+                        id: p.id,
+                        name: p.name,
+                        label,
+                        kind: p.kind,
+                        state: p.state,
+                        standby: p.standby,
+                        repeat: p.repeat,
+                        cue_count: if p.kind == PlayerKind::Cartwall {
+                            p.banks.iter().map(|b| b.pads.len()).sum()
+                        } else {
+                            p.cues.len()
+                        },
+                        running: p.active.len(),
+                    },
+                )
+            })
+            .collect();
+        list.sort_by_key(|(o, _)| o.unwrap_or(u16::MAX)); // stable: the rest stays by id
+        list.into_iter().map(|(_, p)| p).collect()
+    }
+
+    /// The cues (or pads) of a player offered to the control surface, with their state.
+    pub fn panel_content(&self, id: &str) -> Result<PanelContent, Error> {
+        let p = self
+            .snapshot()
+            .players
+            .into_iter()
+            .find(|p| p.id == id && p.panel.enabled)
+            .ok_or_else(|| Error::NotFound(format!("player {id} is not offered to the panel")))?;
+        let run = |pad: Option<(usize, usize)>, cue: usize| {
+            // a running cue wins over a paused one
+            let mut hit: Option<&ActiveState> = None;
+            for a in p
+                .active
+                .iter()
+                .filter(|a| a.pad == pad && (pad.is_some() || a.cue == cue))
+            {
+                if hit.is_none_or(|h| h.state != Transport::Playing) {
+                    hit = Some(a);
+                }
+            }
+            hit
+        };
+        let name = |s: Option<&ActiveState>, idle: &'static str| match s.map(|a| a.state) {
+            Some(Transport::Playing) => "playing",
+            Some(Transport::Paused) => "paused",
+            _ => idle,
+        };
+        let cues = p
+            .cues
+            .iter()
+            .enumerate()
+            .filter(|_| p.kind != PlayerKind::Cartwall)
+            .map(|(i, c)| {
+                let a = run(None, i);
+                PanelCue {
+                    index: i,
+                    name: c.name.clone(),
+                    state: name(a, if i == p.standby { "standby" } else { "idle" }),
+                    looping: c.looping,
+                    position: a.map_or(0, |a| a.position),
+                    length: a.map_or(0, |a| a.length),
+                }
+            })
+            .collect();
+        let mut pads = Vec::new();
+        for (b, bank) in p.banks.iter().enumerate() {
+            for pad in &bank.pads {
+                let a = run(Some((b, pad.index)), 0);
+                pads.push(PanelPad {
+                    bank: b,
+                    index: pad.index,
+                    label: pad.label.clone(),
+                    color: pad.color.clone(),
+                    state: name(a, "idle"),
+                    position: a.map_or(0, |a| a.position),
+                    length: a.map_or(0, |a| a.length),
+                });
+            }
+        }
+        let label = if p.panel.label.is_empty() {
+            p.name.clone()
+        } else {
+            p.panel.label.clone()
+        };
+        Ok(PanelContent {
+            id: p.id,
+            label,
+            kind: p.kind,
+            state: p.state,
+            standby: p.standby,
+            cues,
+            pads,
+        })
+    }
+
     /// «Repeat list» of a cue-list player (edit mode): when the last cue ends on its own the
     /// first one starts, and Go on the last cue sets the standby back to the first.
     pub fn set_repeat(&mut self, id: &str, on: bool) -> Result<(), Error> {
@@ -1486,6 +1690,7 @@ impl Session {
                     cues: p.cues.clone(),
                     standby: p.standby,
                     repeat: p.repeat,
+                    panel: p.panel.clone(),
                     timecode: p.timecode.clone(),
                     panning: p.panning,
                     web: p.web.clone(),
@@ -1594,6 +1799,7 @@ impl Session {
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         repeat: p.repeat,
+                        panel: p.panel.clone(),
                         active: Vec::new(),
                         pending: Vec::new(),
                         timecode: p.timecode.clone(),
@@ -2495,6 +2701,7 @@ impl Session {
                     cues: p.cues.clone(),
                     standby: p.standby,
                     repeat: p.repeat,
+                    panel: p.panel.clone(),
                     state,
                     active,
                     group: p.group,
@@ -2890,6 +3097,64 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_panel_lists_only_offered_players_with_the_state_of_their_cues() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav", "short.wav"]);
+        for id in ["p1", "p2", "p3"] {
+            s.create_player(id, &format!("Player {id}")).unwrap();
+        }
+        s.set_cues(
+            "p1",
+            vec![cue("a", "long.wav", "main"), cue("b", "short.wav", "main")],
+        )
+        .unwrap();
+        assert!(
+            s.panel_players().is_empty(),
+            "nothing is offered by default"
+        );
+        assert!(matches!(s.panel_content("p1"), Err(Error::NotFound(_))));
+        let on = |label: &str, order| PanelCfg {
+            enabled: true,
+            label: label.into(),
+            order,
+        };
+        s.set_panel("p1", on("  Band ", Some(2))).unwrap();
+        s.set_panel("p3", on("", Some(1))).unwrap();
+        s.set_panel("p2", on("", None)).unwrap();
+        let ids: Vec<_> = s.panel_players().into_iter().map(|p| p.id).collect();
+        assert_eq!(
+            ids,
+            ["p3", "p1", "p2"],
+            "ordered by the number, the rest after"
+        );
+        let p1 = &s.panel_players()[1];
+        assert_eq!((p1.label.as_str(), p1.cue_count), ("Band", 2));
+        assert_eq!(
+            s.panel_players()[0].label,
+            "Player p3",
+            "no label: the name"
+        );
+        assert!(s.set_panel("p1", on(&"x".repeat(25), None)).is_err());
+        // the cues: the standby one is marked, a running one has a position
+        let c = s.panel_content("p1").unwrap();
+        assert_eq!(
+            c.cues.iter().map(|c| c.state).collect::<Vec<_>>(),
+            ["standby", "idle"]
+        );
+        s.start("p1", Some(1), false).unwrap();
+        let c = s.panel_content("p1").unwrap();
+        assert_eq!(c.cues[1].state, "playing");
+        assert!(c.cues[1].length > 0);
+        // Play moves the standby to the cue it started; a running cue shows as playing
+        assert_eq!(c.cues[0].state, "idle");
+        s.stop("p1").unwrap();
+        // the setting is part of the show and needs edit mode
+        assert!(s.export_show().players[0].panel.enabled);
+        s.set_mode(Mode::Show);
+        assert!(s.set_panel("p1", PanelCfg::default()).is_err());
+    }
+
+    #[test]
     fn stop_cancels_the_automatic_start() {
         let (mut s, _d, _r) = session();
         load(&s, &["long.wav"]);
@@ -3170,6 +3435,7 @@ mod show_tests {
         show.players[0].name = "Renamed".into();
         show.players.push(ShowPlayer {
             repeat: false,
+            panel: PanelCfg::default(),
             panning: PanMode::Off,
             web: WebCfg::default(),
             stream: StreamCfg::default(),

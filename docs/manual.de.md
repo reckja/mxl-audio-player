@@ -44,6 +44,7 @@ Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. *
 ### Pan, Timecode, Webseite
 
 - **Liste wiederholen:** (Cue-List-Player) endet der letzte Cue von selbst, startet wieder der erste; Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
+- **Bedienoberfläche** (Control surface): zeigt den Player auf der Fairlight-Konsole (oder einer anderen Bedienoberfläche): ein oder aus, ein kurzer Anzeigename (bis 24 Zeichen) und die Position in der Liste der Konsole. Die Konsole liest die Liste und die Cues dieser Player über die API (`docs/panel-api.md`).
 - **Pan:** Panning des Players: aus, feste Position oder über die Zeit.
 - **Timecode (TC):** Timecode und LTC dieses Players. Er wird auf einem **eigenen LTC-Ausgang** oder auf dem **Haupt-LTC** gesendet, einem Ausgang, den alle Player teilen (eigener Rahmen in der Meter-Bridge). Player auf dem Haupt-LTC teilen sich einen Generator: der zuletzt gestartete treibt ihn, und alle brauchen dieselbe Framerate. Mehrere LTC-Signale lassen sich nicht mischen, darum gibt es auf dem Haupt-LTC immer genau einen Timecode-Wert.
 - **Verzögerung (s):** Im Modus *Folgt dem Abspielen* läuft der LTC so viele Sekunden hinter dem Cue her (0 bis 600). Er beginnt beim Startwert minus der Verzögerung und erreicht den Startwert nach der Verzögerung.
