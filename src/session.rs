@@ -203,6 +203,23 @@ fn lfe_off() -> f32 {
 
 pub const MAX_PAN_KEYS: usize = 64;
 
+/// At most this many points in the gain envelope of a layer.
+pub const MAX_ENV_KEYS: usize = 64;
+
+/// Lowest gain of an envelope point; this value and below is silence.
+pub const ENV_MIN_DB: f32 = -100.0;
+/// Highest gain of an envelope point.
+pub const ENV_MAX_DB: f32 = 12.0;
+
+/// A point of the gain envelope of a layer: `frame` counts in the played range, `db` is the
+/// gain there. Between two points the gain moves in a straight line (in dB); before the first
+/// and after the last point it keeps the value of that point.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct EnvKey {
+    pub frame: u32,
+    pub db: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LayerDef {
     /// File in the library.
@@ -234,6 +251,9 @@ pub struct LayerDef {
     /// panning, a mono or stereo layer and an output with 4, 6, 8 or 12 channels).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pan: Option<Vec<PanKey>>,
+    /// Gain over time (see `EnvKey`), on top of `gain` and the fades. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<EnvKey>,
 }
 
 fn one() -> f32 {
@@ -1245,7 +1265,30 @@ impl Session {
                         l.file, clip.frames
                     )));
                 }
+                Self::check_env(&l.env, b - a)?;
             }
+        }
+        Ok(())
+    }
+
+    fn check_env(keys: &[EnvKey], len: usize) -> Result<(), Error> {
+        let bad = |m: String| Err(Error::Invalid(m));
+        if keys.len() > MAX_ENV_KEYS {
+            return bad(format!(
+                "the gain envelope takes at most {MAX_ENV_KEYS} points"
+            ));
+        }
+        if keys
+            .iter()
+            .any(|k| !k.db.is_finite() || !(ENV_MIN_DB..=ENV_MAX_DB).contains(&k.db))
+        {
+            return bad(format!("gain envelope: {ENV_MIN_DB} to {ENV_MAX_DB} dB"));
+        }
+        if keys.windows(2).any(|w| w[0].frame >= w[1].frame) {
+            return bad("gain envelope points must be in time order".into());
+        }
+        if keys.last().is_some_and(|k| k.frame as usize > len) {
+            return bad("a gain envelope point lies behind the end of the layer".into());
         }
         Ok(())
     }
@@ -1502,6 +1545,7 @@ impl Session {
             spec.fade_out = l.fade_out_ms.saturating_mul(48);
             spec.curve = l.curve;
             spec.channels = l.channels.clone();
+            spec.env = l.env.iter().map(|k| (k.frame, k.db)).collect();
             // The file may have been replaced since the cue was made.
             if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
                 return Err(Error::Invalid(format!(
@@ -2583,6 +2627,7 @@ pub(crate) mod tests {
                 curve: Default::default(),
                 channels: None,
                 pan: None,
+                env: Vec::new(),
             }],
             ..Default::default()
         }
@@ -3502,6 +3547,34 @@ mod timecode_tests {
         // leaving the main LTC does not reset it for the other player
         s.set_timecode("p1", None).unwrap();
         s.set_timecode("p2", None).unwrap();
+    }
+
+    #[test]
+    fn the_gain_envelope_of_a_layer_is_checked_and_saved() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        let with = |env: Vec<EnvKey>| {
+            let mut c = cue("a", "long.wav", "main");
+            c.layers[0].env = env;
+            vec![c]
+        };
+        let k = |frame, db| EnvKey { frame, db };
+        s.set_cues("p1", with(vec![k(0, -6.0), k(4800, 0.0)]))
+            .unwrap();
+        let bad =
+            |s: &mut Session, env| matches!(s.set_cues("p1", with(env)), Err(Error::Invalid(_)));
+        assert!(bad(&mut s, vec![k(10, 0.0), k(10, 0.0)]), "same time twice");
+        assert!(bad(&mut s, vec![k(0, 20.0)]), "too loud");
+        assert!(bad(&mut s, vec![k(0, f32::NAN)]));
+        assert!(bad(&mut s, vec![k(u32::MAX, 0.0)]), "behind the end");
+        assert!(bad(
+            &mut s,
+            (0..=MAX_ENV_KEYS as u32).map(|i| k(i, 0.0)).collect()
+        ));
+        // it survives a save and load
+        s.set_cues("p1", with(vec![k(0, -6.0)])).unwrap();
+        let json = serde_json::to_string(&s.snapshot().players[0].cues).unwrap();
+        assert!(json.contains("\"env\""), "{json}");
     }
 
     #[test]

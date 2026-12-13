@@ -85,6 +85,8 @@ pub struct LayerSpec {
     /// Place the layer (mono or stereo) between the pairs of its output instead of on the
     /// channels one to one.
     pub pan: Option<crate::panner::Pan>,
+    /// Gain envelope: `(frame in the played range, dB)`, in time order (empty: none).
+    pub env: Vec<(u32, f32)>,
 }
 
 impl LayerSpec {
@@ -108,6 +110,7 @@ impl LayerSpec {
             curve: Curve::Linear,
             channels: None,
             pan: None,
+            env: Vec::new(),
         }
     }
 
