@@ -153,7 +153,7 @@ A player is offered to a control surface with `PUT /players/{id}/panel` `{"enabl
 Operate the players with the normal transport calls. A complete briefing for implementers is in `panel-api.md`.
 
 
-## Fader Start (NMOS IS-07)
+## Fader Start (NMOS IS-07 or TSL tally)
 
 A cue-list player can follow a mixer fader. It connects, as a WebSocket client, to an NMOS IS-07 (Event & Tally) sender and subscribes to one event source (a boolean such as «fader open», or a number such as a level).
 
@@ -166,6 +166,19 @@ A cue-list player can follow a mixer fader. It connects, as a WebSocket client, 
 The value that is there right after a connect, and every `reboot` message, is only the starting point: nothing starts or stops by itself at that moment. After that, every change acts. A fader that opens while the player plays, or closes while it is stopped, does nothing. The player sends the subscription and health commands of IS-07 and reconnects with a growing pause (1 to 10 s) when the connection drops.
 
 `GET /fader-start` lists the players with Fader Start switched on: `{"players":[{"player","config","status":{"connected","open","error"}}]}`. The setting is also in the state (`fader`) and in the show.
+
+### Source TSL UMD tally
+
+If the mixer sends TSL UMD tally (3.1 or 5.0) instead of IS-07, set `"source":"tsl"`. The player then listens, on one port for UDP and TCP, and the mixer is set up to send to the player's address and that port. Several players may use the same port.
+
+`{"enabled":true,"source":"tsl","tsl_port":20000,"tsl_screen":0,"tsl_index":3,"tsl_lamp":1,"tsl_colour":"any","on_open":"start","on_close":"stop"}`
+- `tsl_port`: port to listen on, 1 to 65535 (below 1024 needs rights).
+- `tsl_index`: the display. 3.1: the address 0 to 126. 5.0: the display index 0 to 65534 (`0xFFFF` in a packet means every display). `tsl_screen`: 5.0 screen 0 to 65534, ignored for 3.1.
+- `tsl_lamp`: the lamp that means «open»: `0` any lamp, `1` to `4`. 3.1: tally 1 to 4. 5.0: 1 right hand, 2 left hand, 3 text, 4 not used.
+- `tsl_colour` (5.0): `any` (every colour but off), `red`, `green` or `amber`. 3.1 has no colours: a lamp that is on counts.
+- `url`, `source_id` and `threshold` are not used. `on_open` and `on_close` work as above.
+
+Transports: UDP (one packet per datagram) and TCP (3.1: packets one after the other; 5.0: framed with `0xFE 0x02`, a `0xFE` inside is doubled). 5.0 numbers are little-endian. The text of the displays is ignored. The first state of the display that arrives after the setting is saved is only the starting point (like the first IS-07 value), so a mixer that sends only on change starts to act from its second message. In the status, `connected` means «listening»; a port that is taken shows as `error`.
 
 Not done: the player does not register as an IS-07 receiver in the IS-04 registry and has no IS-05 connection for it; address and source id are set by hand (what the NMOS library would need for that: `is07-receiver-request.md`).
 

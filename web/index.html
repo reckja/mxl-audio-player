@@ -2703,7 +2703,7 @@ function panText(keys) {
   return keys.length === 1 ? t(keys[0]) : `${t(keys[0])} → ${t(keys[keys.length - 1])} (${keys.length} points)`;
 }
 
-/** «Fader Start»: the player listens to an NMOS IS-07 event source (a mixer fader) and starts, pauses or stops with it. */
+/** «Fader Start»: the player follows an NMOS IS-07 event source or a TSL tally lamp (a mixer fader) and starts, pauses or stops with it. */
 async function faderDialog(p) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const c = p.fader || {};
@@ -2711,25 +2711,37 @@ async function faderDialog(p) {
   try { st = ((await api('GET', '/fader-start')).players || []).find(x => x.player === p.id); } catch (e) { /* no status, no problem */ }
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const m = modal({ title: `Fader Start: ${p.name}`,
-    html: `<p>The player connects to an NMOS IS-07 event source, for example «fader open» of a mixer channel. When it opens, the player starts; when it closes, it stops or pauses. The value that is there when the connection is made is only the starting point: nothing starts or stops by itself at that moment.</p>
+    html: `<p>The player follows a mixer fader, for example «fader open» of a channel: an NMOS IS-07 event source, or a TSL UMD tally lamp (3.1 or 5.0, sent to this player). When it opens, the player starts; when it closes, it stops or pauses. The first state that arrives is only the starting point: nothing starts or stops by itself at that moment.</p>
       <div class="form"><label class="chk"><input type="checkbox" id="fsOn"> Fader Start for this player</label>
-      <label>IS-07 address (WebSocket)<input type="text" id="fsUrl" class="mono" spellcheck="false" autocomplete="off" placeholder="ws://192.0.2.10:3002/x-nmos/events/v1.0/"></label>
+      <label>Source ${sel('fsKind', [['is07', 'NMOS IS-07 event source'], ['tsl', 'TSL UMD tally (3.1 / 5.0)']], c.source || 'is07')}</label>
+      <div id="fsIs07" class="form"><label>IS-07 address (WebSocket)<input type="text" id="fsUrl" class="mono" spellcheck="false" autocomplete="off" placeholder="ws://192.0.2.10:3002/x-nmos/events/v1.0/"></label>
       <label>Event source id (UUID)<input type="text" id="fsSrc" class="mono" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
+      <label>Number events: open above (for a level in dB, for example -60)<input type="number" id="fsThr" step="any"></label></div>
+      <div id="fsTsl" class="form"><label>Listen on port (UDP and TCP)<input type="number" id="fsPort" min="1" max="65535" step="1"></label>
+      <label>Screen (5.0 only)<input type="number" id="fsScr" min="0" max="65534" step="1"></label>
+      <label>Display index (3.1: address)<input type="number" id="fsIdx" min="0" max="65534" step="1"></label>
+      <label>Lamp that means «open» ${sel('fsLamp', [['0', 'Any lamp'], ['1', 'Tally 1 (5.0: right hand)'], ['2', 'Tally 2 (5.0: left hand)'], ['3', 'Tally 3 (5.0: text)'], ['4', 'Tally 4 (3.1 only)']], String(c.tsl_lamp || 0))}</label>
+      <label>Colour that counts (5.0) ${sel('fsCol', [['any', 'Any colour'], ['red', 'Red'], ['green', 'Green'], ['amber', 'Amber']], c.tsl_colour || 'any')}</label></div>
       <label>When the fader opens ${sel('fsOpen', [['start', 'Play the standby cue (continue when paused)'], ['go', 'Go: start the standby cue and move on'], ['none', 'Do nothing']], c.on_open || 'start')}</label>
       <label>When the fader closes ${sel('fsClose', [['stop', 'Stop'], ['pause', 'Pause'], ['none', 'Do nothing']], c.on_close || 'stop')}</label>
-      <label>Number events: open above (for a level in dB, for example -60)<input type="number" id="fsThr" step="any"></label></div>
+      </div>
       <p class="small" id="fsSt"></p>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async (_m, btn) => {
       btn.disabled = true;
       try {
         const thr = parseFloat($('#fsThr', m.root).value);
-        await api('PUT', `/players/${p.id}/fader-start`, { enabled: $('#fsOn', m.root).checked, url: $('#fsUrl', m.root).value.trim(), source_id: $('#fsSrc', m.root).value.trim(),
-          on_open: $('#fsOpen', m.root).value, on_close: $('#fsClose', m.root).value, threshold: isFinite(thr) ? thr : 0 });
+        const n = id => parseInt($(id, m.root).value, 10) || 0;
+        await api('PUT', `/players/${p.id}/fader-start`, { enabled: $('#fsOn', m.root).checked, source: $('#fsKind', m.root).value, url: $('#fsUrl', m.root).value.trim(), source_id: $('#fsSrc', m.root).value.trim(),
+          on_open: $('#fsOpen', m.root).value, on_close: $('#fsClose', m.root).value, threshold: isFinite(thr) ? thr : 0,
+          tsl_port: n('#fsPort'), tsl_screen: n('#fsScr'), tsl_index: n('#fsIdx'), tsl_lamp: n('#fsLamp'), tsl_colour: $('#fsCol', m.root).value });
         m.close(true); refreshState();
       } catch (e) { m.error(e.message); btn.disabled = false; }
     } }] });
   $('#fsOn', m.root).checked = !!c.enabled; $('#fsUrl', m.root).value = c.url || ''; $('#fsSrc', m.root).value = c.source_id || ''; $('#fsThr', m.root).value = c.threshold || 0;
-  if (st) txt($('#fsSt', m.root), st.status.connected ? `Connected. The fader is ${st.status.open == null ? 'not reported yet' : st.status.open ? 'open' : 'closed'}.` : `Not connected${st.status.error ? ': ' + st.status.error : ''}`);
+  $('#fsPort', m.root).value = c.tsl_port || ''; $('#fsScr', m.root).value = c.tsl_screen || 0; $('#fsIdx', m.root).value = c.tsl_index || 0;
+  const kindUi = () => { const t = $('#fsKind', m.root).value === 'tsl'; $('#fsIs07', m.root).hidden = t; $('#fsTsl', m.root).hidden = !t; };
+  $('#fsKind', m.root).onchange = kindUi; kindUi();
+  if (st) txt($('#fsSt', m.root), st.status.connected ? `${(c.source || 'is07') === 'tsl' ? 'Listening' : 'Connected'}. The fader is ${st.status.open == null ? 'not reported yet' : st.status.open ? 'open' : 'closed'}.` : `${(c.source || 'is07') === 'tsl' ? 'Not listening' : 'Not connected'}${st.status.error ? ': ' + st.status.error : ''}`);
 }
 
 /** «Control surface»: offer the player to the Fairlight console (GET /api/v1/panel/players), with a short display name and a position. */
@@ -4845,7 +4857,25 @@ const DE = {
   "Label": "Beschriftung",
   "Layers of the player can be positioned in the speaker ring of their output (3, 6, 8, 10 or 12 channels; mono and stereo files): azimuth, height, spread, divergence and LFE, fixed or over time.": "Layer des Players lassen sich im Lautsprecherring ihres Ausgangs positionieren (3, 6, 8, 10 oder 12 Kanäle; Mono- und Stereo-Dateien): Azimut, Höhe, Spread, Divergence und LFE, fest oder über die Zeit.",
   "Learn mode": "Learn-Modus",
-  "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
+  "The player follows a mixer fader, for example «fader open» of a channel: an NMOS IS-07 event source, or a TSL UMD tally lamp (3.1 or 5.0, sent to this player). When it opens, the player starts; when it closes, it stops or pauses. The first state that arrives is only the starting point: nothing starts or stops by itself at that moment.": "Der Player folgt einem Mischpult-Fader, zum Beispiel «Fader offen» eines Kanals: einer NMOS-IS-07-Event-Quelle oder einer TSL-UMD-Tally-Lampe (3.1 oder 5.0, an diesen Player gesendet). Öffnet er, startet der Player; schliesst er, stoppt oder pausiert der Player. Der erste Zustand, der eintrifft, ist nur der Ausgangspunkt: Dabei startet oder stoppt nichts von selbst.",
+  "Source": "Quelle",
+  "NMOS IS-07 event source": "NMOS-IS-07-Event-Quelle",
+  "TSL UMD tally (3.1 / 5.0)": "TSL-UMD-Tally (3.1 / 5.0)",
+  "Listen on port (UDP and TCP)": "Auf Port hören (UDP und TCP)",
+  "Screen (5.0 only)": "Screen (nur 5.0)",
+  "Display index (3.1: address)": "Display-Index (3.1: Adresse)",
+  "Lamp that means «open»": "Lampe, die «offen» bedeutet",
+  "Any lamp": "Beliebige Lampe",
+  "Tally 1 (5.0: right hand)": "Tally 1 (5.0: rechts)",
+  "Tally 2 (5.0: left hand)": "Tally 2 (5.0: links)",
+  "Tally 3 (5.0: text)": "Tally 3 (5.0: Text)",
+  "Tally 4 (3.1 only)": "Tally 4 (nur 3.1)",
+  "Colour that counts (5.0)": "Farbe, die zählt (5.0)",
+  "Any colour": "Beliebige Farbe",
+  "Red": "Rot",
+  "Green": "Grün",
+  "Amber": "Bernstein",
+    "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
   "Learning is locked in Show mode": "Lernen ist im Show-Mode gesperrt",
   "Length": "Länge",
   "Level": "Pegel",
