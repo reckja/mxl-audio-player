@@ -24,7 +24,9 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 
 ## Player card
 
-The **Outputs** button of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
+The three dots on the card open the player menu: Rename, Outputs, Panning, Timecode, Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
+
+The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
 
 | Symbol | Name | What it does |
 | --- | --- | --- |
