@@ -17,6 +17,7 @@ Every third-party library that ends up in the image is listed here with its lice
 | pbkdf2 | 0.12 | MIT or Apache-2.0 | password hash of the own player pages |
 | sha2, zip, tokio-util | see Cargo.lock | MIT or Apache-2.0 | SHA-256 of library files, ZIP packages, streaming files in HTTP responses |
 | Lucide icons (lucide-static 1.91.0, https://lucide.dev) | 1.91.0 | ISC | the icons of the header buttons, copied as inline SVG into `web/index.html` (copyright Lucide Icons and Contributors; the licence text is below) |
+| tokio-tungstenite, futures-util | see Cargo.lock | MIT (tokio-tungstenite), MIT or Apache-2.0 (futures-util) | WebSocket client for Fader Start (NMOS IS-07) |
 | tracing-subscriber | see Cargo.lock | MIT | log output |
 | uuid, serde_json, libc, tracing | see Cargo.lock | MIT or Apache-2.0 | ids, JSON, system calls, logging |
 

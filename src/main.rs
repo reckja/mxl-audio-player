@@ -316,7 +316,18 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         routing: Arc::new(routing::Routing::new(config.nmos_query.is_some())),
         page_errors: Default::default(),
         viewers: Default::default(),
+        faders: Default::default(),
     });
+    // Fader Start: the players that listen to an IS-07 event source
+    {
+        let weak = Arc::downgrade(&app);
+        app.faders.set_sink(Arc::new(move |id, cfg, open| {
+            if let Some(app) = weak.upgrade() {
+                app.fader_act(id, cfg, open);
+            }
+        }));
+        app.sync_faders();
+    }
     let ticker = tokio::spawn(api::ticker(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     let mediamtx_task = mediamtx_builtin.then(|| {

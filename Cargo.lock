@@ -1073,6 +1073,7 @@ name = "mxl-audio-player"
 version = "0.3.0"
 dependencies = [
  "axum",
+ "futures-util",
  "hmac",
  "hound",
  "http-body-util",
@@ -1089,6 +1090,7 @@ dependencies = [
  "symphonia",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "tower",
  "tracing",

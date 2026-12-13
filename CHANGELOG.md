@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+- **Fader Start over NMOS IS-07** (deviation D10): a cue-list player connects to an IS-07 event source (boolean or number) and starts, pauses or stops when a mixer fader opens or closes. Player menu «Fader Start» (address `ws://…`, source id, action on open and close, threshold), `PUT /api/v1/players/{id}/fader-start`, `GET /api/v1/fader-start` (connection status), `fader` in the state and the show. The value at connect is only the starting point. Not done: registration as an IS-07 receiver in IS-04/IS-05 (the node library only knows the MXL transport). New dependencies: tokio-tungstenite and futures-util.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

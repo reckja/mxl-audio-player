@@ -1317,7 +1317,7 @@ function createCard(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: when the last cue ends the first one starts again">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: when the last cue ends the first one starts again">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock" data-act="faderset" title="Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)">Fader Start</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
@@ -1762,6 +1762,7 @@ host.addEventListener('click', async e => {
     case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
     case 'panelset': closePMenus(); return panelDialog(p);
+    case 'faderset': closePMenus(); return faderDialog(p);
     case 'rename': {
       const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
@@ -2700,6 +2701,35 @@ function panText(keys) {
   if (!keys || !keys.length) return 'off';
   const t = k => Math.round(k.azimuth_deg) + '°';
   return keys.length === 1 ? t(keys[0]) : `${t(keys[0])} → ${t(keys[keys.length - 1])} (${keys.length} points)`;
+}
+
+/** «Fader Start»: the player listens to an NMOS IS-07 event source (a mixer fader) and starts, pauses or stops with it. */
+async function faderDialog(p) {
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
+  const c = p.fader || {};
+  let st = null;
+  try { st = ((await api('GET', '/fader-start')).players || []).find(x => x.player === p.id); } catch (e) { /* no status, no problem */ }
+  const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const m = modal({ title: `Fader Start: ${p.name}`,
+    html: `<p>The player connects to an NMOS IS-07 event source, for example «fader open» of a mixer channel. When it opens, the player starts; when it closes, it stops or pauses. The value that is there when the connection is made is only the starting point: nothing starts or stops by itself at that moment.</p>
+      <div class="form"><label class="chk"><input type="checkbox" id="fsOn"> Fader Start for this player</label>
+      <label>IS-07 address (WebSocket)<input type="text" id="fsUrl" class="mono" spellcheck="false" autocomplete="off" placeholder="ws://192.0.2.10:3002/x-nmos/events/v1.0/"></label>
+      <label>Event source id (UUID)<input type="text" id="fsSrc" class="mono" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
+      <label>When the fader opens ${sel('fsOpen', [['start', 'Play the standby cue (continue when paused)'], ['go', 'Go: start the standby cue and move on'], ['none', 'Do nothing']], c.on_open || 'start')}</label>
+      <label>When the fader closes ${sel('fsClose', [['stop', 'Stop'], ['pause', 'Pause'], ['none', 'Do nothing']], c.on_close || 'stop')}</label>
+      <label>Number events: open above (for a level in dB, for example -60)<input type="number" id="fsThr" step="any"></label></div>
+      <p class="small" id="fsSt"></p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async (_m, btn) => {
+      btn.disabled = true;
+      try {
+        const thr = parseFloat($('#fsThr', m.root).value);
+        await api('PUT', `/players/${p.id}/fader-start`, { enabled: $('#fsOn', m.root).checked, url: $('#fsUrl', m.root).value.trim(), source_id: $('#fsSrc', m.root).value.trim(),
+          on_open: $('#fsOpen', m.root).value, on_close: $('#fsClose', m.root).value, threshold: isFinite(thr) ? thr : 0 });
+        m.close(true); refreshState();
+      } catch (e) { m.error(e.message); btn.disabled = false; }
+    } }] });
+  $('#fsOn', m.root).checked = !!c.enabled; $('#fsUrl', m.root).value = c.url || ''; $('#fsSrc', m.root).value = c.source_id || ''; $('#fsThr', m.root).value = c.threshold || 0;
+  if (st) txt($('#fsSt', m.root), st.status.connected ? `Connected. The fader is ${st.status.open == null ? 'not reported yet' : st.status.open ? 'open' : 'closed'}.` : `Not connected${st.status.error ? ': ' + st.status.error : ''}`);
 }
 
 /** «Control surface»: offer the player to the Fairlight console (GET /api/v1/panel/players), with a short display name and a position. */
@@ -4989,6 +5019,15 @@ const DE = {
   "Delay (s)": "Verzögerung (s)",
   "Pan curve": "Pan-Kurve",
   "Control surface": "Bedienoberfläche",
+  "Fader Start": "Fader-Start",
+  "Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)": "Fader-Start: diesen Player starten und stoppen, wenn ein Mixer-Fader geöffnet und geschlossen wird (NMOS IS-07)",
+  "Fader Start for this player": "Fader-Start für diesen Player",
+  "IS-07 address (WebSocket)": "IS-07-Adresse (WebSocket)",
+  "Event source id (UUID)": "Event-Source-ID (UUID)",
+  "Do nothing": "Nichts tun",
+  "Go: start the standby cue and move on": "Go: den Standby-Cue starten und weiterrücken",
+  "Play the standby cue (continue when paused)": "Standby-Cue abspielen (bei Pause weiter)",
+  "Number events: open above (for a level in dB, for example -60)": "Zahlen-Events: offen oberhalb von (bei einem Pegel in dB zum Beispiel -60)",
   "Show this player on a control surface such as the Fairlight console: on or off, display name, order": "Diesen Player auf einer Bedienoberfläche wie der Fairlight-Konsole anzeigen: ein oder aus, Anzeigename, Reihenfolge",
   "Show this player on the control surface": "Diesen Player auf der Bedienoberfläche anzeigen",
   "Consoles that see and operate this player (names separated by commas, empty: all consoles)": "Konsolen, die diesen Player sehen und bedienen (Namen durch Komma getrennt, leer: alle Konsolen)",

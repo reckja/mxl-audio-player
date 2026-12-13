@@ -45,6 +45,10 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 
 - **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
 - **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters), the position in the console's list and the consoles that see and operate the player (names; empty = all). The console reads the list and the cues of these players through the API (`docs/panel-api.md`).
+- **Fader Start:** (cue-list player) the player listens to an NMOS IS-07 event source, for example «fader open» of a mixer channel: address (`ws://…`), source id, what happens when the fader opens (play the standby cue, Go, nothing) and closes (stop, pause, nothing). The dialog shows whether the connection stands and whether the fader is open. At connect nothing starts by itself.
+
+![Fader Start dialog](screenshots/fader-start.png)
+
 
 ![Control surface dialog](screenshots/control-surface.png)
 

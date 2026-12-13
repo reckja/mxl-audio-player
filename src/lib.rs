@@ -8,6 +8,7 @@ pub mod config_io;
 pub mod decode;
 pub mod downmix;
 pub mod engine;
+pub mod events;
 pub mod ltc;
 pub mod model;
 pub mod mxlio;

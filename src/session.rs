@@ -698,6 +698,7 @@ pub enum PasswordChange {
 }
 
 struct Player {
+    fader: crate::events::FaderCfg,
     panel: PanelCfg,
     /// Repeat the list: after the last cue the first one follows.
     repeat: bool,
@@ -744,6 +745,8 @@ pub struct PlayerState {
     pub repeat: bool,
     /// Offered to the control surface (Fairlight console).
     pub panel: PanelCfg,
+    /// Fader Start (NMOS IS-07).
+    pub fader: crate::events::FaderCfg,
     pub state: Transport,
     pub active: Vec<ActiveState>,
     pub timecode: Option<TimecodeState>,
@@ -801,6 +804,8 @@ pub struct ShowPlayer {
     pub repeat: bool,
     #[serde(default, skip_serializing_if = "PanelCfg::is_default")]
     pub panel: PanelCfg,
+    #[serde(default, skip_serializing_if = "crate::events::FaderCfg::is_default")]
+    pub fader: crate::events::FaderCfg,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timecode: Option<TimecodeCfg>,
     #[serde(default, skip_serializing_if = "is_off")]
@@ -1131,6 +1136,7 @@ impl Session {
                 standby: 0,
                 repeat: false,
                 panel: PanelCfg::default(),
+                fader: crate::events::FaderCfg::default(),
                 active: Vec::new(),
                 pending: Vec::new(),
                 timecode: None,
@@ -1523,6 +1529,28 @@ impl Session {
         Ok(())
     }
 
+    /// Fader Start of a cue-list player (edit mode): see `events`.
+    pub fn set_fader(&mut self, id: &str, cfg: crate::events::FaderCfg) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict(
+                "Fader Start is for cue-list players".into(),
+            ));
+        }
+        let cfg = cfg.checked().map_err(Error::Invalid)?;
+        self.player_mut(id)?.fader = cfg;
+        Ok(())
+    }
+
+    /// The players with Fader Start switched on.
+    pub fn fader_players(&self) -> Vec<(String, crate::events::FaderCfg)> {
+        self.players
+            .iter()
+            .filter(|(_, p)| p.fader.enabled)
+            .map(|(id, p)| (id.clone(), p.fader.clone()))
+            .collect()
+    }
+
     /// Offer a player to the control surface (edit mode); the label is at most 24 characters.
     pub fn set_panel(&mut self, id: &str, cfg: PanelCfg) -> Result<(), Error> {
         self.need_edit()?;
@@ -1733,6 +1761,7 @@ impl Session {
                     standby: p.standby,
                     repeat: p.repeat,
                     panel: p.panel.clone(),
+                    fader: p.fader.clone(),
                     timecode: p.timecode.clone(),
                     panning: p.panning,
                     web: p.web.clone(),
@@ -1842,6 +1871,7 @@ impl Session {
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         repeat: p.repeat,
                         panel: p.panel.clone(),
+                        fader: p.fader.clone(),
                         active: Vec::new(),
                         pending: Vec::new(),
                         timecode: p.timecode.clone(),
@@ -2744,6 +2774,7 @@ impl Session {
                     standby: p.standby,
                     repeat: p.repeat,
                     panel: p.panel.clone(),
+                    fader: p.fader.clone(),
                     state,
                     active,
                     group: p.group,
@@ -3511,6 +3542,7 @@ mod show_tests {
         show.players.push(ShowPlayer {
             repeat: false,
             panel: PanelCfg::default(),
+            fader: crate::events::FaderCfg::default(),
             panning: PanMode::Off,
             web: WebCfg::default(),
             stream: StreamCfg::default(),
