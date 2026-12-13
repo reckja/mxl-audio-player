@@ -15,6 +15,13 @@ use std::collections::BTreeSet;
 use crate::outputs::{valid_key, OutputDef};
 use crate::session::{ShowFile, ShowPlayer};
 
+/// Key of the main LTC: the one LTC output that belongs to no player (deviation D9). Players
+/// that choose it share its generator; the player that started last drives it.
+pub const MAIN_LTC_KEY: &str = "main/ltc";
+
+/// Label of the main LTC output.
+pub const MAIN_LTC_LABEL: &str = "Main LTC";
+
 pub const KINDS: &[&str] = &[
     "mono", "stereo", "3.0", "5.1", "7.1", "5.1.4", "7.1.4", "ltc",
 ];
@@ -143,6 +150,17 @@ pub fn fill(outputs: &mut [OutputDef], players: &[(&str, &str)]) -> Result<(), S
         .map(|o| o.key.clone())
         .collect();
     for o in outputs.iter_mut() {
+        if o.key == MAIN_LTC_KEY {
+            if o.player.is_some() || o.ltc.is_none() {
+                return Err(format!(
+                    "output {MAIN_LTC_KEY:?} is the main LTC: no player, and it needs the generator"
+                ));
+            }
+            o.channels = 1;
+            o.kind = Some("ltc".into());
+            o.label = MAIN_LTC_LABEL.into();
+            continue;
+        }
         let owner = o
             .player
             .clone()
@@ -186,7 +204,7 @@ pub fn check(show: &ShowFile) -> Result<(), String> {
             let Some(o) = show.outputs.iter().find(|o| o.key == key) else {
                 continue; // a missing output is reported by the usual checks
             };
-            if o.player.as_deref() != Some(p.id.as_str()) {
+            if o.key != MAIN_LTC_KEY && o.player.as_deref() != Some(p.id.as_str()) {
                 return Err(format!(
                     "player {:?} uses the output {:?} of another player; every player has its own outputs",
                     p.name, o.label
@@ -204,7 +222,7 @@ pub fn migrate(show: &mut ShowFile) -> Result<(), String> {
     let mut extra: Vec<OutputDef> = Vec::new();
     let order: Vec<String> = show.players.iter().map(|p| p.id.clone()).collect();
     for o in &mut show.outputs {
-        if o.player.is_some() {
+        if o.player.is_some() || o.key == MAIN_LTC_KEY {
             continue;
         }
         // an LTC output belongs to the player whose timecode uses it
@@ -239,7 +257,8 @@ pub fn migrate(show: &mut ShowFile) -> Result<(), String> {
             });
         }
     }
-    show.outputs.retain(|o| o.player.is_some());
+    show.outputs
+        .retain(|o| o.player.is_some() || o.key == MAIN_LTC_KEY);
     show.outputs.extend(extra);
     let names: Vec<(&str, &str)> = show
         .players
@@ -461,5 +480,28 @@ mod tests {
         assert_eq!(s.outputs[0].player.as_deref(), Some("a"));
         assert_eq!(s.outputs[0].kind.as_deref(), Some("ltc"));
         assert_eq!(s.outputs[0].label, "Band LTC");
+    }
+
+    #[test]
+    fn the_main_ltc_belongs_to_no_player_and_survives_migration() {
+        let mut o = vec![OutputDef {
+            ltc: Some(5),
+            kind: None,
+            label: "x".into(),
+            player: None,
+            ..out(MAIN_LTC_KEY, 1)
+        }];
+        fill(&mut o, &[]).unwrap();
+        assert_eq!(o[0].label, MAIN_LTC_LABEL);
+        assert_eq!(o[0].kind.as_deref(), Some("ltc"));
+        // with a player it is refused, and without generator too
+        let mut bad = vec![OutputDef {
+            player: Some("p1".into()),
+            ltc: Some(5),
+            ..out(MAIN_LTC_KEY, 1)
+        }];
+        assert!(fill(&mut bad, &[("p1", "P")]).is_err());
+        let mut none = vec![out(MAIN_LTC_KEY, 1)];
+        assert!(fill(&mut none, &[]).is_err());
     }
 }

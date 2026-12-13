@@ -109,7 +109,7 @@ More calls, not tied to a transport:
 | `PUT /players/{id}/banks` | replace the cartwall banks `{banks:[{name,rows,cols,pads:[{index,label,color,cue,mode,retrigger,group,fade_in_ms,fade_out_ms}]}]}`; `mode`: `oneshot`, `loop`, `gate`, `toggle`; `retrigger`: `restart`, `stop`, `ignore` |
 | `PUT /players/{id}/cues/{cue}/layers/{layer}` | level and mute of a layer `{gain,mute}`, also in show mode |
 | `PUT /players/{id}/panning` | `{mode:"off"|"static"|"timed"}`; the keys are in `layer.pan` (`frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only`) |
-| `PUT`/`DELETE /players/{id}/timecode` | LTC generator `{generator,output,fps,start,mode,on_panic,delay_ms}`; `delay_ms` (0–600000, only with `mode` follow) lets the LTC run that long behind the cue: it starts at the start value minus the delay and reaches the start value after the delay |
+| `PUT`/`DELETE /players/{id}/timecode` | LTC generator `{generator,output,fps,start,mode,on_panic,delay_ms}`; `delay_ms` (0–600000, only with `mode` follow) lets the LTC run that long behind the cue (see below for the Main LTC): it starts at the start value minus the delay and reaches the start value after the delay |
 | `GET`/`PUT /show` | get or load the whole show (outputs, players, cues, banks); the files must be in the library |
 | `GET /config/export` | the whole configuration as one JSON document: `{format:"mxl-audio-player-config", version:1, settings, outputs, players, files:[{name,size,sha256}]}`; no audio, no secrets; edit mode only |
 | `POST /config/import` | restore such a document (the old bare show works too). 409 with `{missing:[…], mismatch:[{name,expected,found}]}` and no change when the library does not match; `?ignore_checksum=1` accepts changed files |
@@ -179,3 +179,5 @@ fetch('http://player:8200/api/v1/players/cl/play', { method: 'POST', headers: { 
 ## Stability
 
 Paths, field names and state values on this page are stable from v1.0.0. New fields may be added; clients should ignore unknown fields.
+
+**Main LTC.** `PUT /outputs` accepts one entry without `player`: `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` (name «Main LTC»). A player uses it with `PUT /players/{id}/timecode` and `"output":"main/ltc"`, `"generator"` = the `ltc` of that output. All players on it share the generator, need the same `fps`, and the player that started last drives it.

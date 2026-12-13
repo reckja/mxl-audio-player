@@ -1012,6 +1012,22 @@ const outsOf = pid => S.outputs.filter(o => o.player === pid && o.ltc == null);
 /** The label inside the player's own frame: without the player name in front. */
 const ownLabel = o => { const p = player(o.player); return p && o.label.startsWith(p.name + ' ') ? o.label.slice(p.name.length + 1) : o.label; };
 /** All outputs as the server wants them back in an Apply (keys, owners, kinds; names and channels come from the server). */
+const MAIN_LTC = 'main/ltc';
+/** Smallest LTC generator number that no output and no player uses. */
+const freeGen = () => {
+  const used = new Set([...S.outputs.filter(o => o.ltc != null).map(o => o.ltc), ...S.players.filter(x => x.timecode).map(x => x.timecode.generator)]);
+  let g = 0; while (used.has(g)) g++;
+  return g;
+};
+/** The main LTC output (made when the first player chooses it); returns its generator. */
+async function ensureMainLtc() {
+  const ex = S.outputs.find(o => o.key === MAIN_LTC);
+  if (ex) return ex.ltc;
+  const gen = freeGen();
+  await api('PUT', '/outputs', { outputs: [...ownedList(), { key: MAIN_LTC, kind: 'ltc', ltc: gen }] });
+  return gen;
+}
+const mainUsers = except => S.players.filter(x => x.timecode && x.timecode.output === MAIN_LTC && x.id !== except);
 const ownedList = () => S.outputs.map(o => ({ key: o.key, player: o.player, kind: o.kind, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
 const outLabel = key => (outputOf(key) || { label: key }).label;
 const isEdit = () => S.mode === 'edit' && !PAGE;
@@ -2788,7 +2804,7 @@ async function addPlayerDialog() {
   if (!isEdit()) return;
   // A small click-through wizard. Only questions the server can act on are asked;
   // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
-  const a = { outs: ['stereo'], kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
+  const a = { outs: ['stereo'], kind: 'cue', name: '', pan: 'off', tc: '', fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
   const allSteps = [
     { title: 'Player type', html: () => `<p>What should the player be able to do?</p>
       <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-list player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Grid of large touch pads for instant playback">Cartwall</button><button data-k="stream" class="${a.kind === 'stream' ? 'primary' : ''}" title="Plays an internet stream (web radio, Icecast, HTTP) to one output">Stream</button></div>
@@ -2809,7 +2825,7 @@ async function addPlayerDialog() {
       <div class="tpls">${[['off', 'No panning'], ['static', 'Fixed position'], ['timed', 'Over time']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
       <p class="small">Position, spread, divergence and LFE per layer, on outputs with 3, 6, 8, 10 or 12 channels (with height on 10 and 12). Constant power when moving. You set it per layer in the cue.</p>`,
       bind: root => $$('[data-pan]', root).forEach(b => b.onclick = () => { a.pan = b.dataset.pan; show(); }) },
-    { title: 'Timecode', skip: () => a.kind === 'stream', html: () => `<label class="chk"><input type="checkbox" id="wzTc" ${a.tc ? 'checked' : ''}> This player needs timecode (own mono LTC output)</label>
+    { title: 'Timecode', skip: () => a.kind === 'stream', html: () => `<label>Timecode<select id="wzTc"><option value=""${a.tc ? '' : ' selected'}>No timecode</option><option value="own"${a.tc === 'own' ? ' selected' : ''}>Own LTC output</option><option value="main"${a.tc === 'main' ? ' selected' : ''}>Main LTC (shared output)</option></select></label>
       <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
@@ -2818,7 +2834,11 @@ async function addPlayerDialog() {
         <label>On Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stops</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode keeps running</option></select></label></div>`,
       bind: root => {
         const f = $('#wzTcF', root);
-        $('#wzTc', root).onchange = e => { a.tc = e.target.checked; f.hidden = !a.tc; };
+        $('#wzTc', root).onchange = e => {
+          a.tc = e.target.value; f.hidden = !a.tc;
+          const u = mainUsers()[0];
+          if (a.tc === 'main' && u) { a.fps = u.timecode.fps; $('#wzFps', root).value = a.fps; }
+        };
         $('#wzFps', root).onchange = e => { a.fps = e.target.value; };
         $('#wzStart', root).oninput = e => { a.start = e.target.value.trim(); };
         $('#wzMode', root).onchange = e => { a.mode = e.target.value; $('#wzDelayL', root).hidden = a.mode !== 'follow'; };
@@ -2859,17 +2879,14 @@ async function addPlayerDialog() {
         await api('PUT', `/players/${id}/stream`, b); m.close(true); refreshState(); toast(`Stream «${name}» created`, 'ok'); return;
       }
       const wanted = [...a.outs.map(k => ({ player: id, kind: k }))];
-      if (a.tc) {
-        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
-        let gen = 0; while (used.has(gen)) gen++;
-        a.gen = gen; wanted.push({ player: id, kind: 'ltc', ltc: gen });
-      }
+      if (a.tc === 'main') a.gen = await ensureMainLtc();
+      if (a.tc === 'own') { a.gen = freeGen(); wanted.push({ player: id, kind: 'ltc', ltc: a.gen }); }
       const ro = wanted.length ? await api('PUT', '/outputs', { outputs: [...ownedList(), ...wanted] }) : { added: [] };
       // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
       if (a.pan !== 'off') await api('PUT', `/players/${id}/panning`, { mode: a.pan });
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
       if (a.tc) {
-        const key = (ro.added || []).find(k => k.startsWith(id + '/ltc'));
+        const key = a.tc === 'main' ? MAIN_LTC : (ro.added || []).find(k => k.startsWith(id + '/ltc'));
         await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic, delay_ms: cart || a.mode !== 'follow' ? 0 : Math.round((a.delay || 0) * 1000) });
       }
       m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» created`, 'ok');
@@ -3839,9 +3856,9 @@ async function tcSettingsDialog(pid) {
   const p = player(pid), cur = p.timecode;
   const cart = p.kind === 'cartwall';
   const m = modal({ title: `Timecode: ${p.name}`,
-    html: `<p>The timecode is sent as an LTC signal on its own mono output («${esc(p.name)} LTC») and is routed in NMOS routing like any other source.</p>
+    html: `<p>The timecode is sent as an LTC signal, on an own mono output of this player or on the shared Main LTC. Several players on the Main LTC use one generator: the player that started last drives it, and all need the same frame rate.</p>
       <div class="form">
-        <label class="chk"><input type="checkbox" id="tcOn" checked> Timecode active</label>
+        <label>Timecode<select id="tcSrc"><option value="">No timecode</option><option value="own">Own LTC output</option><option value="main">Main LTC (shared output)</option></select></label>
         <label>Framerate<select id="tcFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${cur && cur.fps === k || !cur && k === '25' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
         <label>Mode<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Follows playback (start value plus position in the cue)</option><option value="free">Free-run (runs from start to stop)</option></select></label>
@@ -3849,6 +3866,12 @@ async function tcSettingsDialog(pid) {
         <label>On Panic<select id="tcPanic"><option value="stop">Timecode stops</option><option value="run">Timecode keeps running</option></select></label>
       </div>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: save }] });
+  const curSrc = cur ? (cur.output === MAIN_LTC ? 'main' : 'own') : 'own';
+  $('#tcSrc', m.root).value = curSrc;
+  $('#tcSrc', m.root).onchange = e => {
+    const u = mainUsers(pid)[0];
+    if (e.target.value === 'main' && u) $('#tcFps', m.root).value = u.timecode.fps;
+  };
   $('#tcMode', m.root).value = cur ? cur.mode : (cart ? 'free' : 'follow');
   $('#tcPanic', m.root).value = cur ? cur.on_panic : 'stop';
   const tcDelayShow = () => { $('#tcDelayL', m.root).hidden = $('#tcMode', m.root).value !== 'follow'; };
@@ -3857,20 +3880,28 @@ async function tcSettingsDialog(pid) {
     m.error('');
     btn.disabled = true;
     try {
-      if (!$('#tcOn', m.root).checked) {
+      const src = $('#tcSrc', m.root).value;
+      if (!src) {
         if (cur) await api('DELETE', `/players/${pid}/timecode`);
         m.close(true); refreshState(); return;
       }
-      let gen = cur ? cur.generator : null, key = cur ? cur.output : null;
-      if (!cur) {
-        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
-        gen = 0; while (used.has(gen)) gen++;
+      let gen, key;
+      if (src === 'main') {
+        gen = await ensureMainLtc(); key = MAIN_LTC;
+      } else if (cur && cur.output !== MAIN_LTC) {
+        gen = cur.generator; key = cur.output;
+      } else {
+        gen = freeGen();
         const r = await api('PUT', '/outputs', { outputs: [...ownedList(), { player: pid, kind: 'ltc', ltc: gen }] });
         key = (r.added || []).find(k => k.startsWith(pid + '/ltc'));
       }
       await api('PUT', `/players/${pid}/timecode`, { generator: gen, output: key, fps: $('#tcFps', m.root).value,
         start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value,
         delay_ms: $('#tcMode', m.root).value === 'follow' ? Math.round((parseFloat($('#tcDelay', m.root).value) || 0) * 1000) : 0 });
+      // switched from an own LTC output to the main one: the own output is not needed any more
+      if (cur && cur.output !== MAIN_LTC && src === 'main') {
+        await api('PUT', '/outputs', { outputs: ownedList().filter(o => o.key !== cur.output) });
+      }
       m.close(true); refreshState(); toast('Timecode saved', 'ok');
     } catch (e) { m.error(e.message); btn.disabled = false; }
   }
@@ -3967,9 +3998,13 @@ function renderMeterGroups() {
     }
     return frames.get(p.id);
   };
+  // the main LTC belongs to no player: it gets a neutral frame of its own, after the players
+  const mainFrame = { el: Object.assign(document.createElement('div'), { className: 'mframe' }), order: 1e6 };
+  mainFrame.el.innerHTML = '<div class="mfh" translate="no">Main LTC</div><div class="mfb"></div>';
+  mainFrame.body = $('.mfb', mainFrame.el);
   for (const o of S.outputs) {
     const p = player(o.player);
-    if (!p) continue;
+    if (!p && o.key !== MAIN_LTC) continue;
     const g = document.createElement('div');
     g.className = 'mgrp';
     const names = channelNames(o.channels);
@@ -3978,8 +4013,9 @@ function renderMeterGroups() {
       ${rows(o.channels, names)}
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
     addMeter(o.key, g);
-    frameOf(p).body.appendChild(g);
+    (p ? frameOf(p) : mainFrame).body.appendChild(g);
   }
+  if (mainFrame.body.children.length) frames.set(MAIN_LTC, mainFrame);
   // a stream player also shows the level of its own audio (before the output): proof that it arrives
   for (const p of S.players.filter(q => q.kind === 'stream' && q.stream && q.stream.output)) {
     const g = document.createElement('div');
@@ -4722,6 +4758,11 @@ const DE = {
   "Timecode active": "Timecode aktiv",
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
+  "No timecode": "Kein Timecode",
+  "Own LTC output": "Eigener LTC-Ausgang",
+  "Main LTC (shared output)": "Haupt-LTC (gemeinsamer Ausgang)",
+  "The timecode is sent as an LTC signal, on an own mono output of this player or on the shared Main LTC. Several players on the Main LTC use one generator: the player that started last drives it, and all need the same frame rate.": "Der Timecode wird als LTC-Signal gesendet, entweder auf einem eigenen Mono-Ausgang dieses Players oder auf dem gemeinsamen Haupt-LTC. Mehrere Player auf dem Haupt-LTC teilen sich einen Generator: der zuletzt gestartete Player treibt ihn, und alle brauchen dieselbe Framerate.",
+  "Main LTC": "Haupt-LTC",
   "The timecode runs this many seconds behind the cue": "Der Timecode läuft so viele Sekunden hinter dem Cue her",
   "Timecode saved": "Timecode gespeichert",
   "Timecode stops": "Timecode stoppt",
