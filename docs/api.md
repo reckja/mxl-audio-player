@@ -180,4 +180,6 @@ fetch('http://player:8200/api/v1/players/cl/play', { method: 'POST', headers: { 
 
 Paths, field names and state values on this page are stable from v1.0.0. New fields may be added; clients should ignore unknown fields.
 
+**LTC mute.** `PUT /ltc-mute` with `{"on":true}` silences the Main LTC output; the generator and the timecode shown keep running. Allowed in show mode; `409` without a Main LTC. The state has `ltc_mute`.
+
 **Main LTC.** `PUT /outputs` accepts one entry without `player`: `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` (name «Main LTC»). A player uses it with `PUT /players/{id}/timecode` and `"output":"main/ltc"`, `"generator"` = the `ltc` of that output. All players on it share the generator, need the same `fps`, and the player that started last drives it.

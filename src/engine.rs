@@ -270,6 +270,8 @@ pub struct Shared {
     pub mon_on: Vec<AtomicBool>,
     /// «Live stumm»: the voices of the group stay off the outputs (still monitored).
     pub live_mute: Vec<AtomicBool>,
+    /// «LTC stumm»: the LTC output of this generator stays silent (the generator runs on).
+    pub tc_mute: Vec<AtomicBool>,
     /// Downmix coefficients, f32 bits: `[channels - 1][left 16, right 16]`.
     downmix: Vec<AtomicU32>,
     /// The consumer ends of the monitor rings, taken once by the monitor hub.
@@ -317,6 +319,7 @@ impl Shared {
             tc_state: (0..MAX_TC).map(|_| AtomicU32::new(0)).collect(),
             mon_on: (0..MAX_GROUPS).map(|_| AtomicBool::new(false)).collect(),
             live_mute: (0..MAX_GROUPS).map(|_| AtomicBool::new(false)).collect(),
+            tc_mute: (0..MAX_TC).map(|_| AtomicBool::new(false)).collect(),
             downmix: (0..DOWNMIX_CHANNELS * 2 * DOWNMIX_CHANNELS)
                 .map(|_| AtomicU32::new(0))
                 .collect(),
@@ -1048,7 +1051,10 @@ impl Core {
             let Some(t) = out.ltc.and_then(|i| self.tcs.get(i)) else {
                 continue;
             };
-            if let (true, Some(fps)) = (t.running, t.fps) {
+            let muted = out
+                .ltc
+                .is_some_and(|i| self.shared.tc_mute[i].load(Ordering::Relaxed));
+            if let (true, false, Some(fps)) = (t.running, muted, t.fps) {
                 crate::ltc::render(&mut out.buf[..commit], t.at(start as i64), fps, 0);
             }
         }
@@ -1449,6 +1455,47 @@ mod tests {
         assert_eq!(info.pos, pos + 16, "the position is held");
         let last = blocks.lock().unwrap().last().unwrap().1.clone();
         assert!(last.iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn a_muted_ltc_output_is_silent_while_its_generator_runs_on() {
+        use crate::ltc::Fps;
+        let (mut core, _g) = core();
+        let blocks: Blocks = Arc::default();
+        let out = Output::ltc(Box::new(VecSink(blocks.clone())), 3, COMMIT).unwrap();
+        core.apply(
+            Command::SetOutput {
+                slot: 0,
+                output: Some(Box::new(out)),
+            },
+            0,
+        );
+        let pos = Fps::F25.frame_start(250);
+        core.apply(
+            Command::TcRun {
+                tc: 3,
+                pos,
+                fps: Fps::F25,
+            },
+            8,
+        );
+        core.shared.tc_mute[3].store(true, Ordering::Relaxed);
+        core.render(8);
+        core.render(16);
+        let info = core.shared.tc(3).unwrap();
+        assert!(
+            info.running && info.pos == pos + 16,
+            "the generator runs on"
+        );
+        let last = blocks.lock().unwrap().last().unwrap().1.clone();
+        assert!(last.iter().all(|v| *v == 0.0), "but nothing is sent");
+        core.shared.tc_mute[3].store(false, Ordering::Relaxed);
+        core.render(24);
+        let last = blocks.lock().unwrap().last().unwrap().1.clone();
+        assert!(
+            last.iter().any(|v| v.abs() > 0.0),
+            "unmuted: the code is back"
+        );
     }
 
     #[test]

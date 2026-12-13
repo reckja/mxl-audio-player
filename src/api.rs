@@ -63,6 +63,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
+        .route("/ltc-mute", put(put_ltc_mute))
         .route("/players/{id}/web", put(put_web))
         .route("/players/{id}/stream", put(put_stream))
         .route("/players/{id}/stream/level", put(put_stream_level))
@@ -969,6 +970,13 @@ async fn put_live_mute(
     ok()
 }
 
+/// «LTC stumm»: silences the main LTC output (also in show mode).
+async fn put_ltc_mute(State(app): Shared, Json(b): Json<LiveMuteBody>) -> Reply {
+    with_session(&app, |s| s.set_ltc_mute(b.on))?;
+    app.publish_state();
+    ok()
+}
+
 fn stored_downmix(app: &AppState) -> crate::downmix::Downmix {
     app.state_dir
         .as_ref()
@@ -1566,6 +1574,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
             "/api/v1/players/{id}/resume": { "post": op("Resume", false), "parameters": id },
             "/api/v1/players/{id}/stop": { "post": op("Stop", false), "parameters": id },
+            "/api/v1/ltc-mute": { "put": op("«LTC stumm»: silence the main LTC output {on}; also in show mode; 409 without a main LTC", false) },
             "/api/v1/players/{id}/timecode": { "put": op("Set the timecode {generator, output, fps (24, 25, 29.97, 29.97df, 30), start, mode (follow, free), on_panic (stop, run), delay_ms (0-600000, follow only)}; DELETE removes it", true), "parameters": id },
             "/api/v1/players/{id}/timecode/start": { "post": op("Start a free-run timecode {from?: HH:MM:SS:FF}", true), "parameters": id },
             "/api/v1/players/{id}/timecode/stop": { "post": op("Stop a free-run timecode", false), "parameters": id },
@@ -1960,6 +1969,11 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::NOT_FOUND);
+        // «LTC stumm» needs a main LTC; the state carries the flag
+        let (st, _) = call(&app, "PUT", "/api/v1/ltc-mute", json!({"on":true}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (_, b) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(b["ltc_mute"], false);
         // a monitor for an unknown player is refused; for a known one it starts a stream
         let (st, _) = call(
             &app,

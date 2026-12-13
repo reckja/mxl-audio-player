@@ -626,6 +626,8 @@ pub struct PlayerState {
 pub struct Snapshot {
     pub mode: Mode,
     pub outputs: Vec<OutputDef>,
+    /// The main LTC is muted («LTC stumm»).
+    pub ltc_mute: bool,
     pub players: Vec<PlayerState>,
 }
 
@@ -1055,6 +1057,33 @@ impl Session {
         Ok(())
     }
 
+    /// The generator of the main LTC, if there is one.
+    fn main_ltc_generator(&self) -> Option<usize> {
+        self.backend
+            .defs()
+            .iter()
+            .find(|d| d.key == crate::ownership::MAIN_LTC_KEY)
+            .and_then(|d| d.ltc)
+    }
+
+    /// «LTC stumm» of the main LTC: the output is silent, the generator runs on (the timecode
+    /// shown stays right). Allowed in show mode. Without a main LTC it is a conflict.
+    pub fn set_ltc_mute(&mut self, on: bool) -> Result<(), Error> {
+        let g = self
+            .main_ltc_generator()
+            .ok_or_else(|| Error::Conflict("there is no main LTC".into()))?;
+        for (i, f) in self.shared().tc_mute.iter().enumerate() {
+            f.store(on && i == g, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// Whether the main LTC is muted.
+    pub fn ltc_muted(&self) -> bool {
+        self.main_ltc_generator()
+            .is_some_and(|g| self.shared().tc_mute[g].load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     /// Settings of the own web page of a player (edit mode). `port`: `Some(None)` removes it.
     pub fn set_web(
         &mut self,
@@ -1417,6 +1446,9 @@ impl Session {
 
     fn install_players(&mut self, show: &ShowFile) {
         for f in &self.shared().live_mute {
+            f.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        for f in &self.shared().tc_mute {
             f.store(false, std::sync::atomic::Ordering::Relaxed);
         }
         self.players = show
@@ -2368,6 +2400,7 @@ impl Session {
         Snapshot {
             mode: self.mode,
             outputs: self.backend.defs(),
+            ltc_mute: self.ltc_muted(),
             players,
         }
     }
@@ -3469,6 +3502,24 @@ mod timecode_tests {
         // leaving the main LTC does not reset it for the other player
         s.set_timecode("p1", None).unwrap();
         s.set_timecode("p2", None).unwrap();
+    }
+
+    #[test]
+    fn the_main_ltc_can_be_muted() {
+        let (mut s, _d, _r) = with_ltc();
+        // without a main LTC there is nothing to mute
+        assert!(matches!(s.set_ltc_mute(true), Err(Error::Conflict(_))));
+        let main_ltc = OutputDef {
+            ltc: Some(3),
+            ..out(crate::ownership::MAIN_LTC_KEY, 1)
+        };
+        s.apply_outputs(&[out("main", 2), ltc_out("p1-ltc", 2), main_ltc])
+            .unwrap();
+        assert!(!s.snapshot().ltc_mute);
+        s.set_ltc_mute(true).unwrap();
+        assert!(s.snapshot().ltc_mute);
+        s.set_ltc_mute(false).unwrap();
+        assert!(!s.snapshot().ltc_mute);
     }
 
     #[test]
