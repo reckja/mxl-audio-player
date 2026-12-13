@@ -1611,10 +1611,12 @@ function paintPlayer(c, p, full) {
   followRunning(c, p);
 }
 
-/** Show mode: the list scrolls so that the running cue is on top and the next one below it
- *  (the standby cue when nothing runs). It moves only when that pair changes. */
+/** The list scrolls so that the running cue is on top and the next one below it (the standby cue
+ *  when nothing runs). It moves only when that pair changes, and never while a cue of this player
+ *  is open for editing or a field of the card has the focus. */
 function followRunning(c, p) {
-  if (isEdit()) { c.scrollKey = ''; return; }
+  const editing = p.cues.some((_, i) => ui.expanded.has(p.id + '#' + i)) || c.el.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (editing) return;
   const running = p.active.filter(a => a.pad == null).map(a => a.cue);
   const top = running.length ? Math.min(...running) : p.standby;
   const key = top + ':' + p.standby + ':' + p.cues.length;
@@ -3868,14 +3870,20 @@ async function outputsDialog() {
 /* =====================================================================
  * 9. Meters: one bar per channel, -60..0 dBFS, peak hold
  * ===================================================================== */
-const meters = new Map();      // output key -> {el, bars:[{mask, pk, lvl, peak, t}]}
+const meters = new Map();      // output key (or stream:<player id>) -> [{el, bars:[{mask, pk, lvl, peak, t}]}]: one entry per frame the output is shown in
 let meterSig = '';
 const meterBox = $('#meters');
 const dbFrac = d => Math.max(0, Math.min(1, ((d == null || !isFinite(d) ? -120 : d) + 60) / 60));
 
+function addMeter(key, el) {
+  const e = { el, bars: $$('.mbar', el).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) };
+  if (!meters.has(key)) meters.set(key, []);
+  meters.get(key).push(e);
+}
+
 function renderMeterGroups() {
   const users = o => usersOf(o.key).map(p => p.id + playerColor(p.id) + p.name);
-  const sig = JSON.stringify([S.outputs, S.outputs.map(users)]);
+  const sig = JSON.stringify([S.outputs, S.outputs.map(users), S.players.filter(q => q.kind === 'stream').map(q => [q.id, q.stream && q.stream.output])]);
   if (sig === meterSig) return;
   meterSig = sig;
   meters.clear();
@@ -3907,8 +3915,26 @@ function renderMeterGroups() {
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
       <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
+    addMeter(o.key, g);
     frameOf(us[0]).body.appendChild(g);
-    meters.set(o.key, { el: g, bars: $$('.mbar', g).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) });
+    // every other player that uses the output shows the same meter in its frame
+    for (const p of us.slice(1)) {
+      const g2 = g.cloneNode(true);
+      addMeter(o.key, g2);
+      frameOf(p).body.appendChild(g2);
+    }
+  }
+  // a stream player also shows the level of its own audio (before the output): proof that it arrives
+  for (const p of S.players.filter(q => q.kind === 'stream' && q.stream && q.stream.output)) {
+    const g = document.createElement('div');
+    g.className = 'mgrp';
+    g.title = `${p.name}: stream audio`;
+    g.innerHTML = `<div class="ml" translate="no">Stream</div>
+      <div class="mbars">${'<div class="mbar"><div class="mask"></div><div class="pk"></div></div>'.repeat(2)}</div>
+      <div class="mch"><span>L</span><span>R</span></div>`;
+    addMeter('stream:' + p.id, g);
+    const f = frameOf(p);
+    f.body.insertBefore(g, f.body.firstChild);
   }
   [...frames.values()].sort((a, b) => a.order - b.order).forEach(f => meterBox.appendChild(f.el));
   paintRouting();
@@ -3933,7 +3959,9 @@ async function refreshRouting() {
 
 function paintMeters(data) {
   const now = performance.now();
-  for (const [key, m] of meters) {
+  data = { ...data };
+  for (const p of S.players) if (p.kind === 'stream') data['stream:' + p.id] = p.stream && p.stream.phase === 'playing' ? p.stream.peak_db : [];
+  for (const [key, list] of meters) for (const m of list) {
     const vals = data[key] || [];
     m.bars.forEach((b, i) => {
       const db = vals[i] == null ? -120 : vals[i];
@@ -3946,7 +3974,7 @@ function paintMeters(data) {
     });
   }
 }
-function zeroMeters() { paintMeters({}); for (const m of meters.values()) m.bars.forEach(b => { b.lvl = b.peak = -120; }); paintMeters({}); }
+function zeroMeters() { paintMeters({}); for (const m of [...meters.values()].flat()) m.bars.forEach(b => { b.lvl = b.peak = -120; }); paintMeters({}); }
 
 
 /* =====================================================================

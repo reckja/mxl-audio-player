@@ -6,7 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 - Cue end behaviour per cue (cue-list players): **Auto-Continue** (the next cue starts together with this one), **Auto-Follow** (the next cue starts when this one has ended), each with a wait in seconds, **Loop** and **Solo** (the cues that run stop with a 50 ms fade when this one starts). API: `after` (`stop`, `continue`, `follow`), `after_wait_ms`, `looping`, `solo` on each cue. Symbols in the cue row, controls in the open cue. A stop, a panic or a solo cancels cues that are waiting to start.
-- Show mode: the cue list scrolls so that the running cue is on top and the next one stays in view.
+- The cue list scrolls so that the running cue is on top and the next one stays in view (in edit mode too, but not while a cue is open for editing or a field has the focus).
+- Meter bridge: every player has its frame, so a cartwall and a stream player show their outputs too (an output that several players use is shown in each of their frames). A stream player also shows the level of its own audio.
 - Stream player: level bars (left and right) on the card; `stream.peak_db` in state and tick.
 - Web UI: the last seconds of a running track are shown in colour. With 5 s or less left the position bar, the big clock and the Cartwall tile turn orange, with 2 s or less red. Paused cues and looping pads are not coloured.
 
