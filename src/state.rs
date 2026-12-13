@@ -47,9 +47,13 @@ pub fn save_show(dir: &Path, show: &crate::session::ShowFile) -> Result<(), Stri
 /// `Ok(None)` when there is no show yet.
 pub fn load_show(dir: &Path) -> Result<Option<crate::session::ShowFile>, String> {
     match std::fs::read(dir.join("show.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| format!("show.json: {e}")),
+        Ok(bytes) => {
+            let mut show: crate::session::ShowFile =
+                serde_json::from_slice(&bytes).map_err(|e| format!("show.json: {e}"))?;
+            // a show from before 0.2.0 shares outputs between players: give every output one player
+            crate::ownership::migrate(&mut show).map_err(|e| format!("show.json: {e}"))?;
+            Ok(Some(show))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("show.json: {e}")),
     }

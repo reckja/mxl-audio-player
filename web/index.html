@@ -501,11 +501,8 @@ body.cwfull #lib{z-index:5}
 .dbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
 .derr{flex:none;margin:6px 18px 0;padding:10px 12px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 18px 16px;flex:none}
-.orow{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:8px;align-items:center;padding:8px;background:var(--raised);border-radius:var(--radius)}
-.orow .key{grid-column:1/3;font:12px var(--mono);color:var(--faint)}
-.orow .chn{display:flex;align-items:center;gap:6px;color:var(--dim)}
-.orow .chn input{width:70px}
-.orow .fix{font-size:12px;color:var(--faint)}
+.oplist{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.oprow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
 .frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .swatches input[type=color]{width:52px;height:40px;padding:2px;background:var(--inset);border:1px solid var(--line2);border-radius:6px}
@@ -629,8 +626,6 @@ body.fixedgrid .pos{min-height:0}
   .dbtns{padding:12px 14px max(14px,env(safe-area-inset-bottom));position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line)}
   .dbtns button{flex:1 1 auto}
   .frow,.edgrid,.edbox .frow3{grid-template-columns:minmax(0,1fr)}
-  .orow{grid-template-columns:minmax(0,1fr) auto auto}
-  .orow .key{grid-column:1/-1}
   .cwgrid{--padw:120px}
   .card.cw.full .cwgrid{--padw:112px}
   .card.cw.full .tile{--tpr:0}
@@ -747,7 +742,6 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
     <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 12v6" /> <path d="m15 15-3-3-3 3" /></svg><span class="bl">Load show</span></button>
     <input type="file" id="showFile" accept="application/json,.json,application/zip,.zip" hidden>
-    <button id="btnOutputs" class="lock"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z" /> <path d="M17 21v-2" /> <path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10" /> <path d="M21 21v-2" /> <path d="M3 5V3" /> <path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z" /> <path d="M7 5V3" /></svg><span class="bl">Outputs / Apply</span></button>
     <div class="seg" id="themeSwitch" role="group" aria-label="Theme">
       <button data-th="auto" aria-pressed="true" title="Theme: follow the system setting"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg><span class="tl">Auto</span></button>
       <button data-th="light" aria-pressed="false" title="Theme: light"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tl">Light</span></button>
@@ -1005,6 +999,12 @@ const ui = { expanded: new Set(), filter: '' };       // local UI state: open cu
 
 const player = id => S.players.find(p => p.id === id);
 const outputOf = key => S.outputs.find(o => o.key === key);
+/** The audio outputs of one player (every output belongs to exactly one player). */
+const outsOf = pid => S.outputs.filter(o => o.player === pid && o.ltc == null);
+/** The label inside the player's own frame: without the player name in front. */
+const ownLabel = o => { const p = player(o.player); return p && o.label.startsWith(p.name + ' ') ? o.label.slice(p.name.length + 1) : o.label; };
+/** All outputs as the server wants them back in an Apply (keys, owners, kinds; names and channels come from the server). */
+const ownedList = () => S.outputs.map(o => ({ key: o.key, player: o.player, kind: o.kind, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
 const outLabel = key => (outputOf(key) || { label: key }).label;
 const isEdit = () => S.mode === 'edit' && !PAGE;
 
@@ -1173,7 +1173,6 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('#lib, #btnLib, #modals, #toasts, #top')) return;
   lib.hidden = true; $('#btnLib').setAttribute('aria-pressed', 'false');
 });
-$('#btnOutputs').addEventListener('click', () => outputsDialog());
 
 // ---- Show: export and load (the show is also saved on the server after every change)
 const dateStamp = () => new Date().toISOString().slice(0, 10);
@@ -1279,6 +1278,7 @@ function createCard(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
       <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
       <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
@@ -1313,7 +1313,7 @@ function layoutPlayers() {
   document.body.classList.toggle('fixedgrid', fixed);
   // The + Player button lives in the header row on a desktop screen (no extra row above the players).
   const add = $('#btnAddPlayer'), dest = fixed ? $('#tools') : $('.toolbar');
-  if (add.parentElement !== dest) dest.insertBefore(add, fixed ? $('#btnOutputs') : null);
+  if (add.parentElement !== dest) dest.insertBefore(add, fixed ? $('#themeSwitch') : null);
   const els = Array.from(host.children);
   host.style.gridTemplateRows = ''; host.style.overflowY = '';
   els.forEach(e => { e.style.gridColumn = ''; e.style.gridRow = ''; });
@@ -1357,7 +1357,7 @@ function renderPlayers() {
   if (!S.players.length) {
     none.innerHTML = S.outputs.length
       ? 'No player yet. Use <b>+ Player</b> to create a cue-list player or a cartwall.'
-      : 'No outputs yet. First create at least one output via <b>Outputs / Apply</b>, then a player with <b>+ Player</b>.';
+      : 'No player yet. Use <b>+ Player</b> to create a cue-list player, a cartwall or a stream player. Its outputs are created with it.';
   }
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = S.mode === 'show'; });
   layoutPlayers();
@@ -1532,7 +1532,7 @@ function panelHtml(p, cue, i) {
       if (!names.includes(l.file)) names.unshift(l.file);
       return `<div class="layer" data-l="${j}">
         <select class="lock" data-f="file" title="File">${names.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <select class="lock" data-f="output" title="Output">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0)}</select>
+        <select class="lock" data-f="output" title="Output">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0, p.id)}</select>
         ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" style="grid-column:1/3" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"> ${f.tracks && f.tracks.length ? `<span style="color:var(--dim)">${esc(f.tracks.map((n, k) => (k + 1) + ' ' + n).join(' · '))}</span>` : ''}</label>` : ''}
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
@@ -1562,8 +1562,8 @@ function parseChans(t) {
 }
 const fmtChans = a => a.map(c => c + 1).join(',');
 
-function outputOptions(sel, channels) {
-  let o = S.outputs.filter(x => x.ltc == null).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(x.label)} (${x.channels} ch)</option>`).join('');
+function outputOptions(sel, channels, pid) {
+  let o = outsOf(pid).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(ownLabel(x))} (${x.channels} ch)</option>`).join('');
   if (!outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (missing)</option>` + o;
   return o;
 }
@@ -1582,12 +1582,6 @@ function paintTc(c, p) {
 const endWarn = rem => rem <= 2 ? ' w2' : rem <= 5 ? ' w1' : '';
 const PCOLORS = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `var(--pcol-${n})`);   // theme-aware (see the CSS variables)
 const playerColor = id => { const i = S.players.findIndex(p => p.id === id); return PCOLORS[(i < 0 ? 0 : i) % PCOLORS.length]; };
-/** Players that send to the output `key` (cues, pads, or the timecode). */
-function usersOf(key) {
-  return S.players.filter(p => (p.timecode && p.timecode.output === key) || (p.stream && p.kind === 'stream' && p.stream.output === key)
-    || (p.cues || []).some(c => c.layers.some(l => l.output === key))
-    || (p.banks || []).some(b => b.pads.some(pd => pd.cue.layers.some(l => l.output === key))));
-}
 function paintMon(c, p) {
   const m = $('[data-act=mon]', c.el), l = $('[data-act=livemute]', c.el);
   const vw = $('[data-r=viewers]', c.el);
@@ -1722,6 +1716,7 @@ host.addEventListener('click', async e => {
     case 'livemute': return done(call('PUT', base + '/live-mute', { on: !p.live_mute }));
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
+    case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
     case 'rename': {
       const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
@@ -1865,8 +1860,9 @@ function moveCue(p, from, to) {
 
 const baseName = f => f.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
 /** Output with exactly the file's channel count, else the first with enough channels, or null. */
-function pickOutput(channels) {
-  const o = S.outputs.find(x => x.channels === channels) || S.outputs.find(x => x.channels >= channels);   // exact fit first
+function pickOutput(channels, pid) {
+  const mine = outsOf(pid);
+  const o = mine.find(x => x.channels === channels) || mine.find(x => x.channels >= channels);   // exact fit first
   return o ? o.key : null;
 }
 
@@ -1875,8 +1871,8 @@ async function addFile(pid, file, at, output) {
   const f = lib.map[file];
   if (!f) { toast('File not in the library: ' + file, 'err'); return; }
   if (!f.playable) { toast(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`, 'err'); return; }
-  const out = output || pickOutput(f.channels);
-  if (!out) { toast(`No output with at least ${f.channels} channels. First create a suitable output under «Outputs / Apply».`, 'err'); return; }
+  const out = output || pickOutput(f.channels, pid);
+  if (!out) { toast(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`, 'err'); return; }
   const p = player(pid), idx = at == null ? p.cues.length : at;
   remapExpanded(pid, k => k >= idx ? k + 1 : k);
   const ok = await editCues(pid, cues => {
@@ -1885,7 +1881,7 @@ async function addFile(pid, file, at, output) {
   if (ok) toast(`«${baseName(file)}» inserted as cue ${idx + 1}`, 'ok');
 }
 async function addLayer(pid, i, file, output) {
-  const f = lib.map[file], out = output || (f && pickOutput(f.channels));
+  const f = lib.map[file], out = output || (f && pickOutput(f.channels, pid));
   if (!f || !out) { toast('No suitable output for this file', 'err'); return; }
   editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false }); });
 }
@@ -1896,7 +1892,7 @@ async function addLayer(pid, i, file, output) {
  */
 async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return null; }
-  if (!S.outputs.length) { toast('There are no outputs yet. Create one first under «Outputs / Apply».', 'err'); return null; }
+  if (!S.outputs.some(o => o.ltc == null)) { toast('No player has an output yet. Add one with «Outputs» on the player.', 'err'); return null; }
   const files = lib.files.filter(f => f.playable);
   const lists = S.players.filter(p => (p.kind || 'cuelist') === 'cuelist');
   let html = '';
@@ -1914,13 +1910,15 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
     } }] });
   const fill = () => {
     const f = lib.map[file || $('#pdFile', m.root).value], ch = f ? f.channels : 0, sel = $('#pdOut', m.root);
-    sel.innerHTML = outputOptions('', ch).replace(/ selected/, '');
-    const pick = pickOutput(ch);
+    const who = pid || $('#pdPlayer', m.root).value;
+    sel.innerHTML = outputOptions('', ch, who).replace(/ selected/, '');
+    const pick = pickOutput(ch, who);
     sel.value = pick || '';
     m.error(pick ? '' : `No output with at least ${ch} channels available.`);
   };
   fill();
   const pf = $('#pdFile', m.root); if (pf) pf.addEventListener('change', fill);
+  const pp = $('#pdPlayer', m.root); if (pp) pp.addEventListener('change', fill);
   return m.done;
 }
 
@@ -2029,11 +2027,11 @@ host.addEventListener('drop', async e => {
   if (t.zone === 'before') return addFile(pid, name, t.i);
   if (t.zone === 'after') return addFile(pid, name, t.i + 1);
   // dropped onto an existing cue: new layer or replace
-  const out = pickOutput(f.channels);
+  const out = pickOutput(f.channels, pid);
   const m = modal({ title: `«${baseName(name)}» on cue ${t.i + 1} «${p.cues[t.i].name}»`,
     html: `<p>Should the file become another layer of this cue or replace the cue?</p><label>Output for the new layer<select id="dpOut"></select></label>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Replace cue', value: 'replace' }, { label: 'New layer', value: 'layer', cls: 'primary' }] });
-  $('#dpOut', m.root).innerHTML = outputOptions(out || '', f.channels);
+  $('#dpOut', m.root).innerHTML = outputOptions(out || '', f.channels, pid);
   const choice = await m.done, sel = $('#dpOut', m.root).value;
   if (choice === 'layer') addLayer(pid, t.i, name, sel);
   else if (choice === 'replace') {
@@ -2110,6 +2108,7 @@ function createCw(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
       <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
@@ -2136,6 +2135,7 @@ function createStream(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
+      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
       <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
       <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
       <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
@@ -2179,13 +2179,13 @@ function createStream(p) {
 function syncStream(c, p) {
   txt(c.refs.name, p.name);
   const r = c.refs, s = p.stream || {};
-  const outs = S.outputs.filter(o => o.ltc == null);
+  const outs = outsOf(p.id);
   const sig = JSON.stringify([outs.map(o => [o.key, o.label, o.channels]), s.buffer_ms]);
   if (sig !== c.sig) {
     c.sig = sig;
     const bufs = [500, 1000, 2000, 3000, 5000, 10000];
     if (!bufs.includes(s.buffer_ms)) bufs.push(s.buffer_ms);
-    r.out.innerHTML = `<option value="">(choose)</option>` + outs.map(o => `<option value="${esc(o.key)}">${esc(o.label)} · ${o.channels} ch</option>`).join('');
+    r.out.innerHTML = `<option value="">(choose)</option>` + outs.map(o => `<option value="${esc(o.key)}">${esc(ownLabel(o))} · ${o.channels} ch</option>`).join('');
     r.buf.innerHTML = bufs.sort((a, b) => a - b).map(b => `<option value="${b}">${b / 1000} s</option>`).join('');
   }
   const idle = document.activeElement;
@@ -2378,12 +2378,12 @@ async function tryBanks(pid, fn) {
   catch (e) { toast(e.message, 'err'); const c = cards.get(pid); if (c) { c.tsig = null; invalidate(pid); } return false; }
 }
 
-function newPad(idx, file) {
+function newPad(pid, idx, file) {
   const f = lib.map[file];
   if (!f) throw new Error('File not in the library: ' + file);
   if (!f.playable) throw new Error(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`);
-  const out = pickOutput(f.channels);
-  if (!out) throw new Error(`No output with at least ${f.channels} channels. First create a suitable output under «Outputs / Apply».`);
+  const out = pickOutput(f.channels, pid);
+  if (!out) throw new Error(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`);
   const label = baseName(file);
   return { index: idx, label, color: '', cue: { name: label, layers: [{ file, output: out, gain: 1, mute: false, in_frame: null, out_frame: null }] },
     mode: 'oneshot', retrigger: 'restart', group: null, fade_in_ms: 0, fade_out_ms: 10 };
@@ -2391,7 +2391,7 @@ function newPad(idx, file) {
 /** Put a file on a tile (new pad with defaults, replaces an existing pad). */
 async function assignPad(pid, bi, idx, file) {
   let pad;
-  try { pad = newPad(idx, file); } catch (e) { toast(e.message, 'err'); return false; }
+  try { pad = newPad(pid, idx, file); } catch (e) { toast(e.message, 'err'); return false; }
   const ok = await tryBanks(pid, banks => {
     const b = banks[bi]; if (!b) return false;
     b.pads = b.pads.filter(x => x.index !== idx); b.pads.push(pad);
@@ -2478,8 +2478,8 @@ async function padDialog(pid, bi, idx) {
   const R = id => $('#' + id, m.root);
   const fillOut = keep => {
     const f = lib.map[R('pdFile').value], ch = f ? f.channels : 0;
-    R('pdOut').innerHTML = outputOptions('', ch).replace(/ selected/, '');
-    const cur = keep && outputOf(keep) && outputOf(keep).channels >= ch ? keep : (f ? pickOutput(ch) : keep);
+    R('pdOut').innerHTML = outputOptions('', ch, pid).replace(/ selected/, '');
+    const cur = keep && outputOf(keep) && outputOf(keep).channels >= ch ? keep : (f ? pickOutput(ch, pid) : keep);
     R('pdOut').value = cur || '';
     if (!R('pdOut').value && keep) { R('pdOut').insertAdjacentHTML('afterbegin', `<option value="${esc(keep)}">${esc(keep)} (missing)</option>`); R('pdOut').value = keep; }
     m.error(R('pdOut').value ? '' : `No output with at least ${ch} channels available.`);
@@ -2786,7 +2786,7 @@ async function addPlayerDialog() {
   if (!isEdit()) return;
   // A small click-through wizard. Only questions the server can act on are asked;
   // more (backing tracks, click, panning, Fader Start, colour) join as they exist.
-  const a = { kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
+  const a = { outs: ['stereo'], kind: 'cue', name: '', pan: 'off', tc: false, fps: '25', start: '00:00:00:00', mode: 'follow', panic: 'stop' };
   const allSteps = [
     { title: 'Player type', html: () => `<p>What should the player be able to do?</p>
       <div class="tpls"><button data-k="cue" class="${a.kind === 'cue' ? 'primary' : ''}">Cue-list player</button><button data-k="cartwall" class="${a.kind === 'cartwall' ? 'primary' : ''}" title="Grid of large touch pads for instant playback">Cartwall</button><button data-k="stream" class="${a.kind === 'stream' ? 'primary' : ''}" title="Plays an internet stream (web radio, Icecast, HTTP) to one output">Stream</button></div>
@@ -2795,10 +2795,14 @@ async function addPlayerDialog() {
     { title: 'Name', html: () => `<label>Name<input type="text" id="wzName" maxlength="60" value="${esc(a.name || (a.kind === 'cartwall' ? `Cartwall ${S.players.filter(p => p.kind === 'cartwall').length + 1}` : a.kind === 'stream' ? `Stream ${S.players.filter(p => p.kind === 'stream').length + 1}` : `Player ${S.players.length + 1}`))}"></label>`,
       bind: root => { const i = $('#wzName', root); i.focus(); i.select(); i.oninput = () => { a.name = i.value; }; i.onkeydown = e => { if (e.key === 'Enter') next(); }; },
       check: () => a.name.trim() ? null : 'Please enter a name.' },
+    { title: 'Outputs', skip: () => a.kind === 'stream', html: () => `<p>Which outputs does this player have? Each one becomes an NMOS sender named «${esc(a.name.trim() || 'Player')} …». The audio mixer mixes them; the player does not.</p>
+      <div class="oplist">${a.outs.map((k, n) => `<div class="oprow"><span>${esc(KIND_NAME[k])}</span><button class="icon danger" data-rm="${n}" title="Remove">${ic('x')}</button></div>`).join('') || '<div class="empty">No outputs</div>'}</div>
+      <div class="tpls">${KIND_LIST.map(([k, n]) => `<button data-add="${k}">+ ${esc(n)}</button>`).join('')}</div>
+      <p class="small">Typical: one 5.1 and three stereo backing tracks. You can change them later with «Outputs» on the player.</p>`,
+      bind: root => { $$('[data-add]', root).forEach(b => b.onclick = () => { a.outs.push(b.dataset.add); show(); }); $$('[data-rm]', root).forEach(b => b.onclick = () => { a.outs.splice(+b.dataset.rm, 1); show(); }); } },
     { title: 'Stream', only: () => a.kind === 'stream', html: () => `<label>Stream URL<input type="text" id="wzUrl" spellcheck="false" autocomplete="off" placeholder="https://example.com/live.mp3" value="${esc(a.url || '')}"></label>
-      <label>Output<select id="wzOut"><option value="">(choose later)</option>${S.outputs.filter(o => o.ltc == null).map(o => `<option value="${esc(o.key)}"${a.out === o.key ? ' selected' : ''}>${esc(o.label)} · ${o.channels} ch</option>`).join('')}</select></label>
       <p class="small">MP3, AAC, Ogg Vorbis, FLAC and PCM (WAV, audio/L16) over http or https. When the connection drops, the audio fades out quickly and «stream missing» is shown; the player reconnects by itself.</p>`,
-      bind: root => { const u = $('#wzUrl', root); u.focus(); u.oninput = () => { a.url = u.value.trim(); }; $('#wzOut', root).onchange = e => { a.out = e.target.value; }; } },
+      bind: root => { const u = $('#wzUrl', root); u.focus(); u.oninput = () => { a.url = u.value.trim(); }; } },
     { title: 'Panning', skip: () => a.kind === 'stream', html: () => `<p>Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.</p>
       <div class="tpls">${[['off', 'No panning'], ['static', 'Fixed position'], ['timed', 'Over time']].map(([k, t]) => `<button data-pan="${k}" class="${a.pan === k ? 'primary' : ''}">${t}</button>`).join('')}</div>
       <p class="small">Position, spread, divergence and LFE per layer, on outputs with 3, 6, 8, 10 or 12 channels (with height on 10 and 12). Constant power when moving. You set it per layer in the cue.</p>`,
@@ -2828,7 +2832,7 @@ async function addPlayerDialog() {
     await create();
   }
   function show() {
-    steps = allSteps.filter(x => !x.skip || !x.skip());
+    steps = allSteps.filter(x => (!x.only || x.only()) && (!x.skip || !x.skip()));
     const st = steps[i];
     m.error('');
     $('h2', m.root).textContent = `Add player · ${i + 1} of ${steps.length}: ${st.title}`;
@@ -2843,18 +2847,26 @@ async function addPlayerDialog() {
     const btn = $('#wzNext', m.root); btn.disabled = true;
     try {
       await api('POST', '/players', cart ? { id, name, kind: 'cartwall' } : strm ? { id, name, kind: 'stream' } : { id, name });
-      if (strm) { const b = {}; if (a.url) b.url = a.url; if (a.out) b.output = a.out; if (a.url || a.out) await api('PUT', `/players/${id}/stream`, b); m.close(true); refreshState(); toast(`Stream «${name}» created`, 'ok'); return; }
+      if (strm) {
+        // a stream player has one stereo output
+        const r = await api('PUT', '/outputs', { outputs: [...ownedList(), { player: id, kind: 'stereo' }] });
+        const b = { output: (r.added || []).find(k => k.startsWith(id + '/stereo')) };
+        if (a.url) b.url = a.url;
+        await api('PUT', `/players/${id}/stream`, b); m.close(true); refreshState(); toast(`Stream «${name}» created`, 'ok'); return;
+      }
+      const wanted = [...a.outs.map(k => ({ player: id, kind: k }))];
+      if (a.tc) {
+        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
+        let gen = 0; while (used.has(gen)) gen++;
+        a.gen = gen; wanted.push({ player: id, kind: 'ltc', ltc: gen });
+      }
+      const ro = wanted.length ? await api('PUT', '/outputs', { outputs: [...ownedList(), ...wanted] }) : { added: [] };
       // a new cartwall starts with one empty 2x4 bank, so there are tiles to drop files on
       if (a.pan !== 'off') await api('PUT', `/players/${id}/panning`, { mode: a.pan });
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
       if (a.tc) {
-        const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
-        let gen = 0; while (used.has(gen)) gen++;
-        const key = uniqueSlug(`${id} ltc`, new Set(S.outputs.map(o => o.key)), 'ltc');
-        const outputs = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
-        outputs.push({ key, label: `${name} LTC`, channels: 1, ltc: gen });
-        await api('PUT', '/outputs', { outputs });
-        await api('PUT', `/players/${id}/timecode`, { generator: gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic });
+        const key = (ro.added || []).find(k => k.startsWith(id + '/ltc'));
+        await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic });
       }
       m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» created`, 'ok');
     } catch (e) {
@@ -3609,12 +3621,16 @@ $('#files').addEventListener('dragstart', e => {
 async function splitDialog(file) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const f = lib.map[file], players = S.players.filter(p => (p.kind || 'cuelist') === 'cuelist');
-  const outs = S.outputs.filter(o => o.ltc == null);
   if (!f) return;
   if (!players.length) { toast('There is no cue-list player.', 'err'); return; }
-  if (!outs.length) { toast('There are no outputs yet.', 'err'); return; }
-  // suggestion: the channels in order, each time to the largest unused output that still fits
+  let outs = [];
+  // the first cue-list player that has outputs is the default
+  const first = players.find(p => outsOf(p.id).length) || players[0];
+  if (!outsOf(first.id).length) { toast('No player has an output yet. Add one with «Outputs» on the player.', 'err'); return; }
+  const suggest = pid => {
+  outs = outsOf(pid);
   const rows = [];
+  // suggestion: the channels in order, each time to the largest unused output that still fits
   let pos = 0; const used = new Set();
   while (pos < f.channels) {
     const left = f.channels - pos;
@@ -3624,35 +3640,40 @@ async function splitDialog(file) {
     rows.push({ ch: pos === 0 && o.channels === f.channels ? '' : (o.channels === 1 ? String(pos + 1) : `${pos + 1}-${pos + o.channels}`), out: o.key });
     pos += o.channels;
   }
-  if (!rows.length) rows.push({ ch: '', out: outs[0].key });
+  if (!rows.length && outs.length) rows.push({ ch: '', out: outs[0].key });
+  return rows;
+  };
+  let rows = suggest(first.id);
   const names = f.tracks && f.tracks.length ? f.tracks : [];
   const m = modal({ title: `Assign tracks: ${baseName(file)}`, cls: 'wide',
     html: `<p class="small"><span>${f.channels} channels${names.length ? ': ' + esc(names.map((n, k) => (k + 1) + ' ' + (n || '–')).join(' · ')) : ''}.</span> <span>Each row becomes a layer of the new cue: which channels (e.g. <code>1-6</code>, <code>7,8</code>, <code>9</code>) to which output.</span></p>
-      <div class="form"><label>Player<select id="spP">${players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <div class="form"><label>Player<select id="spP">${players.map(p => `<option value="${esc(p.id)}"${p.id === first.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label>Cue name<input type="text" id="spN" maxlength="80" value="${esc(baseName(file))}"></label></div>
       <div id="spRows"></div><p><button id="spAdd">+ Row</button> <span class="small" id="spInfo"></span></p>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Create cue', cls: 'primary', onclick: create }] });
   const draw = () => {
     $('#spRows', m.root).innerHTML = rows.map((r, n) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 40px;gap:8px;margin:6px 0;align-items:center">
       <input type="text" data-n="${n}" data-w="ch" value="${esc(r.ch)}" placeholder="all channels" aria-label="Channels">
-      <select data-n="${n}" data-w="out">${outs.map(o => `<option value="${esc(o.key)}"${o.key === r.out ? ' selected' : ''}>${esc(o.label)} (${o.channels} ch)</option>`).join('')}</select>
+      <select data-n="${n}" data-w="out">${outs.map(o => `<option value="${esc(o.key)}"${o.key === r.out ? ' selected' : ''}>${esc(ownLabel(o))} (${o.channels} ch)</option>`).join('')}</select>
       <button class="icon danger" data-n="${n}" data-w="x" title="Remove row">${ic('x')}</button></div>`).join('');
     const taken = new Set(); let bad = false;
     for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); }
     const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1);
     txt($('#spInfo', m.root), bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.');
   };
+  $('#spP', m.root).addEventListener('change', e => { rows = suggest(e.target.value); draw(); });
   m.root.addEventListener('input', e => { const n = +e.target.dataset.n, w = e.target.dataset.w; if (w === 'ch') { rows[n].ch = e.target.value; draw_info(); } else if (w === 'out') rows[n].out = e.target.value; });
   function draw_info() { const t = $('#spInfo', m.root); const taken = new Set(); let bad = false; for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); } const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1); txt(t, bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.'); }
   m.root.addEventListener('click', e => {
     const x = e.target.closest('[data-w=x]');
     if (x && rows.length > 1) { rows.splice(+x.dataset.n, 1); draw(); }
-    if (e.target.closest('#spAdd')) { rows.push({ ch: '', out: outs[0].key }); draw(); }
+    if (e.target.closest('#spAdd') && outs.length) { rows.push({ ch: '', out: outs[0].key }); draw(); }
   });
   async function create(_m, btn) {
     const layers = [];
     for (const r of rows) {
       const c = parseChans(r.ch), o = outputOf(r.out);
+      if (!o) { m.error('This player has no output for the layer.'); return; }
       if (c === false || (c && c.some(k => k >= f.channels))) { m.error(`Channels «${r.ch}» do not fit the file (${f.channels} channels).`); return; }
       const width = c ? c.length : f.channels;
       if (width > o.channels) { m.error(`${width} channels do not fit on «${o.label}» (${o.channels} channels).`); return; }
@@ -3774,9 +3795,10 @@ async function uploadFiles(files) {
 })();
 
 /* =====================================================================
- * 8. Outputs dialog (Apply)
+ * 8. Outputs of a player (Apply)
  * ===================================================================== */
-const TEMPLATES = [['Mono', 1], ['Stereo', 2], ['5.1', 6], ['7.1', 8], ['7.1.4', 12]];
+const KIND_LIST = [['mono', 'Mono'], ['stereo', 'Stereo'], ['3.0', '3.0 (L R C)'], ['5.1', '5.1'], ['7.1', '7.1'], ['5.1.4', '5.1.4'], ['7.1.4', '7.1.4']];
+const KIND_NAME = Object.fromEntries(KIND_LIST);
 
 /** Which layers use an output key? -> ["Player / Cue", ...] */
 function usesOf(key) {
@@ -3836,10 +3858,8 @@ async function tcSettingsDialog(pid) {
       if (!cur) {
         const used = new Set(S.players.filter(x => x.timecode).map(x => x.timecode.generator));
         gen = 0; while (used.has(gen)) gen++;
-        key = uniqueSlug(`${pid} ltc`, new Set(S.outputs.map(o => o.key)), 'ltc');
-        const outputs = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
-        outputs.push({ key, label: `${p.name} LTC`, channels: 1, ltc: gen });
-        await api('PUT', '/outputs', { outputs });
+        const r = await api('PUT', '/outputs', { outputs: [...ownedList(), { player: pid, kind: 'ltc', ltc: gen }] });
+        key = (r.added || []).find(k => k.startsWith(pid + '/ltc'));
       }
       await api('PUT', `/players/${pid}/timecode`, { generator: gen, output: key, fps: $('#tcFps', m.root).value,
         start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value });
@@ -3848,77 +3868,49 @@ async function tcSettingsDialog(pid) {
   }
 }
 
-async function outputsDialog() {
+/** Outputs of one player: add or remove outputs by kind. The server makes keys, channel counts and names
+ *  («<player> Stereo 2»). Existing outputs keep their kind (the channel count of a sender never changes). */
+async function playerOutputsDialog(pid) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
-  // draft rows: orig = already on the server (key and channel count are permanent)
-  const draft = S.outputs.map(o => ({ key: o.key, label: o.label, channels: o.channels, ltc: o.ltc, orig: true }));
-  const m = modal({ title: 'Outputs', cls: 'wide',
-    html: `<p>Each output becomes an MXL flow and an NMOS sender. The key is derived from the name and is <b>permanent</b>; the <b>channel count of an existing output cannot be changed</b>. Create a new output for that. Changes only take effect with <b>Apply</b>; nothing may be playing meanwhile.</p>
-      <div id="oList" style="display:flex;flex-direction:column;gap:8px"></div>
-      <div><p style="margin-bottom:6px">Add output</p>
-        <div class="tpls">${TEMPLATES.map(([n, c]) => `<button data-tpl="${c}" data-name="${n}">${n}</button>`).join('')}
-          <span style="margin-left:8px;color:var(--dim)">Channels</span><input type="number" id="oAny" min="1" max="64" value="4"><button data-tpl="any">Custom</button></div></div>`,
+  const p = player(pid);
+  if (!p) return;
+  const rows = S.outputs.filter(o => o.player === pid).map(o => ({ key: o.key, kind: o.kind, label: o.label, ltc: o.ltc, orig: true }));
+  const m = modal({ title: `Outputs: ${p.name}`,
+    html: `<p class="small">Each output is an MXL flow and an NMOS sender with a fixed name. Nothing is mixed in the player: the audio mixer does that. The kind of an output cannot be changed later (remove it and add a new one).</p>
+      <div id="opList" class="oplist"></div>
+      <div class="tpls">${KIND_LIST.map(([k, n]) => `<button data-add="${k}">+ ${esc(n)}</button>`).join('')}</div>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', cls: 'primary', onclick: apply }] });
-  const list = $('#oList', m.root);
-
-  const takenKeys = (except) => new Set([...S.outputs.map(o => o.key), ...draft.filter(d => d !== except).map(d => d.key)]);
-  function renderRows() {
-    list.innerHTML = draft.length ? draft.map((d, i) => `<div class="orow" data-i="${i}">
-        <input type="text" data-f="label" value="${esc(d.label)}" maxlength="60" aria-label="Name">
-        <div class="chn">${d.orig ? `<b>${d.channels} ch</b> <span class="fix">fixed</span>${d.ltc != null ? ' <span class="fix">LTC</span>' : ''}` : `<input type="number" data-f="ch" min="1" max="64" value="${d.channels}"> ch`}</div>
-        <button class="icon danger" data-act="orm" title="Remove">${ic('x')}</button>
-        <div class="key">Key: <span>${esc(d.key)}</span>${d.orig ? ' (permanent)' : ''}</div></div>`).join('')
-      : '<div class="empty">No outputs</div>';
-  }
-  renderRows();
-  list.addEventListener('input', e => {
-    const row = e.target.closest('.orow'); if (!row) return;
-    const d = draft[+row.dataset.i];
-    if (e.target.dataset.f === 'label') {
-      d.label = e.target.value;
-      if (!d.orig) { d.key = uniqueSlug(d.label, takenKeys(d), 'out'); txt($('.key span', row), d.key); }
-    } else if (e.target.dataset.f === 'ch') d.channels = Math.max(1, Math.min(64, parseInt(e.target.value, 10) || 1));
-  });
-  list.addEventListener('click', async e => {
-    const b = e.target.closest('[data-act=orm]'); if (!b) return;
-    const i = +b.closest('.orow').dataset.i, d = draft[i];
-    if (d.orig) {
-      const uses = usesOf(d.key);
-      if (uses.length && !await ask('Output in use',
-        `«${d.label}» is used by ${uses.length} cue(s) (${uses.slice(0, 3).join('; ')}${uses.length > 3 ? ' …' : ''}). The server rejects removing it while layers point to it. Mark it for removal anyway?`, 'Mark for removal', 'danger')) return;
+  const list = $('#opList', m.root);
+  const draw = () => {
+    list.innerHTML = rows.length ? rows.map((r, i) => `<div class="oprow"><span>${r.orig ? esc(r.label) : esc(KIND_NAME[r.kind] || r.kind) + ' <i class="small">(new)</i>'}</span>
+      ${r.ltc != null ? '<span class="small">timecode: change under «TC»</span>' : `<button class="icon danger" data-rm="${i}" title="Remove">${ic('x')}</button>`}</div>`).join('') : '<div class="empty">No outputs</div>';
+  };
+  draw();
+  m.root.addEventListener('click', async e => {
+    const add = e.target.closest('[data-add]'), rm = e.target.closest('[data-rm]');
+    if (add) { rows.push({ kind: add.dataset.add, orig: false }); draw(); }
+    if (rm) {
+      const r = rows[+rm.dataset.rm];
+      const uses = r.orig ? usesOf(r.key) : [];
+      if (uses.length && !await ask('Output in use', `«${r.label}» is used by ${uses.length} cue(s) (${uses.slice(0, 3).join('; ')}${uses.length > 3 ? ' …' : ''}). The server rejects removing it while layers point to it. Mark it for removal anyway?`, 'Mark for removal', 'danger')) return;
+      rows.splice(+rm.dataset.rm, 1); draw();
     }
-    draft.splice(i, 1); renderRows();
   });
-  m.root.addEventListener('click', e => {
-    const b = e.target.closest('[data-tpl]'); if (!b) return;
-    const any = b.dataset.tpl === 'any';
-    const channels = any ? Math.max(1, Math.min(64, parseInt($('#oAny', m.root).value, 10) || 1)) : +b.dataset.tpl;
-    const label = any ? `${channels} channels` : b.dataset.name;
-    const d = { label, channels, orig: false, key: '' };
-    d.key = uniqueSlug(label, takenKeys(d), 'out');
-    draft.push(d); renderRows();
-    const last = $$('.orow input[data-f=label]', list).pop(); if (last) { last.focus(); last.select(); }
-  });
-
   async function apply(m2, btn) {
     m.error('');
-    if (draft.some(d => !d.label.trim())) { m.error('Every output needs a name.'); return; }
-    const outputs = draft.map(d => ({ key: d.key, label: d.label.trim(), channels: d.channels, ...(d.ltc != null ? { ltc: d.ltc } : {}) }));
-    btn.disabled = true; btn.textContent = 'Applying …';
+    const others = ownedList().filter(o => o.player !== pid);
+    const mine = rows.map(r => r.orig ? { key: r.key, player: pid, kind: r.kind, ...(r.ltc != null ? { ltc: r.ltc } : {}) } : { player: pid, kind: r.kind });
+    btn.disabled = true;
     try {
-      const r = await api('PUT', '/outputs', { outputs });
+      const r = await api('PUT', '/outputs', { outputs: [...others, ...mine] });
       m.close(true);
       const parts = [];
       if (r.added && r.added.length) parts.push(`${r.added.length} new`);
       if (r.removed && r.removed.length) parts.push(`${r.removed.length} removed`);
       if (r.relabelled && r.relabelled.length) parts.push(`${r.relabelled.length} renamed`);
-      toast('Apply: ' + (parts.join(', ') || 'no changes'), 'ok');
+      toast('Outputs: ' + (parts.join(', ') || 'no changes'), 'ok');
       refreshState();
-    } catch (e) {
-      m.error(e.message);
-      toast(e.message, 'err');
-      btn.disabled = false; btn.textContent = 'Apply';
-    }
+    } catch (e) { m.error(e.message); btn.disabled = false; }
   }
 }
 
@@ -3942,8 +3934,7 @@ function addMeter(key, el) {
 }
 
 function renderMeterGroups() {
-  const users = o => usersOf(o.key).map(p => p.id + playerColor(p.id) + p.name);
-  const sig = JSON.stringify([S.outputs, S.outputs.map(users), S.players.filter(q => q.kind === 'stream').map(q => [q.id, q.stream && q.stream.output])]);
+  const sig = JSON.stringify([S.outputs, S.players.map(p => [p.id, p.name, playerColor(p.id)]), S.players.filter(q => q.kind === 'stream').map(q => [q.id, q.stream && q.stream.output])]);
   if (sig === meterSig) return;
   meterSig = sig;
   meters.clear();
@@ -3953,39 +3944,30 @@ function renderMeterGroups() {
   const bar = '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>';
   const rows = (n, names) => `<div class="mbars">${bar.repeat(n)}</div>
       <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
-  // One frame per player, tinted with its colour: every output goes into the frame of its first player.
-  // Outputs that more players use show a dot for each of them; outputs nobody uses are not shown.
+  // One frame per player, tinted with its colour, with the outputs of that player (every output has one owner).
   const frames = new Map();
   const frameOf = p => {
-    const k = p ? p.id : '';
-    if (!frames.has(k)) {
+    if (!frames.has(p.id)) {
       const f = document.createElement('div');
       f.className = 'mframe';
-      if (p) f.style.setProperty('--pc', playerColor(p.id));
-      f.innerHTML = `<div class="mfh" translate="no">${p ? esc(p.name) : 'Not used'}</div><div class="mfb"></div>`;
-      frames.set(k, { el: f, body: $('.mfb', f), order: p ? S.players.indexOf(p) : 1e9 });
+      f.style.setProperty('--pc', playerColor(p.id));
+      f.innerHTML = `<div class="mfh" translate="no">${esc(p.name)}</div><div class="mfb"></div>`;
+      frames.set(p.id, { el: f, body: $('.mfb', f), order: S.players.indexOf(p) });
     }
-    return frames.get(k);
+    return frames.get(p.id);
   };
   for (const o of S.outputs) {
-    if (!usersOf(o.key).length) continue;          // an output that no player uses has no meter
+    const p = player(o.player);
+    if (!p) continue;
     const g = document.createElement('div');
     g.className = 'mgrp';
     const names = channelNames(o.channels);
-    const us = usersOf(o.key);
-    const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
-    g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
-    g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
+    g.title = o.label;
+    g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${esc(ownLabel(o))}</div>
       ${rows(o.channels, names)}
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
     addMeter(o.key, g);
-    frameOf(us[0]).body.appendChild(g);
-    // every other player that uses the output shows the same meter in its frame
-    for (const p of us.slice(1)) {
-      const g2 = g.cloneNode(true);
-      addMeter(o.key, g2);
-      frameOf(p).body.appendChild(g2);
-    }
+    frameOf(p).body.appendChild(g);
   }
   // a stream player also shows the level of its own audio (before the output): proof that it arrives
   for (const p of S.players.filter(q => q.kind === 'stream' && q.stream && q.stream.output)) {
@@ -4350,6 +4332,14 @@ window.mxlControls = Controls;      // for tests and the console
 const LANG_KEY = 'mxl-lang';
 const DE = {
   "Not used": "Nicht verwendet",
+  "Outputs of this player: add or remove (each is an NMOS sender)": "Ausgänge dieses Players: hinzufügen oder entfernen (jeder ist ein NMOS-Sender)",
+  "Each output is an MXL flow and an NMOS sender with a fixed name. Nothing is mixed in the player: the audio mixer does that. The kind of an output cannot be changed later (remove it and add a new one).": "Jeder Ausgang ist ein MXL-Flow und ein NMOS-Sender mit festem Namen. Im Player wird nichts gemischt, das macht der Audiomixer. Die Art eines Ausgangs lässt sich später nicht ändern (entfernen und neu hinzufügen).",
+  "timecode: change under «TC»": "Timecode: unter «TC» ändern",
+  "(new)": "(neu)",
+  "Typical: one 5.1 and three stereo backing tracks. You can change them later with «Outputs» on the player.": "Typisch: ein 5.1 und drei Stereo-Backing-Tracks. Du kannst sie später mit «Ausgänge» am Player ändern.",
+  "No player has an output yet. Add one with «Outputs» on the player.": "Noch kein Player hat einen Ausgang. Mit «Ausgänge» am Player einen anlegen.",
+  "This player has no output for the layer.": "Dieser Player hat keinen Ausgang für den Layer.",
+  "No player yet. Use <b>+ Player</b> to create a cue-list player, a cartwall or a stream player. Its outputs are created with it.": "Noch kein Player. Mit <b>+ Player</b> einen Cue-Listen-Player, eine Cartwall oder einen Stream-Player anlegen. Die Ausgänge entstehen gleich mit.",
   "Pin": "Anheften",
   "Keep the library docked next to the players": "Bibliothek neben den Playern angedockt lassen",
   "Routing unknown": "Routing unbekannt",
@@ -4600,7 +4590,6 @@ const DE = {
   "No measurement": "Keine Messung",
   "No output with enough channels for this file.": "Kein Ausgang mit genug Kanälen für diese Datei.",
   "No outputs": "Keine Ausgänge",
-  "No outputs yet. First create at least one output via <b>Outputs / Apply</b>, then a player with <b>+ Player</b>.": "Noch keine Ausgänge. Zuerst über <b>Ausgänge / Apply</b> mindestens einen Ausgang anlegen, dann mit <b>+ Player</b> einen Player.",
   "No panning": "Kein Panning",
   "No peak measurable (file is silent).": "Keine Spitze messbar (Datei ist still).",
   "No playable files in the library": "Keine abspielbaren Dateien in der Mediathek",
@@ -4706,7 +4695,6 @@ const DE = {
   "The server requires a token for changes. It is only stored for this browser session.": "Der Server verlangt einen Token für Änderungen. Er wird nur in dieser Browser-Sitzung gespeichert.",
   "The times of the points must be different and increasing.": "Die Zeiten der Punkte müssen verschieden sein und steigen.",
   "There are no outputs yet.": "Es gibt noch keine Ausgänge.",
-  "There are no outputs yet. Create one first under «Outputs / Apply».": "Es gibt noch keine Ausgänge. Zuerst unter «Ausgänge / Apply» anlegen.",
   "There is no cue-list player.": "Es gibt keinen Cue-List-Player.",
   "These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.": "Diese Fades gelten beim Starten und Stoppen der Kachel. Fades am Anfang und Ende des gespielten Bereichs und die Kurve stehen im Wellenform-Editor.",
   "This element cannot be assigned. Choose Go, Play, pad, Panic, level, Mute or Mode.": "Dieses Element lässt sich nicht zuordnen. Go, Play, Kachel, Panic, Pegel, Mute oder Mode wählen.",
@@ -4764,7 +4752,6 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^«(.*?)» is used by (.*?) cue\\(s\\) \\((.*?)(.*?)\\)\\. The server rejects removing it while layers point to it\\. Mark it for removal anyway\\?$", "«$1» wird von $2 Cue(s) verwendet ($3$4). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?", "234"],
   ["^The timecode is sent as an LTC signal on its own mono output \\(«(.*?) LTC»\\) and is routed in NMOS routing like any other source\\.$", "Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («$1 LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.", ""],
   ["^Output «(.*?)» has (.*?) channels: panning needs 3, 6, 8, 10 or 12\\.$", "Ausgang «$1» hat $2 Kanäle: Panning braucht 3, 6, 8, 10 oder 12.", ""],
-  ["^No output with at least (.*?) channels\\. First create a suitable output under «Outputs / Apply»\\.$", "Kein Ausgang mit mindestens $1 Kanälen. Unter «Ausgänge / Apply» zuerst einen passenden Ausgang anlegen.", ""],
   ["^This pad has (.*?) layers\\. Only the first is edited here, the others stay unchanged\\.$", "Diese Kachel hat $1 Layer. Hier wird der erste bearbeitet, die übrigen bleiben unverändert.", ""],
   ["^«(.*?)» will be replaced by «(.*?)»\\. The current settings of the pad will be lost\\.$", "«$1» wird durch «$2» ersetzt. Die bisherigen Einstellungen der Kachel gehen verloren.", ""],
   ["^(.*?) currently controls «(.*?)»\\. The new mapping replaces it\\.$", "$1 steuert bisher «$2». Die neue Zuordnung ersetzt sie.", "12"],
@@ -4805,6 +4792,8 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^Not assigned: (.*?)$", "Nicht zugeordnet: $1", ""],
   ["^Assign tracks: (.*?)$", "Spuren zuordnen: $1", ""],
   ["^Mapping (.*?): target invalid$", "Zuordnung $1: Ziel ungültig", ""],
+  ["^Which outputs does this player have\\? Each one becomes an NMOS sender named «(.*?) …»\\. The audio mixer mixes them; the player does not\\.$", "Welche Ausgänge hat dieser Player? Jeder wird ein NMOS-Sender mit dem Namen «$1 …». Der Audiomixer mischt sie, der Player nicht.", ""],
+  ["^This player has no output with at least (.*?) channels\\. Add one with «Outputs» on the player\\.$", "Dieser Player hat keinen Ausgang mit mindestens $1 Kanälen. Mit «Ausgänge» am Player einen anlegen.", ""],
   ["^(.*?) renamed$", "$1 umbenannt", ""],
   ["^(.*?) channels(.*?)\\.$", "$1 Kanäle$2.", ""],
   ["^\\(to stereo from: (.*?)\\)\\.$", "(nach Stereo aus: $1).", ""],
@@ -4845,6 +4834,7 @@ const DE_MANUAL = [
   [/^(\S+(?: DF)?) fps · (Free-run|locked|follows playback) · (running|stopped)$/, m => `${m[1].replace('.', ',')} fps · ${DE_TC[m[2]]} · ${DE_TC[m[3]]}`],
   [/^(.*) \(maximum \+12 dB\)$/s, m => `${trDe(m[1])} (Maximum +12 dB)`],
   [/^Apply: (.+)$/s, m => 'Apply: ' + m[1].split(', ').map(trDe).join(', ')],
+  [/^Outputs: (.+)$/s, m => 'Ausgänge: ' + m[1].split(', ').map(trDe).join(', ')],
   [/^(\d+) devices? connected$/, m => `${m[1]} Gerät${m[1] > 1 ? 'e' : ''} verbunden`],
   [/^(\d+) mapping\(s\) imported(?:, (\d+) discarded: (.*))?$/s, m => `${m[1]} Zuordnung(en) importiert` + (m[2] ? `, ${m[2]} verworfen: ${trDe(m[3])}` : '')],
   [/^«(.*?)» is used by (\d+) cue\(s\) \((.*)\)\. The server rejects removing it while layers point to it\. Mark it for removal anyway\?$/s,

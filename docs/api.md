@@ -102,7 +102,7 @@ More calls, not tied to a transport:
 | Call | Purpose |
 |---|---|
 | `GET /routing` | receivers connected to our senders, read from the registry's Query API: `{available, ok, error?, outputs:{outputKey:[{id,label}]}}`. `available` is false without `NMOS_REGISTRY_ADDRESS` or `NMOS_QUERY_ADDRESS`; `ok` is false when the last poll (every 3 s) failed |
-| `GET`/`PUT /outputs` | outputs `{outputs:[{key,label,channels,ltc?}]}`; PUT is "Apply" and creates or removes NMOS senders and flows |
+| `GET`/`PUT /outputs` | outputs `{outputs:[{key,label,channels,player,kind,ltc?}]}`; every output belongs to one `player` and has a `kind` (`mono`, `stereo`, `3.0`, `5.1`, `7.1`, `5.1.4`, `7.1.4`, `ltc` with the generator in `ltc`, or `<n>ch`). PUT is "Apply" with the complete list: an entry without `key` is new (the server makes `<player>/<kind>-<n>`), `channels` and `label` are set by the server (`<player name> <kind> [n]`); it creates or removes NMOS senders and flows. 400 without a player or with an unknown kind, 409 when a player uses the output of another one. Renaming a player renames its outputs, deleting it removes them (nothing may play) |
 | `GET /players`, `POST /players` | create a player `{id,name,kind}` |
 | `PUT`/`DELETE /players/{id}` | rename, delete |
 | `PUT /players/{id}/cues` | replace the cue list `{cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame,channels,pan,…}],after,after_wait_ms,looping,solo}]}`; `after` is `stop` (default), `continue` (the next cue starts with this one) or `follow` (the next starts when this one has ended), `after_wait_ms` the wait (0 to 600000), `looping` plays until stopped (not with `follow`), `solo` stops the other running cues with a 50 ms fade when this one starts |

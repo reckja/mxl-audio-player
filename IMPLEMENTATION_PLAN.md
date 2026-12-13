@@ -170,7 +170,7 @@ Fixed in this repository: password hash never output and cookie signed with a pr
 
 ## Deviations from the specification
 
-None yet. Number each deviation here (D1, D2, ...).
+The numbered deviations (D1 to D8) are listed in the section «Step 1 status» at the end of this file.
 
 ## Open decisions (numbered, for the owner)
 
@@ -205,3 +205,4 @@ Deviations:
 - D6: Export, package and import of a show are refused in show mode (the spec locks save, load, export and import there), unlike the older `GET /api/v1/show`, which stays readable.
 - D7: Auto-Continue and Auto-Follow are started by the session poll (ten times a second), so the next cue starts within about 100 ms of its due time, not on the sample. Loop is sample-exact (engine). A paused player starts nothing by itself; a wait that ends during the pause fires at Resume.
 - D2: Start index `S` is the start of the next block the thread writes (about now), not now plus one commit. All layers share it, which is what the specification requires.
+- D8: Outputs belong to exactly one player (0.2.0). Every output has an owner and a kind (`src/ownership.rs`); the kind sets the channel count; the label is made by the server (`<player> <kind> [n]`); a layer, pad, stream or timecode may only use an output of its own player; there is no global output editor and no routing inside the player (the audio mixer mixes). Shows and `outputs.json` from 0.1.0 are migrated when loaded (first user keeps the key and the NMOS ids, other users get a copy with a new key, unused outputs are dropped). `PUT /outputs` takes the complete list with `player` and `kind`. The specification says nothing about shared outputs; it is a decision of the owner (13 Dec).

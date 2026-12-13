@@ -254,10 +254,11 @@ async fn put_outputs(State(app): Shared, Json(b): Json<OutputsBody>) -> Reply {
     let wanted = b.outputs.clone();
     let worker = app.clone();
     // Apply sleeps while the engine hands writers back: keep it off the async workers.
-    let report =
-        tokio::task::spawn_blocking(move || with_session(&worker, |s| s.apply_outputs(&wanted)))
-            .await
-            .map_err(|e| Error::Engine(e.to_string()))??;
+    let report = tokio::task::spawn_blocking(move || {
+        with_session(&worker, |s| s.apply_player_outputs(wanted))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
     app.outputs
         .store(b.outputs.len(), std::sync::atomic::Ordering::Relaxed);
     Ok(Json(json!({
@@ -1761,20 +1762,84 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_timecode_api_sets_starts_and_stops() {
+    async fn outputs_need_a_player_and_a_kind_and_get_a_fixed_name() {
         let (app, _d) = app(None);
         let (st, _) = call(
             &app,
-            "PUT",
-            "/api/v1/outputs",
-            json!({"outputs":[
-            {"key":"main","label":"main","channels":2},
-            {"key":"aux","label":"aux","channels":1},
-            {"key":"p1-ltc","label":"P LTC","channels":1,"ltc":2}]}),
+            "POST",
+            "/api/v1/players",
+            json!({"id":"band","name":"Band Backing"}),
             None,
         )
         .await;
         assert_eq!(st, StatusCode::OK);
+        // no player: 400
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[{"kind":"stereo"}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // unknown kind: 400
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[{"player":"band","kind":"quad"}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[{"player":"band","kind":"5.1"},{"player":"band","kind":"stereo"},{"player":"band","kind":"stereo"}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["added"].as_array().unwrap().len(), 3);
+        let (_, b) = call(&app, "GET", "/api/v1/outputs", Value::Null, None).await;
+        let mut labels: Vec<String> = b["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["label"].as_str().unwrap().to_string())
+            .collect();
+        labels.sort();
+        assert_eq!(
+            labels,
+            [
+                "Band Backing 5.1",
+                "Band Backing Stereo 1",
+                "Band Backing Stereo 2"
+            ]
+        );
+        // renaming the player renames its outputs
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/band",
+            json!({"name":"Backing"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, b) = call(&app, "GET", "/api/v1/outputs", Value::Null, None).await;
+        assert!(b["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|o| o["label"].as_str().unwrap().starts_with("Backing ")));
+    }
+
+    #[tokio::test]
+    async fn the_timecode_api_sets_starts_and_stops() {
+        let (app, _d) = app(None);
         let (st, _) = call(
             &app,
             "POST",
@@ -1784,6 +1849,18 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[
+            {"key":"main","player":"p1","kind":"stereo"},
+            {"key":"aux","player":"p1","kind":"mono"},
+            {"key":"p1-ltc","player":"p1","kind":"ltc","ltc":2}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
         let cfg =
             json!({"generator":2,"output":"p1-ltc","fps":"25","start":"09:59:58:00","mode":"free"});
         let (st, b) = call(
@@ -2181,7 +2258,8 @@ mod show_api_tests {
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
         let show = crate::state::load_show(state.path()).unwrap().unwrap();
         assert_eq!(show.players[0].id, "p1");
-        assert_eq!(show.outputs.len(), 2);
+        // the outputs of the fixture belong to no player: an old show is migrated, unused ones go
+        assert!(show.outputs.is_empty());
     }
 
     // ---- V10 / V11 ----

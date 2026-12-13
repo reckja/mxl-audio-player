@@ -53,6 +53,8 @@ fn rig() -> Rig {
 
 fn def(key: &str, label: &str, channels: usize) -> OutputDef {
     OutputDef {
+        player: None,
+        kind: None,
         key: key.into(),
         label: label.into(),
         channels,
