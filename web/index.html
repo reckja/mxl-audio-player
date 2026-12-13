@@ -474,7 +474,8 @@ body.cwfull #lib{z-index:5}
 .mbar .pk{position:absolute;left:0;right:0;height:2px;background:var(--mt-pk);bottom:0}
 .mbar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to top,transparent 0,transparent calc(16.66% - 1px),var(--mt-grid) calc(16.66% - 1px),var(--mt-grid) 16.66%)}
 .mch{display:flex;gap:4px}
-.mch span{width:14px;text-align:center;font-size:9px;color:var(--faint)}
+.mch span{width:14px;display:flex;justify-content:center;font-size:9px;color:var(--faint);white-space:nowrap;overflow:visible}
+.mch.long span{font-size:8px;letter-spacing:-.04em}
 .mscale{flex:none;position:relative;width:26px;height:70px;margin-right:-10px;align-self:flex-end;margin-bottom:15px;font:9px var(--mono);color:var(--faint)}
 .mscale span{position:absolute;right:0;transform:translateY(50%)}
 .mgrp.sil .ml{color:var(--faint)}
@@ -3897,6 +3898,11 @@ let meterSig = '';
 const meterBox = $('#meters');
 const dbFrac = d => Math.max(0, Math.min(1, ((d == null || !isFinite(d) ? -120 : d) + 60) / 60));
 
+/** Channel names under the meters, in the order of the specification (3, 6, 8, 10, 12 channels); other counts are numbered. */
+const SURR = ['L', 'R', 'C', 'LFE', 'Ls', 'Rs'], SURR8 = ['L', 'R', 'C', 'LFE', 'Lss', 'Rss', 'Lrs', 'Rrs'], HEIGHT = ['Ltf', 'Rtf', 'Ltr', 'Rtr'];
+const channelNames = n => n === 1 ? ['M'] : n === 2 ? ['L', 'R'] : n === 3 ? ['L', 'R', 'C'] : n === 6 ? SURR
+  : n === 8 ? SURR8 : n === 10 ? [...SURR, ...HEIGHT] : n === 12 ? [...SURR8, ...HEIGHT] : null;
+
 function addMeter(key, el) {
   const e = { el, bars: $$('.mbar', el).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) };
   if (!meters.has(key)) meters.set(key, []);
@@ -3930,13 +3936,13 @@ function renderMeterGroups() {
     if (!usersOf(o.key).length) continue;          // an output that no player uses has no meter
     const g = document.createElement('div');
     g.className = 'mgrp';
-    const names = o.channels === 2 ? ['L', 'R'] : o.channels === 1 ? ['M'] : null;
+    const names = channelNames(o.channels);
     const us = usersOf(o.key);
     const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
     g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
     g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
       <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
-      <div class="mch">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
+      <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
     addMeter(o.key, g);
     frameOf(us[0]).body.appendChild(g);
