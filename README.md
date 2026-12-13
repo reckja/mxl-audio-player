@@ -2,7 +2,7 @@
 
 Open-source multi-track audio player for the MXL platform. Working, not yet released (see the acceptance table in `IMPLEMENTATION_PLAN.md`).
 
-Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC, non-destructive waveform editing, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
+Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC, non-destructive waveform editing with level and pan curves (stereo and surround), main LTC with delay and mute, repeat list, control surface API for a Fairlight console (`docs/panel-api.md`), media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
 
 The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German, normative). The plan and the platform contract table are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
@@ -50,6 +50,18 @@ Every player has its own web page for the person who operates only that player (
 The waveform editor with the level curve (points on the line change the level over time; the file stays unchanged):
 
 ![Waveform editor with a level curve](docs/screenshots/editor-level-curve.png)
+
+The pan curve of the same editor for a stereo output (the blue line moves the signal between left and right; the level curve stays visible in the background):
+
+![Waveform editor with a pan curve](docs/screenshots/editor-pan-curve.png)
+
+On a surround output (here 7.1.4) a click on a point of the pan curve opens the speaker ring with the whole position at this point:
+
+![Surround pan of one point](docs/screenshots/editor-surround-pan.png)
+
+«Control surface» in the player menu offers a player to the Fairlight console and chooses which consoles see it:
+
+![Control surface dialog](docs/screenshots/control-surface.png)
 
 The screenshots show demo data made from generated sounds (the stream URL is a placeholder). The web UI is English by default with German as the second language.
 
