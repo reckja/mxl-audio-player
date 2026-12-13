@@ -31,7 +31,7 @@ Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75
 
 ## Screenshots
 
-The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meters of the outputs at the bottom:
+The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meter bridge on the right (one frame per player, the Main LTC at the end) and the header bar on the left:
 
 ![Web UI, dark theme](docs/screenshots/ui-dark-edit.png)
 
@@ -46,6 +46,10 @@ Every player has its own web page for the person who operates only that player (
 ![Own page of a cartwall](docs/screenshots/page-cartwall.png)
 
 ![Own page of a stream player on a phone](docs/screenshots/page-stream-phone.png)
+
+The waveform editor with the level curve (points on the line change the level over time; the file stays unchanged):
+
+![Waveform editor with a level curve](docs/screenshots/editor-level-curve.png)
 
 The screenshots show demo data made from generated sounds (the stream URL is a placeholder). The web UI is English by default with German as the second language.
 

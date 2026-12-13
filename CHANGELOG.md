@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- New screenshots in the README (header bar on the left, meter bridge on the right, Main LTC, level curve editor).
 - Manual: the real icons of the UI as images (`docs/icons/`), a German version `docs/manual.de.md`, and the sections for the waveform editor, Main LTC and LTC mute. German texts for the level curve in the editor.
 - **Level curve** (gain envelope) per layer: points with a level in dB (−∞ to +12 dB); between two points the level moves in a straight line in dB, before the first and after the last point it keeps the value of that point. It acts on top of the level and the fades. Layer field `env: [{frame, db}]` (frames in the played range, at most 64, in time order). Web UI: «Level curve» in the waveform editor (click adds a point, drag moves it, double-click deletes it). The preview in the editor does not play the curve yet.
 - **LTC mute**: `PUT /api/v1/ltc-mute {"on":true|false}` silences the Main LTC output (the generator and the timecode keep running); also in show mode; `ltc_mute` in the state. Web UI: the left bar has a button «LTC mute» under Panic (only when a Main LTC exists), and the Monitor button moved there, bigger.
