@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+- Header: the buttons (Library, Monitor, Downmix, Learn, Controls, Waveform, Export show, Load show, Outputs / Apply, + Player) are icons from the open-source set Lucide (ISC); the name stays as tooltip and shows in the menu of small screens. Controls has a gear. The language switch (EN/DE) moved into the Controls dialog, so the header fits one row.
+- The symbols for loop, solo, auto-continue and auto-follow sit at the end of the grey line of a cue (after the layers and outputs).
+
 ### Added
 - Cue end behaviour per cue (cue-list players): **Auto-Continue** (the next cue starts together with this one), **Auto-Follow** (the next cue starts when this one has ended), each with a wait in seconds, **Loop** and **Solo** (the cues that run stop with a 50 ms fade when this one starts). API: `after` (`stop`, `continue`, `follow`), `after_wait_ms`, `looping`, `solo` on each cue. Symbols in the cue row, controls in the open cue. A stop, a panic or a solo cancels cues that are waiting to start.
 - The cue list scrolls so that the running cue is on top and the next one stays in view (in edit mode too, but not while a cue is open for editing or a field has the focus).
