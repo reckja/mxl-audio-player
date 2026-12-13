@@ -259,8 +259,8 @@ button.go{width:132px;height:96px;font-size:34px;font-weight:800;letter-spacing:
 button.go:hover{background:var(--go-hover)}
 button.go:active{background:var(--go-active)}
 button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.9}
-.clock{min-width:0}
-.remain{font:600 54px/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap}
+.clock{min-width:0;container-type:inline-size}
+.remain{font:600 min(54px,21cqw)/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap}
 .remain.idle{color:var(--faint)}
 .remain.run{color:var(--run)}
 .remain.paused{color:var(--warn)}
