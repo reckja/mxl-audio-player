@@ -10,7 +10,7 @@ This page explains the symbols and colours of the web UI. Every symbol also has 
 | PANIC | Panic | Tap twice: stops everything with a short fade |
 | Green dot | Connection | The browser is connected to the server (red or grey: not connected) |
 | Books | Library | The media library: upload, search, drag files onto cues and pads |
-| Headphones | Monitor | Listen in this browser to everything the players play live |
+| Headphones | Monitor | Listen in this browser to everything the players play live. While you listen, a slider next to it sets the volume of this browser (not of the outputs) |
 | Merge arrows | Downmix | Stereo downmix for the monitor, import or export a preset from the mixer |
 | Piano keyboard | Learn | Assign MIDI notes, faders and computer keys: click a control in the UI, then press a key or move a fader (Edit mode) |
 | Gear | Controls | Language (EN or DE), the list of MIDI and keyboard assignments, import, export |
@@ -110,5 +110,5 @@ One frame per player, in the colour of the player. The top bar of the player car
 | Output name above the bars | One group per output; an output that several players use appears in each of their frames |
 | Coloured dots | The players that use this output |
 | **Stream** | The level of a stream player's own audio, before the output |
-| **Not used** frame | Outputs that no player uses |
+| (no frame) | An output that no player uses has no meter |
 | «→ name» below an output | Receivers that are connected to the sender of the output (from the NMOS registry), or «not connected» |

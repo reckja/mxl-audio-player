@@ -168,6 +168,7 @@ body.show #top{background:var(--show-head)}
 #top button .bl,.toolbar #btnAddPlayer .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #top #tools>button,#top>#btnLib{min-width:38px;padding:0 9px;gap:6px}
 #top button .i{width:19px;height:19px}
+#monVol{width:84px;flex:none}
 #btnLearn .i{width:23px;height:23px}
 button[data-act=mon]{gap:5px}
 button[data-act=mon] .i{width:18px;height:18px}
@@ -705,6 +706,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   <div id="tools">
     <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="bl">Monitor</span></button>
     <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="m8 6 4-4 4 4" /> <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" /> <path d="m20 22-5-5" /></svg><span class="bl">Downmix</span></button>
+    <input type="range" id="monVol" min="0" max="100" step="1" value="100" hidden title="Volume of the monitor in this browser (it does not change what the players send to the outputs)" aria-label="Monitor volume">
     <span id="monCount" hidden title="Browsers currently listening live"></span>
     <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M10 13v4" /> <path d="M14 13v4" /> <path d="M18 13v4" /> <path d="M2 13h20" /> <path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z" /> <path d="M6 13v4" /></svg><span class="bl">Learn</span></button>
     <button id="btnControls" title="MIDI and keyboard assignments"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Controls</span></button>
@@ -2849,11 +2851,14 @@ const Mon = (() => {
   let pc = null, audio = null, ka = 0, all = false;
   const ids = new Set();
   let busy = Promise.resolve();
+  let vol = 1;                                   // volume of this browser only, kept in the browser
+  try { const v = parseFloat(localStorage.getItem('mxl-mon-volume')); if (v >= 0 && v <= 1) vol = v; } catch (e) { /* private mode */ }
+  const volEl = () => $('#monVol');
   const url = ep => ep.whep_url || `${location.protocol}//${location.hostname}:${ep.whep_port}/${ep.path}/whep`;
   async function connect(ep) {
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.addTransceiver('audio', { direction: 'recvonly' });
-    audio = new Audio(); audio.autoplay = true;
+    audio = new Audio(); audio.autoplay = true; audio.volume = vol;
     pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => {}); };
     pc.onconnectionstatechange = () => { if (pc && ['failed', 'closed'].includes(pc.connectionState)) { toast('Monitor: connection lost', 'err'); reset(); } };
     await pc.setLocalDescription(await pc.createOffer());
@@ -2875,6 +2880,7 @@ const Mon = (() => {
   }
   function paint() {
     const b = $('#btnMonAll'); if (b) b.setAttribute('aria-pressed', String(all));
+    const v = volEl(); if (v) { v.hidden = !(all || ids.size); v.value = String(Math.round(vol * 100)); }
     for (const [id, c] of cards) { const p = player(id); if (p) paintMon(c, p); }
   }
   function reset() { teardown(); all = false; ids.clear(); paint(); }
@@ -2894,10 +2900,12 @@ const Mon = (() => {
     has: id => all || ids.has(id),
     toggle(id) { if (all) { all = false; ids.clear(); for (const p of S.players) if (p.id !== id) ids.add(p.id); } else ids.has(id) ? ids.delete(id) : ids.add(id); paint(); return queue(); },
     toggleAll() { all = !all; if (all) ids.clear(); paint(); return queue(); },
+    setVolume(x) { vol = Math.max(0, Math.min(1, x)); if (audio) audio.volume = vol; try { localStorage.setItem('mxl-mon-volume', String(vol)); } catch (e) { /* private mode */ } },
     listeners(n) { const e = $('#monCount'); if (e) { e.hidden = n < 1; txt(e, `● ${n} listening live`); } },
   };
 })();
 $('#btnMonAll').addEventListener('click', () => Mon.toggleAll());
+$('#monVol').addEventListener('input', e => Mon.setVolume(+e.target.value / 100));
 
 /* ---- Downmix of the monitor: a preset in the format of the audio mixer (AMX) ---- */
 $('#btnDownmix').addEventListener('click', async () => {
@@ -3905,7 +3913,7 @@ function renderMeterGroups() {
   const scale = [0, -12, -24, -40, -60];
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
   // One frame per player, tinted with its colour: every output goes into the frame of its first player.
-  // Outputs that more players use show a dot for each of them; outputs nobody uses go into a plain frame.
+  // Outputs that more players use show a dot for each of them; outputs nobody uses are not shown.
   const frames = new Map();
   const frameOf = p => {
     const k = p ? p.id : '';
@@ -3919,6 +3927,7 @@ function renderMeterGroups() {
     return frames.get(k);
   };
   for (const o of S.outputs) {
+    if (!usersOf(o.key).length) continue;          // an output that no player uses has no meter
     const g = document.createElement('div');
     g.className = 'mgrp';
     const names = o.channels === 2 ? ['L', 'R'] : o.channels === 1 ? ['M'] : null;
@@ -4520,6 +4529,7 @@ const DE = {
   "Auto-Continue: next starts together": "Auto-Continue: nächster startet gleichzeitig",
   "Auto-Follow: next starts at the end": "Auto-Follow: nächster startet am Ende",
   "Level of the stream audio, left and right (-60 to 0 dBFS)": "Pegel des Stream-Audios, links und rechts (-60 bis 0 dBFS)",
+  "Volume of the monitor in this browser (it does not change what the players send to the outputs)": "Lautstärke des Monitors in diesem Browser (ändert nichts an dem, was die Player an die Ausgänge senden)",
   "Wait": "Warten",
   "Loop": "Loop",
   "Solo": "Solo",
