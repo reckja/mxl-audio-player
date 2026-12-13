@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 ### Added
 - **Fader Start over TSL UMD tally** (deviation D11): the source of Fader Start can also be TSL UMD 3.1 or 5.0 (UDP and TCP, own parser, no new dependency). The player listens on a port, follows one display and one lamp (with colour for 5.0) and acts like with IS-07. Several players can share a port. Dialog «Fader Start» has a source choice; new fields `source`, `tsl_port`, `tsl_screen`, `tsl_index`, `tsl_lamp`, `tsl_colour` in `PUT /api/v1/players/{id}/fader-start`.
 - `docs/is07-receiver-request.md`: what the NMOS library `mxl-nmos` would need so that aPlay can be an IS-07 receiver with IS-05 (request for its maintainer).
