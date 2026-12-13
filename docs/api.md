@@ -220,6 +220,10 @@ fetch('http://player:8200/api/v1/players/cl/play', { method: 'POST', headers: { 
 
 Paths, field names and state values on this page are stable from v1.0.0. New fields may be added; clients should ignore unknown fields.
 
+**LTC start per cue and tile.** A cue (`PUT /players/{id}/cues`) and the cue of a tile (`PUT /players/{id}/banks`) can have `tc_start`: `"HH:MM:SS:FF"`. When the player's timecode is in `follow` mode, the timecode starts at this label when that cue or tile plays; without `tc_start` it starts at the `start` of the player's timecode. The delay (`delay_ms`) applies on top. A label that does not fit the frame rate of the timecode is refused (`400`); changing the frame rate with such labels set is refused too. Follow mode now also works for cartwall players: the tile that starts last drives the timecode (like several players on the Main LTC).
+
+The state of a cue-list player with follow timecode has `timecode.duplicate_starts`: groups of cue numbers (from 0) that start the timecode at the same value, for example `[[0,2]]`. It is only a warning; nothing is blocked. A group counts only when at least one of its cues has its own `tc_start` (cues without one all share the start of the player).
+
 **LTC mute.** `PUT /ltc-mute` with `{"on":true}` silences the Main LTC output; the generator and the timecode shown keep running. Allowed in show mode; `409` without a Main LTC. The state has `ltc_mute`.
 
 **Main LTC.** `PUT /outputs` accepts one entry without `player`: `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` (name «Main LTC»). A player uses it with `PUT /players/{id}/timecode` and `"output":"main/ltc"`, `"generator"` = the `ltc` of that output. All players on it share the generator, need the same `fps`, and the player that started last drives it.

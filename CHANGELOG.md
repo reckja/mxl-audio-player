@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+- **LTC start per cue and tile** (deviation D12): `tc_start` (`HH:MM:SS:FF`) on a cue and on a tile; with a follow timecode it starts at this label, else at the start of the player. Fields «Timecode start» in the cue and tile settings, label in the cue row. A cue label that does not fit the frame rate is refused. Follow mode now works for cartwall players too (the tile that starts last drives the timecode). The state has `timecode.duplicate_starts` and the UI shows ⚠ when two cues start at the same value (warning only).
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

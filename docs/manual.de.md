@@ -53,6 +53,7 @@ Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. *
 ![Dialog Bedienoberfläche](screenshots/control-surface.png)
 
 - **Pan:** Panning des Players: aus, feste Position oder über die Zeit.
+- **Timecode-Start pro Cue und Kachel:** bei einem Timecode, der der Wiedergabe folgt, kann jeder Cue (Cue-Einstellungen, Feld «Timecode-Start») und jede Kachel (Kachel-Einstellungen) den Timecode bei einem eigenen Wert starten, zum Beispiel `10:00:00:00` für Cue 1 und `11:00:00:00` für Cue 2. Leer: der Startwert des Players. Haben zwei Cues denselben Startwert, bekommen sie ein ⚠ und einen Hinweis. Es wird nichts blockiert.
 - **Timecode (TC):** Timecode und LTC dieses Players. Er wird auf einem **eigenen LTC-Ausgang** oder auf dem **Haupt-LTC** gesendet, einem Ausgang, den alle Player teilen (eigener Rahmen in der Meter-Bridge). Player auf dem Haupt-LTC teilen sich einen Generator: der zuletzt gestartete treibt ihn, und alle brauchen dieselbe Framerate. Mehrere LTC-Signale lassen sich nicht mischen, darum gibt es auf dem Haupt-LTC immer genau einen Timecode-Wert.
 - **Verzögerung (s):** Im Modus *Folgt dem Abspielen* läuft der LTC so viele Sekunden hinter dem Cue her (0 bis 600). Er beginnt beim Startwert minus der Verzögerung und erreicht den Startwert nach der Verzögerung.
 - **Web:** eigene Webseite des Players: ein oder aus, Port, Passwort.
