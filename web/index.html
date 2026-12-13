@@ -164,6 +164,13 @@ body.show #top{background:var(--show-head)}
 #panic.fired{animation:flash .5s}
 @keyframes flash{0%{box-shadow:0 0 0 0 var(--panic-flash)}100%{box-shadow:0 0 0 18px transparent}}
 #tools{display:contents}
+/* player menu (three dots) */
+.pm{position:relative;display:inline-flex}
+.pmenu{position:absolute;right:0;top:calc(100% + 4px);z-index:60;display:flex;flex-direction:column;gap:2px;min-width:170px;padding:6px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.pmenu[hidden]{display:none}
+.pmenu button{justify-content:flex-start;border-color:transparent;background:transparent;min-height:36px}
+.pmenu button:hover{background:var(--hover)}
+.pmenu button.danger{color:var(--danger-text)}
 /* header buttons: an icon, the label only in the menu of small screens (the title stays as tooltip) */
 #top button .bl,.toolbar #btnAddPlayer .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #top #tools>button,#top>#btnLib{min-width:38px;padding:0 9px;gap:6px}
@@ -812,6 +819,7 @@ const ICONS = {
   next:  '<path d="M15.5 5H18v14h-2.5zM5 5l9.5 7L5 19z"/>',
   up:    '<path d="M12 7l7 9H5z"/>',
   down:  '<path d="M12 17L5 8h14z"/>',
+  more:  '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
   chev:  '<path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   x:     '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   grip:  '<circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/>',
@@ -1278,12 +1286,7 @@ function createCard(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
-      <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
-      <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
-      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
-      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
-      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
@@ -1568,6 +1571,11 @@ function outputOptions(sel, channels, pid) {
   return o;
 }
 
+/** Close the open player menus (three dots). */
+function closePMenus() { $$('.pmenu').forEach(m => { m.hidden = true; const b = m.previousElementSibling; if (b) b.setAttribute('aria-expanded', 'false'); }); }
+document.addEventListener('click', e => { if (!e.target.closest('.pm > button[data-act=pmenu]')) closePMenus(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePMenus(); });
+
 /** Update everything live: badges, buttons, rows, remaining time. `full` also syncs layer sliders. */
 const TC_FPS = { '24': '24', '25': '25', '29.97': '29.97', '29.97df': '29.97 DF', '30': '30' };
 function paintTc(c, p) {
@@ -1710,6 +1718,7 @@ host.addEventListener('click', async e => {
       syncCard(cards.get(p.id), p, true);
       return;
     }
+    case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) { pm.querySelector('.pmenu').hidden = false; btn.setAttribute('aria-expanded', 'true'); } return; }
     case 'mon': return Mon.toggle(p.id);
     case 'panset': return panModeDialog(p.id);
     case 'panlayer': return layerPanDialog(p, i, +btn.closest('.layer').dataset.l);
@@ -2108,14 +2117,10 @@ function createCw(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
-      <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
       <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
       <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
-      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
-      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
-      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cwgrid" data-r="grid"></div>
     <div class="cfoot edit-only"><span>Drag a file from the library onto a pad. Tap a pad: settings. ${ic('play')} on the pad: test play.</span></div>`;
@@ -2135,10 +2140,7 @@ function createStream(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button>
-      <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
-      <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>
-      <button class="icon lock danger" data-act="delplayer" title="Delete player">${ic('x')}</button>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="sbody">
       <div class="srow">
@@ -4335,6 +4337,12 @@ window.mxlControls = Controls;      // for tests and the console
 const LANG_KEY = 'mxl-lang';
 const DE = {
   "Not used": "Nicht verwendet",
+  "Panning": "Panning",
+  "Timecode": "Timecode",
+  "Web page": "Webseite",
+  "Rename the player": "Player umbenennen",
+  "Delete this player and its outputs": "Diesen Player mit seinen Ausgängen löschen",
+  "Player menu: rename, outputs, panning, timecode, web page, delete": "Player-Menü: umbenennen, Ausgänge, Panning, Timecode, Webseite, löschen",
   "Outputs of this player: add or remove (each is an NMOS sender)": "Ausgänge dieses Players: hinzufügen oder entfernen (jeder ist ein NMOS-Sender)",
   "Each output is an MXL flow and an NMOS sender with a fixed name. Nothing is mixed in the player: the audio mixer does that. The kind of an output cannot be changed later (remove it and add a new one).": "Jeder Ausgang ist ein MXL-Flow und ein NMOS-Sender mit festem Namen. Im Player wird nichts gemischt, das macht der Audiomixer. Die Art eines Ausgangs lässt sich später nicht ändern (entfernen und neu hinzufügen).",
   "timecode: change under «TC»": "Timecode: unter «TC» ändern",

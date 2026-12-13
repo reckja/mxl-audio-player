@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+- Web UI: the player buttons Rename, Outputs, Panning, Timecode, Web page and Delete are in a menu behind three dots on every card (cue-list player, cartwall, stream player). Monitor and Live mute stay on the card.
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed
