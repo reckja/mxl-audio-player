@@ -1873,7 +1873,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
-  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
+  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.balance && l.balance.length ? { balance: l.balance } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -3179,20 +3179,27 @@ function drawWave(cv, o) {
   g.fillStyle = CC.edge;
   if (xi >= -1 && xi <= w + 1) g.fillRect(xi - 1, 0, 2, h);
   if (xo >= -1 && xo <= w + 1) g.fillRect(xo - 1, 0, 2, h);
-  if (o.envKeys && o.envKeys.length) {
-    const yOf = db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72;
-    const ks = [...o.envKeys].sort((a, b) => a.f - b.f);
-    if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, yOf(0), w, 1); }
+  // the curves of the layer: level (dB) and pan (-1 left … 1 right); the one being edited shows its points
+  const drawCurve = (keys, yOf, colour, active) => {
+    if (!keys || !keys.length) return;
+    const ks = [...keys].sort((a, b) => a.f - b.f);
     g.beginPath();
     g.moveTo(Math.min(0, X(ks[0].f)), yOf(ks[0].db));
     ks.forEach(k => g.lineTo(X(k.f), yOf(k.db)));
     g.lineTo(Math.max(w, X(ks[ks.length - 1].f)), yOf(ks[ks.length - 1].db));
-    g.strokeStyle = CC.fade; g.lineWidth = 2; g.stroke();
-    if (o.envOn) ks.forEach(k => {
+    g.strokeStyle = colour; g.lineWidth = active ? 2 : 1.4; g.globalAlpha = active || !o.envOn ? 1 : 0.45; g.stroke(); g.globalAlpha = 1;
+    if (o.envOn && active) ks.forEach(k => {
       const x = X(k.f); if (x < -8 || x > w + 8) return;
       g.beginPath(); g.arc(x, yOf(k.db), 5, 0, 7);
       g.fillStyle = o.envKeys[o.envSel] === k ? CC.handleLine : CC.handle; g.fill(); g.lineWidth = 2; g.strokeStyle = CC.handleLine; g.stroke();
     });
+  };
+  if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, o.cm === 'pan' ? h / 2 : 3 + (h - 6) * 12 / 72, w, 1); }
+  drawCurve(o.panKeys, v => 3 + (h - 6) * (v + 1) / 2, '#3b9bd6', o.cm === 'pan');
+  drawCurve(o.gainKeys, db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72, CC.fade, o.cm !== 'pan');
+  if (o.envOn && o.cm === 'pan') {
+    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.flagText; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('L', 6, 4);
+    g.textBaseline = 'bottom'; g.fillText('R', 6, h - 4);
   }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
   if (o.handles) {
@@ -3294,9 +3301,13 @@ async function openLayerEditor(t) {
     inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
     fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
     db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
-    env: [], envOn: false, off: L0.offset_ms | 0,
+    env: [], bal: [], cm: 'gain', envOn: false, off: L0.offset_ms | 0,
   };
   E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
+  E.bal = (L0.balance || []).map(k => ({ f: E.inF + k.frame, db: k.pos }));       // the pan position is kept in `db` too
+  const outDef = S.outputs.find(o => o.key === L0.output);
+  const canPan = !!outDef && outDef.channels === 2 && !(L0.pan && L0.pan.length);
+  const pts = () => E.cm === 'pan' ? E.bal : E.env;
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
   let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
@@ -3308,6 +3319,8 @@ async function openLayerEditor(t) {
     if (E.gainTouched) upd.gain = dbToGain(E.db);
     upd.env = E.env.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), db: k.db }))
       .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
+    upd.balance = E.bal.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), pos: k.db }))
+      .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
     return upd;
   };
 
@@ -3317,7 +3330,7 @@ async function openLayerEditor(t) {
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div>
       <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
-      <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edEnvClr" title="Remove all points of the level curve" disabled>Clear curve</button></div>
+      <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
       <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
       <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
@@ -3393,7 +3406,7 @@ async function openLayerEditor(t) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, envKeys: E.env, envOn: E.envOn, envSel: envSel });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, gainKeys: E.env, panKeys: E.bal, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
     drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
@@ -3467,10 +3480,13 @@ async function openLayerEditor(t) {
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
     setVal(R('edOff'), E.off);
     R('edSplit').disabled = t.kind !== 'cue' || E.cursor == null || E.cursor < E.inF + WF_MINLEN || E.cursor > E.outF - WF_MINLEN;
-    R('edEnv').setAttribute('aria-pressed', String(E.envOn)); R('edEnvClr').disabled = !E.env.length;
-    const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length;
-    et.textContent = envSel >= 0 && E.env[envSel] ? `Point ${envSel + 1}: ${fmtHMS(E.env[envSel].f / SR)} · ${E.env[envSel].db <= -100 ? '−∞' : dbStr(E.env[envSel].db)} dB`
-      : E.env.length ? `${E.env.length} point${E.env.length > 1 ? 's' : ''} in the level curve (on top of the level and fades)` : 'Click in the played range to add a point.';
+    R('edEnv').setAttribute('aria-pressed', String(E.envOn && E.cm === 'gain'));
+    R('edPanC').setAttribute('aria-pressed', String(E.envOn && E.cm === 'pan')); R('edPanC').disabled = !canPan;
+    R('edEnvClr').disabled = !pts().length;
+    const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length && !E.bal.length;
+    const kk = pts()[envSel], pv = v => E.cm === 'pan' ? (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100) + ' %') : (v <= -100 ? '−∞ dB' : dbStr(v) + ' dB');
+    et.textContent = envSel >= 0 && kk ? `Point ${envSel + 1}: ${fmtHMS(kk.f / SR)} · ${pv(kk.db)}`
+      : pts().length ? `${pts().length} point${pts().length > 1 ? 's' : ''} in the ${E.cm === 'pan' ? 'pan' : 'level'} curve` : 'Click in the played range to add a point.';
     normPreview();
     redraw();
   }
@@ -3541,13 +3557,17 @@ async function openLayerEditor(t) {
   const ptrs = new Map();                              // pointerId -> {x,y}
   let drag = null, pinch = null;
   const ENV_TOP = 12, ENV_BOT = -60;
-  const envY = db => 3 + (wave.clientHeight - 6) * (ENV_TOP - Math.max(ENV_BOT, db)) / (ENV_TOP - ENV_BOT);
-  const envDb = y => { const d = ENV_TOP - (y - 3) / Math.max(1, wave.clientHeight - 6) * (ENV_TOP - ENV_BOT); return d <= ENV_BOT + 0.8 ? -100 : clamp(Math.round(d * 2) / 2, ENV_BOT, ENV_TOP); };
+  const panY = v => 3 + (wave.clientHeight - 6) * (v + 1) / 2;
+  const panV = y => { const v = clamp((y - 3) / Math.max(1, wave.clientHeight - 6) * 2 - 1, -1, 1); return Math.abs(v) < 0.04 ? 0 : Math.round(v * 50) / 50; };
+  const envY0 = db => 3 + (wave.clientHeight - 6) * (ENV_TOP - Math.max(ENV_BOT, db)) / (ENV_TOP - ENV_BOT);
+  const envY = v => E.cm === 'pan' ? panY(v) : envY0(v);
+  const envDb0 = y => { const d = ENV_TOP - (y - 3) / Math.max(1, wave.clientHeight - 6) * (ENV_TOP - ENV_BOT); return d <= ENV_BOT + 0.8 ? -100 : clamp(Math.round(d * 2) / 2, ENV_BOT, ENV_TOP); };
+  const envDb = y => E.cm === 'pan' ? panV(y) : envDb0(y);
   const hit = (x, y, touch) => {
     const tol = touch ? 24 : 10;
     if (E.envOn) {
       let best = -1, bd = 1e9;
-      E.env.forEach((k, i) => { const d = Math.hypot(x - xf(k.f), y - envY(k.db)); if (d < bd) { bd = d; best = i; } });
+      pts().forEach((k, i) => { const d = Math.hypot(x - xf(k.f), y - envY(k.db)); if (d < bd) { bd = d; best = i; } });
       if (best >= 0 && bd <= (touch ? 22 : 11)) return 'ep:' + best;
     }
     const hf = (f) => { const px = xf(f); return Math.abs(x - px) <= tol && Math.abs(y - 15) <= (touch ? 24 : 14); };
@@ -3602,8 +3622,8 @@ async function openLayerEditor(t) {
       case 'fo': E.fo = clamp(Math.round((E.outF - f) / 48 / 10) * 10, 0, 10000); sync(); break;
       default:
         if (drag.what && drag.what.startsWith('ep:')) {
-          const i = +drag.what.slice(3), k = E.env[i];
-          const lo = i > 0 ? E.env[i - 1].f + 48 : E.inF, hi = i < E.env.length - 1 ? E.env[i + 1].f - 48 : E.outF;
+          const P = pts(), i = +drag.what.slice(3), k = P[i];
+          const lo = i > 0 ? P[i - 1].f + 48 : E.inF, hi = i < P.length - 1 ? P[i + 1].f - 48 : E.outF;
           k.f = Math.round(clamp(f, lo, Math.max(lo, hi))); k.db = envDb(p.y); envSel = i; sync();
           break;
         }
@@ -3615,8 +3635,8 @@ async function openLayerEditor(t) {
     const p = posOf(e);
     if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
       const f = clamp(Math.round(fx(p.x)), 0, frames);
-      if (E.envOn && f >= E.inF && f <= E.outF && E.env.length < 64 && !E.env.some(k => Math.abs(k.f - f) < 48)) {
-        E.env.push({ f, db: envDb(p.y) }); E.env.sort((a, b) => a.f - b.f); envSel = E.env.findIndex(k => k.f === f); sync();
+      if (E.envOn && f >= E.inF && f <= E.outF && pts().length < 64 && !pts().some(k => Math.abs(k.f - f) < 48)) {
+        const P = pts(); P.push({ f, db: envDb(p.y) }); P.sort((a, b) => a.f - b.f); envSel = P.findIndex(k => k.f === f); sync();
       } else if (!E.envOn) { E.cursor = f; sync(); }
     }
     ptrs.delete(e.pointerId);
@@ -3637,37 +3657,43 @@ async function openLayerEditor(t) {
     if (running) { m.error('The player is running: the server rejects saving while anything is playing. Stop it first.'); return; }
     m.error('');
     const upd = collectUpd();
-    const abs = upd.env.map(k => ({ f: E.inF + k.frame, db: k.db }));
-    const envAt = f => {                          // the level of the curve at frame f (a straight line in dB)
+    const curveAt = (abs, f) => {                 // value of a curve at frame f (a straight line between its points)
       if (!abs.length) return null;
-      if (f <= abs[0].f) return abs[0].db;
-      for (let i = 1; i < abs.length; i++) if (f <= abs[i].f) { const a = abs[i - 1], b = abs[i]; return a.db + (b.db - a.db) * (f - a.f) / (b.f - a.f); }
-      return abs[abs.length - 1].db;
+      if (f <= abs[0].f) return abs[0].v;
+      for (let i = 1; i < abs.length; i++) if (f <= abs[i].f) { const a = abs[i - 1], b = abs[i]; return a.v + (b.v - a.v) * (f - a.f) / (b.f - a.f); }
+      return abs[abs.length - 1].v;
+    };
+    // cut a curve (field name `field`, value key `vk`) at c: [part before, part after]
+    const cutCurve = (list, vk) => {
+      const abs = list.map(k => ({ f: E.inF + k.frame, v: k[vk] }));
+      if (!abs.length) return [null, null];
+      const mid = curveAt(abs, c);
+      const a = abs.filter(k => k.f < c).map(k => ({ frame: k.f - E.inF, [vk]: k.v })); a.push({ frame: c - E.inF, [vk]: mid });
+      const b = abs.filter(k => k.f > c).map(k => ({ frame: k.f - c, [vk]: k.v })); b.unshift({ frame: 0, [vk]: mid });
+      return [a, b];
     };
     try {
       const cues = JSON.parse(JSON.stringify(player(t.pid).cues));
       const cue = cues[t.i], A = cue.layers[t.j];
       Object.assign(A, upd);
-      const mid = envAt(c);
       const B = JSON.parse(JSON.stringify(A));
       A.out_frame = c; A.fade_out_ms = 0;
       B.in_frame = c; B.fade_in_ms = 0; B.offset_ms = 0;
-      delete A.env; delete B.env;
-      if (abs.length) {
-        const ea = abs.filter(k => k.f < c).map(k => ({ frame: k.f - E.inF, db: k.db })); ea.push({ frame: c - E.inF, db: mid }); A.env = ea;
-        const eb = abs.filter(k => k.f > c).map(k => ({ frame: k.f - c, db: k.db })); eb.unshift({ frame: 0, db: mid }); B.env = eb;
-      }
+      delete A.env; delete B.env; delete A.balance; delete B.balance;
+      const [ga, gb] = cutCurve(upd.env, 'db'); if (ga) { A.env = ga; B.env = gb; }
+      const [pa, pb] = cutCurve(upd.balance, 'pos'); if (pa) { A.balance = pa; B.balance = pb; }
       cues.splice(t.i + 1, 0, { ...JSON.parse(JSON.stringify(cue)), name: cue.name + ' 2', layers: [B] });
       await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(cueBody) });
       await refreshState(); clearTimeout(fetchT); m.close(true);
       toast('Split into two cues', 'ok');
     } catch (e) { m.error(e.message); }
   };
-  R('edEnv').onclick = () => { E.envOn = !E.envOn; envSel = -1; sync(); };
-  R('edEnvClr').onclick = () => { E.env = []; envSel = -1; sync(); };
+  const curveBtn = mode => () => { E.envOn = !(E.envOn && E.cm === mode); E.cm = mode; envSel = -1; sync(); };
+  R('edEnv').onclick = curveBtn('gain'); R('edPanC').onclick = curveBtn('pan');
+  R('edEnvClr').onclick = () => { if (E.cm === 'pan') E.bal = []; else E.env = []; envSel = -1; sync(); };
   wave.addEventListener('dblclick', e => {
     const p = posOf(e), w = hit(p.x, p.y, false);
-    if (w && w.startsWith('ep:')) { E.env.splice(+w.slice(3), 1); envSel = -1; sync(); }
+    if (w && w.startsWith('ep:')) { pts().splice(+w.slice(3), 1); envSel = -1; sync(); }
   });
   // minimap: drag the window, or jump there
   let mdrag = null;
@@ -4871,6 +4897,9 @@ const DE = {
   "Timecode active": "Timecode aktiv",
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
+  "Pan curve": "Pan-Kurve",
+  "Pan over time (stereo output): click to add a point, drag a point, double-click to delete it": "Pan über die Zeit (Stereo-Ausgang): klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",
+  "Remove all points of the curve being edited": "Alle Punkte der gerade bearbeiteten Kurve entfernen",
   "Repeat list": "Liste wiederholen",
   "Repeat the list: when the last cue ends the first one starts again": "Liste wiederholen: wenn der letzte Cue endet, startet wieder der erste",
   "Start delay (ms)": "Startverzögerung (ms)",

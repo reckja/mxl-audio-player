@@ -96,6 +96,7 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 | Fade handles (top) | Fade-in and fade-out, with a curve |
 | Level, Normalize | One level for the whole layer; Normalize sets it from the measured peak or loudness |
 | **Level curve** | Level over time. Switch it on, click in the played range to add a point, drag a point (height = level, the bottom edge is −∞), double-click to delete it. Between two points the level moves in a straight line in dB; before the first and after the last point it keeps their value. The curve acts on top of the level and the fades. The preview of the editor does not play it yet |
+| **Pan curve** | Position over time on a stereo output (left ↔ right). Works like the level curve: click to add a point (height = position, the middle is centre), drag, double-click to delete. A mono layer is panned with constant power, a stereo layer gets a balance. Not for surround outputs (use the panning dialog there). Split at cursor cuts the curve as well. The preview does not play it yet |
 | **Clear curve** | Removes all points of the curve |
 | **Start delay (ms)** | The layer starts this long after the start of the cue: silence in front of it. Together with *Split at cursor* this inserts silence between two parts |
 | **Split at cursor** | Cuts the layer at the cursor into two cues (cue-list player). Set the cursor by clicking on the waveform (with the level curve off). The second cue is named «name 2». A level curve is cut with it |

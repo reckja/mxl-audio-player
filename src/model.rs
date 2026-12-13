@@ -89,6 +89,8 @@ pub struct LayerSpec {
     pub env: Vec<(u32, f32)>,
     /// The layer starts this many frames after the start of the cue (silence before it).
     pub start: usize,
+    /// Stereo pan curve: `(frame in the played range, position -1 (left) to 1 (right))`.
+    pub bal: Vec<(u32, f32)>,
 }
 
 impl LayerSpec {
@@ -114,6 +116,7 @@ impl LayerSpec {
             pan: None,
             env: Vec::new(),
             start: 0,
+            bal: Vec::new(),
         }
     }
 

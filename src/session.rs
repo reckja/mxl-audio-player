@@ -214,6 +214,14 @@ pub const MAX_LAYER_OFFSET_MS: u32 = 3_600_000;
 /// Highest gain of an envelope point.
 pub const ENV_MAX_DB: f32 = 12.0;
 
+/// A point of the pan curve of a layer on a stereo output: `frame` counts in the played range,
+/// `pos` is -1 (left) to 1 (right), 0 the middle.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BalKey {
+    pub frame: u32,
+    pub pos: f32,
+}
+
 /// A point of the gain envelope of a layer: `frame` counts in the played range, `db` is the
 /// gain there. Between two points the gain moves in a straight line (in dB); before the first
 /// and after the last point it keeps the value of that point.
@@ -260,6 +268,10 @@ pub struct LayerDef {
     /// The layer starts this long after the start of the cue (ms): silence in front of it.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub offset_ms: u32,
+    /// Pan curve for a mono or stereo layer on a stereo output (see `BalKey`). Empty: none.
+    /// Not together with `pan` (the surround panner).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub balance: Vec<BalKey>,
 }
 
 fn one() -> f32 {
@@ -1283,6 +1295,7 @@ impl Session {
                     )));
                 }
                 Self::check_env(&l.env, b - a)?;
+                Self::check_balance(&l.balance, b - a, width, out, l.pan.is_some())?;
                 if l.offset_ms > MAX_LAYER_OFFSET_MS {
                     return Err(Error::Invalid(format!(
                         "the start offset of a layer is at most {} s",
@@ -1290,6 +1303,44 @@ impl Session {
                     )));
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn check_balance(
+        keys: &[BalKey],
+        len: usize,
+        width: usize,
+        out: &OutputDef,
+        surround: bool,
+    ) -> Result<(), Error> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let bad = |m: String| Err(Error::Invalid(m));
+        if keys.len() > MAX_ENV_KEYS {
+            return bad(format!("the pan curve takes at most {MAX_ENV_KEYS} points"));
+        }
+        if keys
+            .iter()
+            .any(|k| !k.pos.is_finite() || !(-1.0..=1.0).contains(&k.pos))
+        {
+            return bad("pan curve: position -1 (left) to 1 (right)".into());
+        }
+        if keys.windows(2).any(|w| w[0].frame >= w[1].frame) {
+            return bad("pan curve points must be in time order".into());
+        }
+        if keys.last().is_some_and(|k| k.frame as usize > len) {
+            return bad("a pan curve point lies behind the end of the layer".into());
+        }
+        if surround {
+            return bad("a layer has either the surround panner or a pan curve".into());
+        }
+        if width > 2 || out.channels != 2 {
+            return bad(format!(
+                "the pan curve needs a mono or stereo layer on a stereo output ({} has {} channels)",
+                out.key, out.channels
+            ));
         }
         Ok(())
     }
@@ -1583,6 +1634,7 @@ impl Session {
             spec.channels = l.channels.clone();
             spec.env = l.env.iter().map(|k| (k.frame, k.db)).collect();
             spec.start = l.offset_ms as usize * 48;
+            spec.bal = l.balance.iter().map(|k| (k.frame, k.pos)).collect();
             // The file may have been replaced since the cue was made.
             if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
                 return Err(Error::Invalid(format!(
@@ -2676,6 +2728,7 @@ pub(crate) mod tests {
                 pan: None,
                 env: Vec::new(),
                 offset_ms: 0,
+                balance: Vec::new(),
             }],
             ..Default::default()
         }
@@ -3672,6 +3725,32 @@ mod timecode_tests {
         let plain = s.build_cue(&with(0)[0]).unwrap().1;
         let late = s.build_cue(&with(2_000)[0]).unwrap().1;
         assert_eq!(late, plain + 2_000 * 48);
+    }
+
+    #[test]
+    fn the_pan_curve_of_a_layer_is_checked() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        let with = |bal: Vec<BalKey>, output: &str| {
+            let mut c = cue("a", "long.wav", output);
+            c.layers[0].balance = bal;
+            vec![c]
+        };
+        let k = |frame, pos| BalKey { frame, pos };
+        s.set_cues("p1", with(vec![k(0, -1.0), k(4800, 1.0)], "main"))
+            .unwrap();
+        let bad = |s: &mut Session, bal, out: &str| {
+            matches!(s.set_cues("p1", with(bal, out)), Err(Error::Invalid(_)))
+        };
+        assert!(bad(&mut s, vec![k(0, 1.5)], "main"), "out of range");
+        assert!(bad(&mut s, vec![k(5, 0.0), k(5, 0.0)], "main"), "order");
+        assert!(
+            bad(&mut s, vec![k(u32::MAX, 0.0)], "main"),
+            "behind the end"
+        );
+        assert!(bad(&mut s, vec![k(0, 0.0)], "aux"), "not a stereo output");
+        let json = serde_json::to_string(&with(vec![k(0, 0.5)], "main")).unwrap();
+        assert!(json.contains("balance"), "{json}");
     }
 
     #[test]
