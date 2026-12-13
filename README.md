@@ -29,6 +29,10 @@ Outputs come from `STATE_DIR/outputs.json` until the show exists, for example:
 
 Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75 (port or libmxl), 78 (configuration), 143 (SIGTERM).
 
+## Symbols and colours
+
+`docs/manual.md` explains every symbol and colour of the web UI: header buttons, player card, the end-of-cue symbols (continue, follow, loop, solo), colours of the time display, cartwall tiles, stream card and meter bridge.
+
 ## Screenshots
 
 The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meters of the outputs at the bottom:
