@@ -184,4 +184,6 @@ Paths, field names and state values on this page are stable from v1.0.0. New fie
 
 **Main LTC.** `PUT /outputs` accepts one entry without `player`: `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` (name «Main LTC»). A player uses it with `PUT /players/{id}/timecode` and `"output":"main/ltc"`, `"generator"` = the `ltc` of that output. All players on it share the generator, need the same `fps`, and the player that started last drives it.
 
+**Start delay.** A layer can carry `offset_ms` (0 to 3600000): it starts that long after the start of the cue, with silence in front of it. The cue is longer by that time (fades, the level curve and panning count from the start of the layer).
+
 **Level curve.** A layer can carry `env: [{"frame":<frames in the played range>,"db":<-100..12>}]` (at most 64 points, strictly in time order, none behind the end of the range). The level moves in a straight line in dB between two points and keeps the first and last value outside them; `-100` is silence. It acts on top of `gain` and the fades. Empty or missing: no curve.

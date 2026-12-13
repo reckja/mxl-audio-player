@@ -87,6 +87,8 @@ pub struct LayerSpec {
     pub pan: Option<crate::panner::Pan>,
     /// Gain envelope: `(frame in the played range, dB)`, in time order (empty: none).
     pub env: Vec<(u32, f32)>,
+    /// The layer starts this many frames after the start of the cue (silence before it).
+    pub start: usize,
 }
 
 impl LayerSpec {
@@ -111,11 +113,18 @@ impl LayerSpec {
             channels: None,
             pan: None,
             env: Vec::new(),
+            start: 0,
         }
     }
 
+    /// Length of the played range (without the start offset).
     pub fn len(&self) -> usize {
         self.out_frame.saturating_sub(self.in_frame)
+    }
+
+    /// Frames from the start of the cue to the end of the layer.
+    pub fn end(&self) -> usize {
+        self.start + self.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -144,7 +153,7 @@ impl Cue {
 
     /// Length in frames: the longest layer.
     pub fn len(&self) -> usize {
-        self.layers.iter().map(LayerSpec::len).max().unwrap_or(0)
+        self.layers.iter().map(LayerSpec::end).max().unwrap_or(0)
     }
 
     pub fn is_empty(&self) -> bool {

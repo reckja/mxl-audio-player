@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- **Layer start delay** (`offset_ms` in the layer, 0 to 3600 s): the layer starts that long after the start of the cue, silence in front of it (the cue gets longer by that time). Waveform editor: field «Start delay (ms)». **Split at cursor** in the editor cuts a layer of a cue-list player into two cues at the cursor (the second cue is named «<name> 2», a level curve is cut with its value at the cut on both sides).
 - New screenshots in the README (header bar on the left, meter bridge on the right, Main LTC, level curve editor).
 - Manual: the real icons of the UI as images (`docs/icons/`), a German version `docs/manual.de.md`, and the sections for the waveform editor, Main LTC and LTC mute. German texts for the level curve in the editor.
 - **Level curve** (gain envelope) per layer: points with a level in dB (−∞ to +12 dB); between two points the level moves in a straight line in dB, before the first and after the last point it keeps the value of that point. It acts on top of the level and the fades. Layer field `env: [{frame, db}]` (frames in the played range, at most 64, in time order). Web UI: «Level curve» in the waveform editor (click adds a point, drag moves it, double-click deletes it). The preview in the editor does not play the curve yet.

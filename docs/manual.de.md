@@ -96,6 +96,8 @@ Die Liste scrollt so, dass der laufende Cue an zweiter Stelle steht und der näc
 | Pegel, Normalisieren | Ein Pegel für den ganzen Layer; Normalisieren setzt ihn aus gemessenem Peak oder gemessener Lautheit |
 | **Level-Kurve** | Pegel über die Zeit. Einschalten, in den gespielten Bereich klicken, um einen Punkt zu setzen, einen Punkt ziehen (Höhe = Pegel, der untere Rand ist −∞), Doppelklick löscht ihn. Zwischen zwei Punkten läuft der Pegel gleitend in dB; vor dem ersten und nach dem letzten Punkt gilt deren Wert. Die Kurve wirkt zusätzlich zu Pegel und Fades. Die Vorschau des Editors spielt sie noch nicht mit |
 | **Kurve löschen** | Entfernt alle Punkte der Kurve |
+| **Startverzögerung (ms)** | Der Layer startet so lange nach dem Cue-Start: davor ist Stille. Zusammen mit *Am Cursor teilen* fügt das Stille zwischen zwei Teilen ein |
+| **Am Cursor teilen** | Schneidet den Layer am Cursor in zwei Cues (Cue-List-Player). Den Cursor setzt man mit einem Klick auf die Wellenform (bei ausgeschalteter Level-Kurve). Der zweite Cue heisst «Name 2». Eine Level-Kurve wird mitgeschnitten |
 
 ## Cartwall
 
