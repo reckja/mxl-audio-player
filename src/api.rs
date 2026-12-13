@@ -1566,7 +1566,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
             "/api/v1/players/{id}/resume": { "post": op("Resume", false), "parameters": id },
             "/api/v1/players/{id}/stop": { "post": op("Stop", false), "parameters": id },
-            "/api/v1/players/{id}/timecode": { "put": op("Set the timecode {generator, output, fps (24, 25, 29.97, 29.97df, 30), start, mode (follow, free), on_panic (stop, run)}; DELETE removes it", true), "parameters": id },
+            "/api/v1/players/{id}/timecode": { "put": op("Set the timecode {generator, output, fps (24, 25, 29.97, 29.97df, 30), start, mode (follow, free), on_panic (stop, run), delay_ms (0-600000, follow only)}; DELETE removes it", true), "parameters": id },
             "/api/v1/players/{id}/timecode/start": { "post": op("Start a free-run timecode {from?: HH:MM:SS:FF}", true), "parameters": id },
             "/api/v1/players/{id}/timecode/stop": { "post": op("Stop a free-run timecode", false), "parameters": id },
             "/api/v1/players/{id}/seek": { "post": op("Seek {position}", true), "parameters": id },

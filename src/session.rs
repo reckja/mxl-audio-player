@@ -319,6 +319,17 @@ pub struct TimecodeCfg {
     pub mode: TcMode,
     #[serde(default)]
     pub on_panic: TcOnPanic,
+    /// Follow mode: the timecode runs this long behind the cue (in ms). At the start of the cue
+    /// it shows `start` minus the delay and reaches `start` after the delay (hours wrap at 24).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub delay_ms: u32,
+}
+
+/// The longest delay of a timecode behind its cue.
+pub const MAX_TC_DELAY_MS: u32 = 600_000;
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
 }
 
 fn zero_tc() -> String {
@@ -326,6 +337,15 @@ fn zero_tc() -> String {
 }
 
 impl TimecodeCfg {
+    /// Timecode position (samples) at the start of a cue: the start label, minus the delay.
+    fn link_offset(&self) -> Result<u64, Error> {
+        let start = self.start_pos()?;
+        if self.delay_ms == 0 {
+            return Ok(start);
+        }
+        Ok(start + self.fps.day_samples() - u64::from(self.delay_ms) * 48)
+    }
+
     /// First sample position of the start label.
     fn start_pos(&self) -> Result<u64, Error> {
         let t = Tc::parse(&self.start, self.fps).ok_or_else(|| {
@@ -1514,7 +1534,7 @@ impl Session {
             Some(cfg) if cfg.mode == TcMode::Follow => Some(TcLink {
                 tc: cfg.generator,
                 fps: cfg.fps,
-                offset: cfg.start_pos()?,
+                offset: cfg.link_offset()?,
             }),
             _ => None,
         };
@@ -1738,6 +1758,17 @@ impl Session {
                 )));
             }
             cfg.start_pos()?;
+            if cfg.delay_ms > MAX_TC_DELAY_MS {
+                return Err(Error::Invalid(format!(
+                    "the timecode delay is at most {} s",
+                    MAX_TC_DELAY_MS / 1000
+                )));
+            }
+            if cfg.delay_ms > 0 && cfg.mode != TcMode::Follow {
+                return Err(Error::Invalid(
+                    "the timecode delay only works when the timecode follows the cues".into(),
+                ));
+            }
             if cfg.mode == TcMode::Follow && kind != PlayerKind::Cuelist {
                 return Err(Error::Invalid(
                     "timecode that follows the cues needs a cue-list player".into(),
@@ -3179,6 +3210,7 @@ mod timecode_tests {
             start: start.into(),
             mode,
             on_panic: TcOnPanic::Stop,
+            delay_ms: 0,
         }
     }
 
@@ -3334,6 +3366,54 @@ mod timecode_tests {
         wait(|| tc(&s).0.starts_with("00:10:02:") || tc(&s).0.starts_with("00:10:03:"));
         s.stop("p1").unwrap();
         wait(|| !tc(&s).1);
+    }
+
+    #[test]
+    fn a_delayed_timecode_starts_before_its_start_label_and_reaches_it_after_the_delay() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        let mut c = cfg(TcMode::Follow, "10:00:00:00");
+        c.delay_ms = 2_000;
+        s.set_timecode("p1", Some(c)).unwrap();
+        s.start("p1", None, false).unwrap();
+        wait(|| tc(&s).1);
+        // right after the start the code shows 09:59:58:xx (2 s before the label) or 09:59:59:xx
+        let v = tc(&s).0;
+        assert!(
+            v.starts_with("09:59:58:") || v.starts_with("09:59:59:"),
+            "{v}"
+        );
+        wait(|| tc(&s).0.starts_with("10:00:00:"));
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn the_delay_wraps_below_midnight_and_is_checked() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        let mut c = cfg(TcMode::Follow, "00:00:00:00");
+        c.delay_ms = 1_000;
+        s.set_timecode("p1", Some(c)).unwrap();
+        s.start("p1", None, false).unwrap();
+        wait(|| tc(&s).1);
+        assert!(tc(&s).0.starts_with("23:59:59:"), "{}", tc(&s).0);
+        s.stop("p1").unwrap();
+        let mut too_long = cfg(TcMode::Follow, "00:00:00:00");
+        too_long.delay_ms = MAX_TC_DELAY_MS + 1;
+        assert!(matches!(
+            s.set_timecode("p1", Some(too_long)),
+            Err(Error::Invalid(_))
+        ));
+        let mut free = cfg(TcMode::Free, "00:00:00:00");
+        free.delay_ms = 1_000;
+        assert!(matches!(
+            s.set_timecode("p1", Some(free)),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]
