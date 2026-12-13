@@ -310,6 +310,10 @@ pub struct CueDef {
     /// When this cue starts, the other running cues of the player stop (short fade).
     #[serde(default)]
     pub solo: bool,
+    /// Timecode label (`HH:MM:SS:FF`) at which the timecode of the player starts when this cue
+    /// (or tile) plays in follow mode. Empty: the start of the player's timecode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tc_start: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -376,8 +380,8 @@ fn zero_tc() -> String {
 
 impl TimecodeCfg {
     /// Timecode position (samples) at the start of a cue: the start label, minus the delay.
-    fn link_offset(&self) -> Result<u64, Error> {
-        let start = self.start_pos()?;
+    fn link_offset(&self, cue_start: Option<&str>) -> Result<u64, Error> {
+        let start = self.start_pos_of(cue_start.unwrap_or(&self.start))?;
         if self.delay_ms == 0 {
             return Ok(start);
         }
@@ -386,14 +390,33 @@ impl TimecodeCfg {
 
     /// First sample position of the start label.
     fn start_pos(&self) -> Result<u64, Error> {
-        let t = Tc::parse(&self.start, self.fps).ok_or_else(|| {
+        self.start_pos_of(&self.start)
+    }
+
+    /// First sample position of a label (the start of the player or of one cue).
+    fn start_pos_of(&self, label: &str) -> Result<u64, Error> {
+        let t = Tc::parse(label, self.fps).ok_or_else(|| {
             Error::Invalid(format!(
-                "timecode start {:?} is not HH:MM:SS:FF for {} fps",
-                self.start,
+                "timecode start {label:?} is not HH:MM:SS:FF for {} fps",
                 self.fps.label()
             ))
         })?;
         Ok(self.fps.frame_start(self.fps.frames_of(t)))
+    }
+
+    /// Cues (or tiles) that start the timecode at the same label, as groups of indices. Only
+    /// groups where at least one cue has its own start count; the player's start is the default of
+    /// every other cue.
+    fn duplicate_starts(&self, cues: &[CueDef]) -> Vec<Vec<usize>> {
+        let mut by: std::collections::BTreeMap<u64, Vec<usize>> = Default::default();
+        for (i, c) in cues.iter().enumerate() {
+            if let Ok(pos) = self.start_pos_of(c.tc_start.as_deref().unwrap_or(&self.start)) {
+                by.entry(pos).or_default().push(i);
+            }
+        }
+        by.into_values()
+            .filter(|g| g.len() > 1 && g.iter().any(|i| cues[*i].tc_start.is_some()))
+            .collect()
     }
 }
 
@@ -402,6 +425,10 @@ impl TimecodeCfg {
 pub struct TimecodeState {
     #[serde(flatten)]
     pub cfg: TimecodeCfg,
+    /// Follow mode, cue list: groups of cue numbers (from 0) that start at the same timecode.
+    /// A warning, nothing is blocked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub duplicate_starts: Vec<Vec<usize>>,
     /// `HH:MM:SS:FF` (`;` before the frames at drop-frame).
     pub value: String,
     pub running: bool,
@@ -1310,6 +1337,16 @@ impl Session {
     }
 
     /// Check a cue list against the loaded clips and the given outputs.
+    /// The own timecode starts of cues fit the frame rate of the player's timecode.
+    fn check_cue_starts(tc: Option<&TimecodeCfg>, cues: &[CueDef]) -> Result<(), Error> {
+        if let Some(cfg) = tc {
+            for l in cues.iter().filter_map(|c| c.tc_start.as_deref()) {
+                cfg.start_pos_of(l)?;
+            }
+        }
+        Ok(())
+    }
+
     fn validate_cues(
         &self,
         cues: &[CueDef],
@@ -1317,6 +1354,15 @@ impl Session {
         panning: PanMode,
     ) -> Result<(), Error> {
         for cue in cues {
+            if let Some(label) = &cue.tc_start {
+                // the frame rate of the player is checked when the timecode is set up and when it changes
+                if Tc::parse(label, Fps::F30).is_none() {
+                    return Err(Error::Invalid(format!(
+                        "timecode start {label:?} of cue {:?} is not HH:MM:SS:FF",
+                        cue.name
+                    )));
+                }
+            }
             if cue.layers.is_empty() {
                 return Err(Error::Invalid(format!("cue {:?} has no layer", cue.name)));
             }
@@ -1734,6 +1780,7 @@ impl Session {
                 .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
         )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
+        Self::check_cue_starts(self.player(id)?.timecode.as_ref(), &cues)?;
         let p = self.player_mut(id)?;
         p.cues = cues;
         p.standby = p.standby.min(p.cues.len().saturating_sub(1));
@@ -1812,6 +1859,7 @@ impl Session {
         for p in &show.players {
             let cues: Vec<CueDef> = p.all_cues().cloned().collect();
             self.validate_cues(&cues, &show.outputs, p.panning)?;
+            Self::check_cue_starts(p.timecode.as_ref(), &cues)?;
             Self::check_banks(&p.banks)?;
         }
         if self.is_playing() {
@@ -1979,7 +2027,7 @@ impl Session {
             Some(cfg) if cfg.mode == TcMode::Follow => Some(TcLink {
                 tc: cfg.generator,
                 fps: cfg.fps,
-                offset: cfg.link_offset()?,
+                offset: cfg.link_offset(def.tc_start.as_deref())?,
             }),
             _ => None,
         };
@@ -2230,11 +2278,7 @@ impl Session {
                     "the timecode delay only works when the timecode follows the cues".into(),
                 ));
             }
-            if cfg.mode == TcMode::Follow && kind != PlayerKind::Cuelist {
-                return Err(Error::Invalid(
-                    "timecode that follows the cues needs a cue-list player".into(),
-                ));
-            }
+            let _ = kind; // follow mode works for cue lists and for cartwalls (the last tile that starts drives it)
             let ok = outputs
                 .iter()
                 .any(|d| d.key == cfg.output && d.ltc == Some(cfg.generator) && d.channels == 1);
@@ -2269,6 +2313,19 @@ impl Session {
             .chain([(kind, cfg.clone())])
             .collect();
         Self::check_timecodes(others.iter().map(|(k, c)| (*k, c)), &self.backend.defs())?;
+        if let Some(cfg) = &cfg {
+            // the own starts of cues and tiles must fit the frame rate
+            let p = self.player(id)?;
+            for c in p
+                .cues
+                .iter()
+                .chain(p.banks.iter().flat_map(|b| b.pads.iter().map(|d| &d.cue)))
+            {
+                if let Some(l) = &c.tc_start {
+                    cfg.start_pos_of(l)?;
+                }
+            }
+        }
         if let Some(old) = self.player(id)?.timecode.clone() {
             let shared = self.players.iter().any(|(k, p)| {
                 k != id
@@ -2394,6 +2451,7 @@ impl Session {
                 .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
         )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
+        Self::check_cue_starts(self.player(id)?.timecode.as_ref(), &cues)?;
         self.player_mut(id)?.banks = banks;
         let keep = self.files_in_use();
         self.clips.retain(&keep);
@@ -2476,7 +2534,14 @@ impl Session {
         let opts = PlayOpts {
             looping: pad.mode == PadMode::Loop,
             fade_in: pad.fade_in_ms.saturating_mul(48),
-            tc: None,
+            tc: match &self.player(id)?.timecode {
+                Some(cfg) if cfg.mode == TcMode::Follow => Some(TcLink {
+                    tc: cfg.generator,
+                    fps: cfg.fps,
+                    offset: cfg.link_offset(pad.cue.tc_start.as_deref())?,
+                }),
+                _ => None,
+            },
             group: Some(self.player(id)?.group),
         };
         let (voice, length) = self.launch(&pad.cue, opts)?;
@@ -2811,7 +2876,13 @@ impl Session {
                     },
                     timecode: p.timecode.as_ref().map(|cfg| {
                         let (value, running) = self.tc_value(cfg);
+                        let dup = if cfg.mode == TcMode::Follow && p.kind == PlayerKind::Cuelist {
+                            cfg.duplicate_starts(&p.cues)
+                        } else {
+                            Vec::new()
+                        };
                         TimecodeState {
+                            duplicate_starts: dup,
                             cfg: cfg.clone(),
                             value,
                             running,
@@ -3876,7 +3947,7 @@ mod timecode_tests {
         s.clips().load("long.wav").ok();
         let bad = cue("x", "long.wav", "p1-ltc");
         assert!(s.set_cues("p1", vec![bad]).is_err());
-        // follow needs a cue list
+        // follow works for a cartwall too (the tile that starts drives the timecode)
         s.create_player_of("w", "Wall", PlayerKind::Cartwall)
             .unwrap();
         s.apply_outputs(&[
@@ -3889,10 +3960,167 @@ mod timecode_tests {
         let mut f = cfg(TcMode::Follow, "00:00:00:00");
         f.generator = 4;
         f.output = "w-ltc".into();
+        s.set_timecode("w", Some(f)).unwrap();
+    }
+
+    #[test]
+    fn every_cue_can_start_the_timecode_at_its_own_label() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        let mut b = cue("b", "long.wav", "main");
+        b.tc_start = Some("11:00:00:00".into());
+        s.set_cues("p1", vec![cue("a", "long.wav", "main"), b])
+            .unwrap();
+        s.set_timecode("p1", Some(cfg(TcMode::Follow, "10:00:00:00")))
+            .unwrap();
+        // cue 1 starts at its own label, cue 0 at the start of the player
+        s.start("p1", Some(1), false).unwrap();
+        wait(|| tc(&s).1);
+        assert!(tc(&s).0.starts_with("11:00:00:"), "{}", tc(&s).0);
+        s.stop("p1").unwrap();
+        wait(|| !tc(&s).1);
+        s.start("p1", Some(0), false).unwrap();
+        wait(|| tc(&s).1);
+        assert!(tc(&s).0.starts_with("10:00:00:"), "{}", tc(&s).0);
+        s.stop("p1").unwrap();
+        wait(|| !tc(&s).1);
+        // the label is kept in the show
+        let json = serde_json::to_string(&s.export_show()).unwrap();
+        assert!(json.contains("\"tc_start\":\"11:00:00:00\""));
+    }
+
+    #[test]
+    fn a_bad_cue_label_is_refused_and_the_frame_rate_is_checked() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        for bad in ["11:00:00", "25:00:00:00", "abc", "11:00:00:31"] {
+            let mut c = cue("a", "long.wav", "main");
+            c.tc_start = Some(bad.into());
+            assert!(
+                matches!(s.set_cues("p1", vec![c]), Err(Error::Invalid(_))),
+                "{bad}"
+            );
+        }
+        // frame 27 fits 30 fps but not the 25 fps of the player's timecode
+        let mut c = cue("a", "long.wav", "main");
+        c.tc_start = Some("11:00:00:27".into());
+        s.set_cues("p1", vec![c.clone()]).unwrap();
         assert!(matches!(
-            s.set_timecode("w", Some(f)),
+            s.set_timecode("p1", Some(cfg(TcMode::Follow, "10:00:00:00"))),
             Err(Error::Invalid(_))
         ));
+        s.set_timecode("p1", None).unwrap();
+        s.set_timecode(
+            "p1",
+            Some(TimecodeCfg {
+                fps: Fps::F30,
+                ..cfg(TcMode::Follow, "10:00:00:00")
+            }),
+        )
+        .unwrap();
+        // with a 25 fps timecode in place, a cue label with frame 27 is refused
+        s.set_cues("p1", vec![cue("a", "long.wav", "main")])
+            .unwrap();
+        s.set_timecode("p1", Some(cfg(TcMode::Follow, "10:00:00:00")))
+            .unwrap();
+        assert!(matches!(s.set_cues("p1", vec![c]), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn cues_with_the_same_start_label_are_reported() {
+        let (mut s, _d, _r) = with_ltc();
+        s.clips().load("long.wav").unwrap();
+        let own = |label: Option<&str>| {
+            let mut c = cue("x", "long.wav", "main");
+            c.tc_start = label.map(Into::into);
+            c
+        };
+        let dups = |s: &Session| {
+            s.snapshot().players[0]
+                .timecode
+                .as_ref()
+                .unwrap()
+                .duplicate_starts
+                .clone()
+        };
+        s.set_timecode("p1", Some(cfg(TcMode::Follow, "10:00:00:00")))
+            .unwrap();
+        // no own starts: every cue has the start of the player, nothing to report
+        s.set_cues("p1", vec![own(None), own(None)]).unwrap();
+        assert!(dups(&s).is_empty());
+        // two cues with the same own label, and one that equals the player's start
+        s.set_cues(
+            "p1",
+            vec![
+                own(Some("11:00:00:00")),
+                own(None),
+                own(Some("11:00:00:00")),
+                own(Some("12:00:00:00")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(dups(&s), vec![vec![0, 2]]);
+        s.set_cues("p1", vec![own(Some("10:00:00:00")), own(None)])
+            .unwrap();
+        assert_eq!(dups(&s), vec![vec![0, 1]], "own start equals the default");
+        s.set_cues(
+            "p1",
+            vec![own(Some("10:00:00:00")), own(Some("10:00:01:00"))],
+        )
+        .unwrap();
+        assert!(dups(&s).is_empty());
+    }
+
+    #[test]
+    fn a_tile_starts_the_timecode_at_its_own_label() {
+        let (mut s, _d, _r) = session();
+        s.apply_outputs(&[out("main", 2), out("aux", 1), ltc_out("w-ltc", 4)])
+            .unwrap();
+        s.clips().load("long.wav").unwrap();
+        s.create_player_of("w", "Wall", PlayerKind::Cartwall)
+            .unwrap();
+        let mk = |i: usize, label: Option<&str>| {
+            let mut c = cue("t", "long.wav", "main");
+            c.tc_start = label.map(Into::into);
+            PadDef {
+                index: i,
+                label: format!("T{i}"),
+                color: String::new(),
+                cue: c,
+                mode: PadMode::Oneshot,
+                retrigger: Retrigger::Restart,
+                group: None,
+                fade_in_ms: 0,
+                fade_out_ms: 10,
+            }
+        };
+        s.set_banks(
+            "w",
+            vec![Bank {
+                name: "A".into(),
+                rows: 1,
+                cols: 2,
+                pads: vec![mk(0, Some("09:00:00:00")), mk(1, None)],
+            }],
+        )
+        .unwrap();
+        let mut f = cfg(TcMode::Follow, "10:00:00:00");
+        f.generator = 4;
+        f.output = "w-ltc".into();
+        s.set_timecode("w", Some(f)).unwrap();
+        let val = |s: &Session| {
+            let snap = s.snapshot();
+            let t = snap.players[0].timecode.as_ref().unwrap();
+            (t.value.clone(), t.running)
+        };
+        s.press("w", 0, 0).unwrap();
+        wait(|| val(&s).1);
+        assert!(val(&s).0.starts_with("09:00:00:"), "{}", val(&s).0);
+        s.panic().unwrap();
+        wait(|| !val(&s).1);
+        s.press("w", 0, 1).unwrap();
+        wait(|| val(&s).1);
+        assert!(val(&s).0.starts_with("10:00:00:"), "{}", val(&s).0);
     }
 
     #[test]

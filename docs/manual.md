@@ -53,6 +53,7 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 ![Control surface dialog](screenshots/control-surface.png)
 
 - **Pan:** panning of the player: off, fixed position or over time.
+- **Timecode start per cue and tile:** with a timecode that follows playback, every cue (cue settings, field «Timecode start») and every tile (tile settings) can start the timecode at its own value, for example `10:00:00:00` for cue 1 and `11:00:00:00` for cue 2. Empty: the start value of the player. If two cues have the same start value, they get a ⚠ and a note. Nothing is blocked.
 - **Timecode (TC):** the timecode and LTC of this player. It is sent on an **own LTC output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
 - **Delay (s):** in mode *Follows playback* the LTC runs that many seconds behind the cue (0 to 600). It starts at the start value minus the delay and reaches the start value after the delay.
 - **Web:** own web page of the player: on or off, port, password.

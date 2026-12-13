@@ -1462,8 +1462,8 @@ if (PAGE) {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
-    S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, lib.files.length, lib.loaded]);
+  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, c.tc_start || '', c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
+    S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, p.timecode ? [p.timecode.mode, p.timecode.start, p.timecode.duplicate_starts || []] : null, lib.files.length, lib.loaded]);
 }
 
 function syncCard(c, p, force) {
@@ -1511,7 +1511,7 @@ const AFTER_TITLE = {
   follow: 'Auto-Follow: the next cue starts when this one has ended',
 };
 /** Symbols for what a cue does at its end: loop, solo, auto-continue, auto-follow. */
-function cueFlags(cue) {
+function cueFlags(cue, dup) {
   const w = cue.after_wait_ms ? ` +${(cue.after_wait_ms / 1000).toFixed(cue.after_wait_ms % 1000 ? 1 : 0)} s` : '';
   const out = [];
   if (cue.solo) out.push(`<span class="fl" title="Solo: stops the cues that run when it starts">${ic('solo')}</span>`);
@@ -1519,6 +1519,8 @@ function cueFlags(cue) {
   if (cue.after === 'continue' || cue.after === 'follow') {
     out.push(`<span class="fl" title="${esc(AFTER_TITLE[cue.after])}">${ic(cue.after === 'continue' ? 'cont' : 'follow')}${esc(w)}</span>`);
   }
+  if (cue.tc_start) out.push(`<span class="fl mono" title="The timecode starts at ${esc(cue.tc_start)} with this cue">TC ${esc(cue.tc_start)}</span>`);
+  if (dup) out.push('<span class="fl" style="color:#e8a33d" title="Another cue starts the timecode at the same value">⚠</span>');
   return out.join('');
 }
 
@@ -1532,7 +1534,7 @@ function cueHtml(p, cue, i) {
       <span class="grip edit-only" title="Drag to reorder">${ic('grip')}</span>
       <span class="num">${i + 1}</span>
       <span class="ctext"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span>
-        <span class="clayers"><span class="clt" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span><span class="cflags">${cueFlags(cue)}</span></span></span>
+        <span class="clayers"><span class="clt" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span><span class="cflags">${cueFlags(cue, tcDup(p, i))}</span></span></span>
       <span class="cdur">${dur == null ? '?' : fmtTime(dur / SR)}</span>
       <span class="cstat"></span>
       <span class="cacts">
@@ -1543,6 +1545,9 @@ function cueHtml(p, cue, i) {
       </span>
     </div>${open ? panelHtml(p, cue, i) : ''}</div>`;
 }
+
+/** The cue starts the timecode at the same value as another one (a warning from the server). */
+function tcDup(p, i) { return !!(p.timecode && (p.timecode.duplicate_starts || []).some(g => g.includes(i))); }
 
 function panelHtml(p, cue, i) {
   const files = lib.files.filter(f => f.playable);
@@ -1559,6 +1564,7 @@ function panelHtml(p, cue, i) {
       <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
+      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
     </div>
     ${cue.layers.map((l, j) => {
       const f = lib.map[l.file];
@@ -1831,6 +1837,11 @@ host.addEventListener('change', e => {
   else if (f === 'after-wait') editCues(p.id, cues => { cues[i].after_wait_ms = Math.max(0, Math.min(600000, Math.round((parseFloat(v) || 0) * 1000))); });
   else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'stop'; });
   else if (f === 'solo') editCues(p.id, cues => { cues[i].solo = e.target.checked; });
+  else if (f === 'tcstart') {
+    const t = v.trim();
+    if (t && !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(t)) { toast('Timecode start: HH:MM:SS:FF', 'err'); e.target.value = p.cues[i].tc_start || ''; return; }
+    editCues(p.id, cues => { if (t) cues[i].tc_start = t; else delete cues[i].tc_start; });
+  }
   else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; });
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
   else if (f === 'chans') {
@@ -1872,7 +1883,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
-const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo });
+const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.balance && l.balance.length ? { balance: l.balance } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
@@ -2383,7 +2394,7 @@ setInterval(() => {
 }, 100);
 
 /* ---- editing: always build the full banks array and PUT it ---- */
-const normPad = pd => ({ index: pd.index, label: pd.label, color: pd.color || '', cue: { name: pd.cue.name, layers: pd.cue.layers.map(normLayer) },
+const normPad = pd => ({ index: pd.index, label: pd.label, color: pd.color || '', cue: { name: pd.cue.name, layers: pd.cue.layers.map(normLayer), ...(pd.cue.tc_start ? { tc_start: pd.cue.tc_start } : {}) },
   mode: pd.mode || 'oneshot', retrigger: pd.retrigger || 'restart', group: pd.group || null, fade_in_ms: pd.fade_in_ms | 0, fade_out_ms: pd.fade_out_ms == null ? 10 : pd.fade_out_ms | 0 });
 const normBank = b => ({ name: b.name, rows: b.rows, cols: b.cols, pads: b.pads.map(normPad) });
 
@@ -2478,6 +2489,7 @@ async function padDialog(pid, bi, idx) {
       <label>File<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (missing)'}</option>`; }).join('')}</select></label>
       <label>Output<select id="pdOut"></select></label>
       <label>Level<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
+      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when the pad plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start<input type="text" id="pdTc" class="mono" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(pad.cue.tc_start || '')}" autocomplete="off"></label>` : ''}
       <div class="frow"><label>Start mode${sel('pdMode', MODE_NAME, pad.mode)}</label><label>On repeated press${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
       <label>Group (pads in a group exclude each other)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="none" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
       <div><button type="button" id="pdWave" title="Range, fades on the range, level and normalize">${ic('wave')} Waveform / Edit</button></div>
@@ -2496,6 +2508,8 @@ async function padDialog(pid, bi, idx) {
         const file = R('pdFile').value, out = R('pdOut').value, label = R('pdLabel').value.trim() || baseName(file);
         if (!out) { m.error('No output with enough channels for this file.'); return; }
         const num = (id, max) => Math.max(0, Math.min(max, parseInt(R(id).value, 10) || 0));
+        const tcs = R('pdTc') ? R('pdTc').value.trim() : (pad.cue.tc_start || '');
+        if (tcs && !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(tcs)) { m.error('Timecode start: HH:MM:SS:FF'); return; }
         const upd = {
           label, color, mode: R('pdMode').value, retrigger: R('pdRet').value, group: R('pdGroup').value.trim() || null,
           fade_in_ms: num('pdFi', 10000), fade_out_ms: num('pdFo', 10000), file, out, gain: dbToGain(+R('pdGain').value),
@@ -2507,6 +2521,7 @@ async function padDialog(pid, bi, idx) {
             const l = t.cue.layers[0];
             if (l.file !== upd.file) { l.file = upd.file; l.in_frame = null; l.out_frame = null; }
             l.output = upd.out; l.gain = upd.gain;
+            if (tcs) t.cue.tc_start = tcs; else delete t.cue.tc_start;
             if (t.cue.name === t.label || t.cue.name === baseName(pad.cue.layers[0].file)) t.cue.name = upd.label;
             Object.assign(t, { label: upd.label, color: upd.color, mode: upd.mode, retrigger: upd.retrigger, group: upd.group, fade_in_ms: upd.fade_in_ms, fade_out_ms: upd.fade_out_ms });
           });
@@ -2937,7 +2952,7 @@ async function addPlayerDialog() {
       <div class="form" id="wzTcF" ${a.tc ? '' : 'hidden'}>
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
-        <label>Mode<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}${a.kind === 'cartwall' ? ' disabled' : ''}>Follows playback</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-run</option></select></label>
+        <label>Mode<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}>Follows playback</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-run</option></select></label>
         <label id="wzDelayL" ${a.mode === 'follow' ? '' : 'hidden'}>Delay (s)<input type="number" id="wzDelay" min="0" max="600" step="0.1" value="${a.delay || 0}" title="The timecode runs this many seconds behind the cue"></label>
         <label>On Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stops</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode keeps running</option></select></label></div>`,
       bind: root => {
@@ -2995,7 +3010,7 @@ async function addPlayerDialog() {
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
       if (a.tc) {
         const key = a.tc === 'main' ? MAIN_LTC : (ro.added || []).find(k => k.startsWith(id + '/ltc'));
-        await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic, delay_ms: cart || a.mode !== 'follow' ? 0 : Math.round((a.delay || 0) * 1000) });
+        await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: a.mode, on_panic: a.panic, delay_ms: a.mode !== 'follow' ? 0 : Math.round((a.delay || 0) * 1000) });
       }
       m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» created`, 'ok');
     } catch (e) {
@@ -4132,7 +4147,7 @@ async function tcSettingsDialog(pid) {
         <label>Timecode<select id="tcSrc"><option value="">No timecode</option><option value="own">Own LTC output</option><option value="main">Main LTC (shared output)</option></select></label>
         <label>Framerate<select id="tcFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${cur && cur.fps === k || !cur && k === '25' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
-        <label>Mode<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Follows playback (start value plus position in the cue)</option><option value="free">Free-run (runs from start to stop)</option></select></label>
+        <label>Mode<select id="tcMode"><option value="follow">Follows playback (start value plus position in the cue; cartwall: the pad that starts)</option><option value="free">Free-run (runs from start to stop)</option></select></label>
         <label id="tcDelayL">Delay (s)<input type="number" id="tcDelay" min="0" max="600" step="0.1" value="${cur && cur.delay_ms ? cur.delay_ms / 1000 : 0}" title="The timecode runs this many seconds behind the cue"></label>
         <label>On Panic<select id="tcPanic"><option value="stop">Timecode stops</option><option value="run">Timecode keeps running</option></select></label>
       </div>`,
@@ -4875,7 +4890,12 @@ const DE = {
   "Red": "Rot",
   "Green": "Grün",
   "Amber": "Bernstein",
-    "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
+    "Timecode start": "Timecode-Start",
+  "⚠ Another cue starts at the same timecode": "⚠ Ein anderer Cue startet beim gleichen Timecode",
+  "Another cue starts the timecode at the same value": "Ein anderer Cue startet den Timecode beim gleichen Wert",
+  "Timecode start: HH:MM:SS:FF": "Timecode-Start: HH:MM:SS:FF",
+  "Follows playback (start value plus position in the cue; cartwall: the pad that starts)": "Folgt der Wiedergabe (Startwert plus Position im Cue; Cartwall: die Kachel, die startet)",
+  "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
   "Learning is locked in Show mode": "Lernen ist im Show-Mode gesperrt",
   "Length": "Länge",
   "Level": "Pegel",
