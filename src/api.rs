@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -969,6 +969,12 @@ async fn put_repeat(
     ok()
 }
 
+/// `?surface=<console name>`: only what this console may see.
+#[derive(Deserialize)]
+struct PanelQuery {
+    surface: Option<String>,
+}
+
 /// Offer a player to the control surface (Fairlight console) {enabled, label?, order?} (edit mode).
 async fn put_panel(
     State(app): Shared,
@@ -981,19 +987,26 @@ async fn put_panel(
 }
 
 /// The players offered to the control surface, in the order of the console.
-async fn get_panel_players(State(app): Shared) -> Result<Json<Value>, ApiError> {
+async fn get_panel_players(
+    State(app): Shared,
+    Query(q): Query<PanelQuery>,
+) -> Result<Json<Value>, ApiError> {
     let list = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-        s.panel_players()
+        s.panel_players(q.surface.as_deref())
     };
     Ok(Json(json!({ "players": list })))
 }
 
 /// The cues (or pads) of one such player with their state, for the console display.
-async fn get_panel_cues(State(app): Shared, Path(id): Path<String>) -> Reply {
+async fn get_panel_cues(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Query(q): Query<PanelQuery>,
+) -> Reply {
     let c = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-        s.panel_content(&id)
+        s.panel_content(&id, q.surface.as_deref())
     }?;
     Ok(Json(serde_json::to_value(c).unwrap_or_default()))
 }
@@ -1592,8 +1605,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue ends on its own the first one starts, and Go on the last cue sets the standby back to the first", true), "parameters": id },
-            "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list}; edit mode", true), "parameters": id },
-            "/api/v1/panel/players": { "get": op("The players offered to the control surface in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
+            "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list, surfaces?: names of the consoles that see it, empty = all}; edit mode", true), "parameters": id },
+            "/api/v1/panel/players": { "get": op("The players offered to the control surface (query surface=<console name>: only that console's) in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
             "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
             "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only}) and sit on the speaker ring of a 3, 6, 8, 10 or 12 channel output", true), "parameters": id },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },

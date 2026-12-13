@@ -144,8 +144,9 @@ The WebSocket accepts `?page=<id>`; the connection then counts as an open page o
 
 ## Control surface (Fairlight console)
 
-A player is offered to a control surface with `PUT /players/{id}/panel` `{"enabled":true,"label":"Band","order":1}` (edit mode; `label` up to 24 characters, empty = player name; `order` = position, empty = after the numbered ones). The state shows `panel: {enabled,label,order?}` per player.
+A player is offered to a control surface with `PUT /players/{id}/panel` `{"enabled":true,"label":"Band","order":1}` (edit mode; `label` up to 24 characters, empty = player name; `order` = position, empty = after the numbered ones; `surfaces` = names of the consoles that see the player, up to 8 names of up to 24 letters, digits, spaces, `_` or `-`, empty = every console). The state shows `panel: {enabled,label,order?}` per player.
 
+- Several consoles: a console passes its name, `GET /panel/players?surface=Fairlight 1` and `GET /panel/players/{id}/cues?surface=Fairlight 1` (names are not case-sensitive). It then sees the players that list its name and those without any name; another player answers `404`. Without `surface` all offered players are listed. The name only filters what the console is shown; it is not a login, the transport calls stay open to everyone who may use the API (with `API_TOKEN` set, changes need the token).
 - `GET /panel/players` → `{"players":[{id,name,label,kind,state,standby,repeat,cue_count,running}]}` in console order, only enabled players.
 - `GET /panel/players/{id}/cues` → `{id,label,kind,state,standby,cues:[{index,name,state,looping,position,length}],pads:[{bank,index,label,color,state,position,length}]}`; `state` is `idle`, `standby` (the next Go starts it), `playing` or `paused`; `position`/`length` in frames at 48 kHz, 0 while idle. Cue-list players fill `cues`, cartwalls `pads`. `404` when the player is not offered.
 

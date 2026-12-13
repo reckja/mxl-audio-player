@@ -14,21 +14,23 @@ The console shows a list of aPlay players (buttons). After selecting a player it
 
 ## 1. Which players the console shows
 
-`GET /panel/players`
+`GET /panel/players?surface=<console name>`
+
+Give every console its own name (setting in the console container, for example `Fairlight 1`) and always send it as `surface`, also on `/panel/players/{id}/cues`. The operator chooses per player in aPlay which consoles see it («Control surface» → consoles); a player without console names is seen by all. Names are not case-sensitive. The name only filters the view; it is not a login.
 
 ```json
 {"players":[{"id":"band","name":"Band Backing","label":"Band","kind":"cuelist","state":"stopped",
              "standby":0,"repeat":false,"cue_count":4,"running":0}]}
 ```
 
-- Only players the operator switched on («Control surface» in the player menu of the web UI, or `PUT /players/{id}/panel`).
+- Only players the operator switched on for this console («Control surface» in the player menu of the web UI, or `PUT /players/{id}/panel`).
 - Already in the order of the console. Show `label` (at most 24 characters) on the button.
 - `kind`: `cuelist`, `cartwall` or `stream`. `state`: `stopped`, `playing`, `paused`. `running`: number of cues/pads playing now.
 - Refresh when a WebSocket `state` message arrives (players may be added, removed, renamed or reordered).
 
 ## 2. What the display shows after selecting a player
 
-`GET /panel/players/{id}/cues` (404 if the player is not offered)
+`GET /panel/players/{id}/cues` (404 if the player is not offered to this console)
 
 ```json
 {"id":"band","label":"Band","kind":"cuelist","state":"playing","standby":1,
@@ -63,8 +65,8 @@ Errors come as JSON `{"error":"…"}` with 400/404/409; show nothing special, ju
 ## Implementation checklist
 
 1. Read config (host, port, optional token) from the console container's environment.
-2. Load `GET /panel/players`; build the player buttons from `label`, in the given order.
-3. On player selection load `GET /panel/players/{id}/cues` and draw the cue list (name, state colour, remaining time of running cues).
+2. Load `GET /panel/players?surface=<name>`; build the player buttons from `label`, in the given order.
+3. On player selection load `GET /panel/players/{id}/cues?surface=<name>` and draw the cue list (name, state colour, remaining time of running cues).
 4. Open the WebSocket; update list, states and times from `state` and `tick` messages; reload the panel list on every `state` message whose players changed.
 5. Map console keys to the calls in section 3. Do not update the display from your own key press; wait for the server's message.
 6. Reconnect with backoff; after every reconnect the first `state` message is the new truth.
