@@ -45,6 +45,9 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 
 - **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
 - **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters), the position in the console's list and the consoles that see and operate the player (names; empty = all). The console reads the list and the cues of these players through the API (`docs/panel-api.md`).
+
+![Control surface dialog](screenshots/control-surface.png)
+
 - **Pan:** panning of the player: off, fixed position or over time.
 - **Timecode (TC):** the timecode and LTC of this player. It is sent on an **own LTC output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
 - **Delay (s):** in mode *Follows playback* the LTC runs that many seconds behind the cue (0 to 600). It starts at the start value minus the delay and reaches the start value after the delay.
@@ -90,6 +93,12 @@ The list scrolls so that the running cue is in the second place and the next cue
 ## Waveform editor
 
 Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform / Edit**. The file itself is never changed.
+
+![Level curve](screenshots/editor-level-curve.png)
+
+![Pan curve](screenshots/editor-pan-curve.png)
+
+![Surround pan of one point](screenshots/editor-surround-pan.png)
 
 | Element | What it does |
 | --- | --- |
