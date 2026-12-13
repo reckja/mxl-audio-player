@@ -1870,7 +1870,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
-  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}) });
+  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -3176,6 +3176,21 @@ function drawWave(cv, o) {
   g.fillStyle = CC.edge;
   if (xi >= -1 && xi <= w + 1) g.fillRect(xi - 1, 0, 2, h);
   if (xo >= -1 && xo <= w + 1) g.fillRect(xo - 1, 0, 2, h);
+  if (o.envKeys && o.envKeys.length) {
+    const yOf = db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72;
+    const ks = [...o.envKeys].sort((a, b) => a.f - b.f);
+    if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, yOf(0), w, 1); }
+    g.beginPath();
+    g.moveTo(Math.min(0, X(ks[0].f)), yOf(ks[0].db));
+    ks.forEach(k => g.lineTo(X(k.f), yOf(k.db)));
+    g.lineTo(Math.max(w, X(ks[ks.length - 1].f)), yOf(ks[ks.length - 1].db));
+    g.strokeStyle = CC.fade; g.lineWidth = 2; g.stroke();
+    if (o.envOn) ks.forEach(k => {
+      const x = X(k.f); if (x < -8 || x > w + 8) return;
+      g.beginPath(); g.arc(x, yOf(k.db), 5, 0, 7);
+      g.fillStyle = o.envKeys[o.envSel] === k ? CC.handleLine : CC.handle; g.fill(); g.lineWidth = 2; g.strokeStyle = CC.handleLine; g.stroke();
+    });
+  }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
   if (o.handles) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
@@ -3276,7 +3291,9 @@ async function openLayerEditor(t) {
     inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
     fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
     db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
+    env: [], envOn: false,
   };
+  E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
   let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
@@ -3288,11 +3305,13 @@ async function openLayerEditor(t) {
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div>
       <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
+      <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edEnvClr" title="Remove all points of the level curve" disabled>Clear curve</button></div>
       <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
       <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
+    <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
     <p class="small" style="margin:0;color:var(--dim);font-size:12px">Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.</p>
     <div class="edgrid"><div class="edcol">
       <div class="edbox"><h4>Range (the file stays unchanged)</h4>
@@ -3324,6 +3343,8 @@ async function openLayerEditor(t) {
       if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
       const upd = { in_frame: E.inF > 0 ? E.inF : null, out_frame: E.outF < frames ? E.outF : null, fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, mute: E.mute };
       if (E.gainTouched) upd.gain = dbToGain(E.db);
+      upd.env = E.env.filter(k => k.f >= E.inF && k.f <= E.outF).sort((a, b) => a.f - b.f).map(k => ({ frame: Math.round(k.f - E.inF), db: k.db }))
+        .filter((k, i, a) => !i || k.frame > a[i - 1].frame);
       m.error(''); btn.disabled = true;
       try { if (await saveLayerEdit(t, L0.file, upd)) { clearTimeout(fetchT); m.close(true); } else btn.disabled = false; }
       catch (e) { m.error(e.message); btn.disabled = false; }
@@ -3361,7 +3382,7 @@ async function openLayerEditor(t) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, envKeys: E.env, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
     drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
@@ -3409,6 +3430,7 @@ async function openLayerEditor(t) {
   /* ---- keeping the controls in step ---- */
   const setVal = (el, v) => { if (document.activeElement !== el && el.value !== String(v)) el.value = v; };
   const peakDb = () => stats && stats.peak_db != null ? stats.peak_db : null;
+  let envSel = -1;
   function sync() {
     setVal(R('edIn'), fmtHMS(E.inF / SR)); setVal(R('edOut'), fmtHMS(E.outF / SR));
     R('edIn').classList.remove('bad'); R('edOut').classList.remove('bad');
@@ -3432,6 +3454,10 @@ async function openLayerEditor(t) {
     if (normMsg) w.push(['', normMsg]);
     const html = w.map(x => `<div class="${x[0]}">${esc(x[1])}</div>`).join('');
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
+    R('edEnv').setAttribute('aria-pressed', String(E.envOn)); R('edEnvClr').disabled = !E.env.length;
+    const et = R('edEnvTxt'); et.hidden = !E.envOn && !E.env.length;
+    et.textContent = envSel >= 0 && E.env[envSel] ? `Point ${envSel + 1}: ${fmtHMS(E.env[envSel].f / SR)} · ${E.env[envSel].db <= -100 ? '−∞' : dbStr(E.env[envSel].db)} dB`
+      : E.env.length ? `${E.env.length} point${E.env.length > 1 ? 's' : ''} in the level curve (on top of the level and fades)` : 'Click in the played range to add a point.';
     normPreview();
     redraw();
   }
@@ -3501,8 +3527,16 @@ async function openLayerEditor(t) {
   /* ---- pointer handling on the waveform ---- */
   const ptrs = new Map();                              // pointerId -> {x,y}
   let drag = null, pinch = null;
+  const ENV_TOP = 12, ENV_BOT = -60;
+  const envY = db => 3 + (wave.clientHeight - 6) * (ENV_TOP - Math.max(ENV_BOT, db)) / (ENV_TOP - ENV_BOT);
+  const envDb = y => { const d = ENV_TOP - (y - 3) / Math.max(1, wave.clientHeight - 6) * (ENV_TOP - ENV_BOT); return d <= ENV_BOT + 0.8 ? -100 : clamp(Math.round(d * 2) / 2, ENV_BOT, ENV_TOP); };
   const hit = (x, y, touch) => {
     const tol = touch ? 24 : 10;
+    if (E.envOn) {
+      let best = -1, bd = 1e9;
+      E.env.forEach((k, i) => { const d = Math.hypot(x - xf(k.f), y - envY(k.db)); if (d < bd) { bd = d; best = i; } });
+      if (best >= 0 && bd <= (touch ? 22 : 11)) return 'ep:' + best;
+    }
     const hf = (f) => { const px = xf(f); return Math.abs(x - px) <= tol && Math.abs(y - 15) <= (touch ? 24 : 14); };
     if (hf(E.inF + E.fi * 48) && (E.fi > 0 || y < 30)) return 'fi';
     if (hf(E.outF - E.fo * 48) && (E.fo > 0 || y < 30)) return 'fo';
@@ -3529,6 +3563,7 @@ async function openLayerEditor(t) {
     const what = hit(p.x, p.y, e.pointerType !== 'mouse');
     drag = { what, id: e.pointerId, x0: p.x, from0: view.from, moved: false };
     if (what) normMsg = '';
+    if (what && what.startsWith('ep:')) { envSel = +what.slice(3); sync(); }
   });
   wave.addEventListener('pointermove', e => {
     const p = posOf(e);
@@ -3553,13 +3588,24 @@ async function openLayerEditor(t) {
       case 'fi': E.fi = clamp(Math.round((f - E.inF) / 48 / 10) * 10, 0, 10000); sync(); break;
       case 'fo': E.fo = clamp(Math.round((E.outF - f) / 48 / 10) * 10, 0, 10000); sync(); break;
       default:
+        if (drag.what && drag.what.startsWith('ep:')) {
+          const i = +drag.what.slice(3), k = E.env[i];
+          const lo = i > 0 ? E.env[i - 1].f + 48 : E.inF, hi = i < E.env.length - 1 ? E.env[i + 1].f - 48 : E.outF;
+          k.f = Math.round(clamp(f, lo, Math.max(lo, hi))); k.db = envDb(p.y); envSel = i; sync();
+          break;
+        }
         if (drag.moved) { const dx = p.x - drag.x0; setView(drag.from0 - dx / W() * span(), drag.from0 - dx / W() * span() + span()); }
     }
   });
   const up = e => {
     if (!ptrs.has(e.pointerId)) return;
     const p = posOf(e);
-    if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') { E.cursor = clamp(Math.round(fx(p.x)), 0, frames); sync(); }
+    if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
+      const f = clamp(Math.round(fx(p.x)), 0, frames);
+      if (E.envOn && f >= E.inF && f <= E.outF && E.env.length < 64 && !E.env.some(k => Math.abs(k.f - f) < 48)) {
+        E.env.push({ f, db: envDb(p.y) }); E.env.sort((a, b) => a.f - b.f); envSel = E.env.findIndex(k => k.f === f); sync();
+      } else if (!E.envOn) { E.cursor = f; sync(); }
+    }
     ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
     if (drag && drag.id === e.pointerId) drag = null;
@@ -3572,6 +3618,12 @@ async function openLayerEditor(t) {
     else zoomAt(Math.exp(-e.deltaY * 0.0015), p.x);
   }, { passive: false });
 
+  R('edEnv').onclick = () => { E.envOn = !E.envOn; envSel = -1; sync(); };
+  R('edEnvClr').onclick = () => { E.env = []; envSel = -1; sync(); };
+  wave.addEventListener('dblclick', e => {
+    const p = posOf(e), w = hit(p.x, p.y, false);
+    if (w && w.startsWith('ep:')) { E.env.splice(+w.slice(3), 1); envSel = -1; sync(); }
+  });
   // minimap: drag the window, or jump there
   let mdrag = null;
   mini.addEventListener('pointerdown', e => {

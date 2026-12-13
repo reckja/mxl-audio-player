@@ -1136,10 +1136,39 @@ fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, a
             g *= layer.curve.shape(left / layer.fade_out as f32);
         }
     }
+    if !layer.env.is_empty() {
+        g *= env_gain(&layer.env, off);
+    }
     if let Some(f) = voice.fade_in {
         g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
     }
     g
+}
+
+/// Gain (linear) of an envelope at frame `off` of the played range: a straight line in dB
+/// between the points, the first and last value outside. No allocation.
+fn env_gain(env: &[(u32, f32)], off: i64) -> f32 {
+    let db = |d: f32| {
+        if d <= crate::session::ENV_MIN_DB {
+            0.0
+        } else {
+            (d * 0.115_129_25).exp()
+        }
+    };
+    let i = env.partition_point(|k| i64::from(k.0) <= off);
+    if i == 0 {
+        return db(env[0].1);
+    }
+    if i == env.len() {
+        return db(env[i - 1].1);
+    }
+    let (a, b) = (env[i - 1], env[i]);
+    let t = (off - i64::from(a.0)) as f32 / (b.0 - a.0) as f32;
+    // silence is a real zero, so between a value and silence the dB line is cut at the floor
+    if a.1 <= crate::session::ENV_MIN_DB && b.1 <= crate::session::ENV_MIN_DB {
+        return 0.0;
+    }
+    db(a.1 + (b.1 - a.1) * t)
 }
 
 /// Settings of the audio thread.
@@ -1673,6 +1702,53 @@ mod tests {
         let expect: Vec<f32> = (4..10).map(|i| i as f32 / 16.0 * 0.5).collect();
         assert_eq!(&samples[..6], &expect[..]);
         assert!(samples[6..].iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn a_gain_envelope_moves_in_a_line_in_db_between_its_points() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let env = [(100, -20.0), (300, 0.0)];
+        assert!(near(env_gain(&env, 0), 0.1), "before the first point");
+        assert!(near(env_gain(&env, 100), 0.1));
+        assert!(
+            near(env_gain(&env, 200), 10f32.powf(-10.0 / 20.0)),
+            "-10 dB in the middle"
+        );
+        assert!(near(env_gain(&env, 300), 1.0));
+        assert!(near(env_gain(&env, 999), 1.0), "after the last point");
+        // the floor is silence
+        let mute = [(0, -100.0), (100, -100.0)];
+        assert_eq!(env_gain(&mute, 50), 0.0);
+        // a single point is a constant gain
+        assert!(near(env_gain(&[(10, -6.0)], 3), 10f32.powf(-6.0 / 20.0)));
+    }
+
+    #[test]
+    fn a_layer_with_an_envelope_is_rendered_with_it() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        let clip = Arc::new(Clip::new(1, vec![1.0; 16]).unwrap());
+        let mut layer = LayerSpec::new(clip, 0);
+        // silence for the first 4 frames, then up to 0 dB at frame 8
+        layer.env = vec![(0, -100.0), (4, -100.0), (8, 0.0)];
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        core.render(COMMIT as u64);
+        let blocks = out.lock().unwrap();
+        let samples: Vec<f32> = blocks.iter().flat_map(|(_, p)| p.clone()).collect();
+        assert!(samples[..4].iter().all(|v| *v == 0.0), "{samples:?}");
+        assert!(samples[4] < 1e-3 && samples[6] > samples[5] && samples[5] > samples[4]);
+        assert!((samples[8] - 1.0).abs() < 1e-4 && (samples[12] - 1.0).abs() < 1e-4);
     }
 
     #[test]

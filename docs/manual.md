@@ -34,6 +34,7 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 | Live mute | Live mute | The player is taken off the outputs but stays audible in the monitor |
 | Pan | Pan | Panning of the player: off, fixed position or over time |
 | LTC / mute (under Panic) | LTC mute | Silences the Main LTC output; the timecode keeps running (only there when a Main LTC exists) |
+| Level curve (waveform editor) | Level over time | Switch it on, click in the played range to add a point, drag a point (height = level, down to −∞), double-click to delete. Between points the level moves in a straight line in dB; outside the first and last point it keeps their value. The curve acts on top of the level and the fades; the editor's preview does not play it yet |
 | TC | Timecode | Timecode and LTC output of this player |
 
 The Timecode dialog (and the wizard) lets a player send its LTC on **its own output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
