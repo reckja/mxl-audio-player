@@ -153,6 +153,22 @@ A player is offered to a control surface with `PUT /players/{id}/panel` `{"enabl
 Operate the players with the normal transport calls. A complete briefing for implementers is in `panel-api.md`.
 
 
+## Fader Start (NMOS IS-07)
+
+A cue-list player can follow a mixer fader. It connects, as a WebSocket client, to an NMOS IS-07 (Event & Tally) sender and subscribes to one event source (a boolean such as «fader open», or a number such as a level).
+
+`PUT /players/{id}/fader-start` (edit mode) with `{"enabled":true,"url":"ws://192.0.2.10:3002/x-nmos/events/v1.0/","source_id":"<uuid>","on_open":"start","on_close":"stop","threshold":0}`:
+- `on_open`: `start` (continue when paused, else play the standby cue, the standby stays), `go` (continue when paused, else Go), `none`.
+- `on_close`: `stop`, `pause` or `none`.
+- `threshold`: number events count as open above this value (boolean events ignore it).
+- `url` must start with `ws://` (`wss://` is not supported) and is opened from the server's network position, like the stream URL. Only people who may edit the show can set it.
+
+The value that is there right after a connect, and every `reboot` message, is only the starting point: nothing starts or stops by itself at that moment. After that, every change acts. A fader that opens while the player plays, or closes while it is stopped, does nothing. The player sends the subscription and health commands of IS-07 and reconnects with a growing pause (1 to 10 s) when the connection drops.
+
+`GET /fader-start` lists the players with Fader Start switched on: `{"players":[{"player","config","status":{"connected","open","error"}}]}`. The setting is also in the state (`fader`) and in the show.
+
+Not done: the player does not register as an IS-07 receiver in the IS-04 registry and has no IS-05 connection for it; address and source id are set by hand.
+
 ## Stream player
 
 **The player fetches the URL it is given from the server's own network position**, also addresses inside your network (`http://10.…`, a metadata service, an internal web page). It only plays what decodes as audio and shows nothing else, but it does open the connection. Only people who may edit the show can set a URL (edit mode; with `API_TOKEN` set only with the token). Keep the API closed to people you do not trust, and run the container in a network that only reaches what it needs.

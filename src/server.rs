@@ -47,6 +47,8 @@ pub struct AppState {
     pub page_errors: crate::pages::PageErrors,
     /// Open own web pages per player (WebSocket connections that name the player).
     pub viewers: crate::pages::Viewers,
+    /// Fader Start connections (NMOS IS-07).
+    pub faders: crate::events::FaderHub,
     /// Last block count seen by `/livez` and when it last moved.
     pub live_watch: Mutex<(u64, std::time::Instant)>,
 }
@@ -74,6 +76,7 @@ impl AppState {
 
     /// Write the show to `STATE_DIR` (after every change).
     pub fn save_show(&self) {
+        self.sync_faders();
         let Some(dir) = &self.state_dir else {
             return;
         };
@@ -84,6 +87,54 @@ impl AppState {
             .export_show();
         if let Err(e) = crate::state::save_show(dir, &show) {
             tracing::error!("saving the show failed: {e}");
+        }
+    }
+
+    /// Make the Fader Start connections match the settings of the players.
+    pub fn sync_faders(&self) {
+        let list = self
+            .session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .fader_players();
+        self.faders.sync(list);
+    }
+
+    /// The fader of a player opened or closed: do what its setting says.
+    pub fn fader_act(&self, id: &str, cfg: &crate::events::FaderCfg, open: bool) {
+        use crate::events::{OnClose, OnOpen};
+        use crate::session::Transport;
+        let result = {
+            let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            let state = s
+                .snapshot()
+                .players
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.state);
+            match (open, state) {
+                (_, None) => Ok(()),
+                (true, Some(Transport::Paused)) if cfg.on_open != OnOpen::None => s.resume(id),
+                (true, Some(Transport::Stopped)) => match cfg.on_open {
+                    OnOpen::Start => s.start(id, None, false).map(|_| ()),
+                    OnOpen::Go => s.start(id, None, true).map(|_| ()),
+                    OnOpen::None => Ok(()),
+                },
+                (false, Some(Transport::Playing)) => match cfg.on_close {
+                    OnClose::Stop => s.stop(id),
+                    OnClose::Pause => s.pause(id),
+                    OnClose::None => Ok(()),
+                },
+                (false, Some(Transport::Paused)) if cfg.on_close == OnClose::Stop => s.stop(id),
+                _ => Ok(()),
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.save_show();
+                self.publish_state();
+            }
+            Err(e) => tracing::warn!("Fader Start of {id}: {e}"),
         }
     }
 

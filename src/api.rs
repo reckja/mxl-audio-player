@@ -70,6 +70,8 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/panning", put(put_panning))
         .route("/players/{id}/repeat", put(put_repeat))
         .route("/players/{id}/panel", put(put_panel))
+        .route("/players/{id}/fader-start", put(put_fader))
+        .route("/fader-start", get(get_faders))
         .route("/panel/players", get(get_panel_players))
         .route("/panel/players/{id}/cues", get(get_panel_cues))
         .route(
@@ -969,6 +971,33 @@ async fn put_repeat(
     ok()
 }
 
+/// Fader Start of a cue-list player (NMOS IS-07) {enabled, url, source_id, on_open, on_close, threshold} (edit mode).
+async fn put_fader(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<crate::events::FaderCfg>,
+) -> Reply {
+    with_session(&app, |s| s.set_fader(&id, b))?;
+    app.publish_state();
+    ok()
+}
+
+/// Fader Start of all players: setting and connection status.
+async fn get_faders(State(app): Shared) -> Json<Value> {
+    let status = app.faders.status();
+    let list: Vec<Value> = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.fader_players()
+            .into_iter()
+            .map(|(id, cfg)| {
+                let st = status.get(&id).cloned().unwrap_or_default();
+                json!({ "player": id, "config": cfg, "status": st })
+            })
+            .collect()
+    };
+    Json(json!({ "players": list }))
+}
+
 /// `?surface=<console name>`: only what this console may see.
 #[derive(Deserialize)]
 struct PanelQuery {
@@ -1605,6 +1634,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue ends on its own the first one starts, and Go on the last cue sets the standby back to the first", true), "parameters": id },
+            "/api/v1/players/{id}/fader-start": { "put": op("Fader Start of a cue-list player over NMOS IS-07 {enabled, url: ws://…, source_id: uuid, on_open: start | go | none, on_close: stop | pause | none, threshold: number events open above it}; edit mode", true), "parameters": id },
+            "/api/v1/fader-start": { "get": op("Fader Start of the players that have it: setting and connection status {connected, open, error}", false) },
             "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list, surfaces?: names of the consoles that see it, empty = all}; edit mode", true), "parameters": id },
             "/api/v1/panel/players": { "get": op("The players offered to the control surface (query surface=<console name>: only that console's) in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
             "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
@@ -1684,6 +1715,7 @@ pub(crate) mod tests {
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
             viewers: Default::default(),
+            faders: Default::default(),
         });
         (app, dir)
     }
@@ -2328,6 +2360,7 @@ mod show_api_tests {
             routing: Arc::new(crate::routing::Routing::new(false)),
             page_errors: Default::default(),
             viewers: Default::default(),
+            faders: Default::default(),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
@@ -3338,6 +3371,78 @@ mod preload_api_tests {
         assert_eq!(g["missing"], json!(["short.wav"]));
         let (_, m) = call(&app, "GET", "/api/v1/mode", Value::Null, None).await;
         assert_eq!(m["mode"], "edit");
+    }
+
+    #[tokio::test]
+    async fn fader_start_is_set_checked_and_starts_and_stops_the_player() {
+        let (app, _d) = app(None);
+        two_cues(&app).await;
+        let id = "0f6b2f0a-6c3c-4f5e-8f55-1f6a1b2c3d4e";
+        let cfg = json!({"enabled": false, "url": "ws://192.0.2.10:3002/x", "source_id": id,
+            "on_open": "go", "on_close": "pause"});
+        // an invalid setting is refused only when it is switched on
+        let bad = json!({"enabled": true, "url": "http://192.0.2.10/x", "source_id": id});
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/fader-start", bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/fader-start",
+            cfg.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, l) = call(&app, "GET", "/api/v1/fader-start", Value::Null, None).await;
+        assert_eq!(l["players"], json!([]), "switched off: no connection");
+        let pl = |app: &Arc<AppState>| app.session.lock().unwrap().snapshot().players[0].state;
+        let fader = |app: &Arc<AppState>| {
+            app.session.lock().unwrap().snapshot().players[0]
+                .fader
+                .clone()
+        };
+        let c = fader(&app);
+        assert_eq!(
+            (c.on_open, c.on_close),
+            (crate::events::OnOpen::Go, crate::events::OnClose::Pause)
+        );
+        // open: Go starts the standby cue, close: pause, open again: continue, close twice
+        app.fader_act("p1", &c, true);
+        assert_eq!(pl(&app), crate::session::Transport::Playing);
+        assert_eq!(app.session.lock().unwrap().snapshot().players[0].standby, 1);
+        app.fader_act("p1", &c, true);
+        assert_eq!(
+            app.session.lock().unwrap().snapshot().players[0]
+                .active
+                .len(),
+            1,
+            "open again: no second start"
+        );
+        app.fader_act("p1", &c, false);
+        assert_eq!(pl(&app), crate::session::Transport::Paused);
+        app.fader_act("p1", &c, true);
+        assert_eq!(pl(&app), crate::session::Transport::Playing);
+        let stop = crate::events::FaderCfg {
+            on_close: crate::events::OnClose::Stop,
+            ..c.clone()
+        };
+        app.fader_act("p1", &stop, false);
+        assert_eq!(pl(&app), crate::session::Transport::Stopped);
+        // «none» does nothing
+        let none = crate::events::FaderCfg {
+            on_open: crate::events::OnOpen::None,
+            ..c
+        };
+        app.fader_act("p1", &none, true);
+        assert_eq!(pl(&app), crate::session::Transport::Stopped);
+        // part of the show, and edit mode only
+        assert!(app.session.lock().unwrap().export_show().players[0]
+            .fader
+            .url
+            .starts_with("ws://"));
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/fader-start", cfg, None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
