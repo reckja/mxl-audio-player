@@ -108,6 +108,16 @@ impl Fps {
         frames
     }
 
+    /// Samples in a day of labels (the labels wrap after 24 hours).
+    pub fn day_samples(self) -> u64 {
+        let frames = if self.drop_frame() {
+            24 * 107_892
+        } else {
+            24 * 3600 * u64::from(self.nominal())
+        };
+        self.frame_start(frames)
+    }
+
     /// The label of `frame` (hours wrap at 24).
     pub fn label_of(self, frame: u64) -> Tc {
         let nom = u64::from(self.nominal());

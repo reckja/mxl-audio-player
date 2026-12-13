@@ -2814,13 +2814,15 @@ async function addPlayerDialog() {
         <label>Framerate<select id="wzFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${a.fps === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="wzStart" class="mono" value="${esc(a.start)}" placeholder="HH:MM:SS:FF"></label>
         <label>Mode<select id="wzMode"><option value="follow"${a.mode === 'follow' ? ' selected' : ''}${a.kind === 'cartwall' ? ' disabled' : ''}>Follows playback</option><option value="free"${a.mode === 'free' ? ' selected' : ''}>Free-run</option></select></label>
+        <label id="wzDelayL" ${a.mode === 'follow' ? '' : 'hidden'}>Delay (s)<input type="number" id="wzDelay" min="0" max="600" step="0.1" value="${a.delay || 0}" title="The timecode runs this many seconds behind the cue"></label>
         <label>On Panic<select id="wzPanic"><option value="stop"${a.panic === 'stop' ? ' selected' : ''}>Timecode stops</option><option value="run"${a.panic === 'run' ? ' selected' : ''}>Timecode keeps running</option></select></label></div>`,
       bind: root => {
         const f = $('#wzTcF', root);
         $('#wzTc', root).onchange = e => { a.tc = e.target.checked; f.hidden = !a.tc; };
         $('#wzFps', root).onchange = e => { a.fps = e.target.value; };
         $('#wzStart', root).oninput = e => { a.start = e.target.value.trim(); };
-        $('#wzMode', root).onchange = e => { a.mode = e.target.value; };
+        $('#wzMode', root).onchange = e => { a.mode = e.target.value; $('#wzDelayL', root).hidden = a.mode !== 'follow'; };
+        $('#wzDelay', root).oninput = e => { a.delay = parseFloat(e.target.value) || 0; };
         $('#wzPanic', root).onchange = e => { a.panic = e.target.value; };
       } },
   ];
@@ -2868,7 +2870,7 @@ async function addPlayerDialog() {
       if (cart) await api('PUT', `/players/${id}/banks`, { banks: [{ name: 'Bank 1', rows: 2, cols: 4, pads: [] }] });
       if (a.tc) {
         const key = (ro.added || []).find(k => k.startsWith(id + '/ltc'));
-        await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic });
+        await api('PUT', `/players/${id}/timecode`, { generator: a.gen, output: key, fps: a.fps, start: a.start, mode: cart ? 'free' : a.mode, on_panic: a.panic, delay_ms: cart || a.mode !== 'follow' ? 0 : Math.round((a.delay || 0) * 1000) });
       }
       m.close(true); refreshState(); toast(`${cart ? 'Cartwall' : 'Player'} «${name}» created`, 'ok');
     } catch (e) {
@@ -3843,11 +3845,14 @@ async function tcSettingsDialog(pid) {
         <label>Framerate<select id="tcFps">${Object.entries(TC_FPS).map(([k, v]) => `<option value="${k}"${cur && cur.fps === k || !cur && k === '25' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Start value<input type="text" id="tcStart" class="mono" value="${esc(cur ? cur.start : '00:00:00:00')}" placeholder="HH:MM:SS:FF"></label>
         <label>Mode<select id="tcMode"><option value="follow"${cart ? ' disabled' : ''}>Follows playback (start value plus position in the cue)</option><option value="free">Free-run (runs from start to stop)</option></select></label>
+        <label id="tcDelayL">Delay (s)<input type="number" id="tcDelay" min="0" max="600" step="0.1" value="${cur && cur.delay_ms ? cur.delay_ms / 1000 : 0}" title="The timecode runs this many seconds behind the cue"></label>
         <label>On Panic<select id="tcPanic"><option value="stop">Timecode stops</option><option value="run">Timecode keeps running</option></select></label>
       </div>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: save }] });
   $('#tcMode', m.root).value = cur ? cur.mode : (cart ? 'free' : 'follow');
   $('#tcPanic', m.root).value = cur ? cur.on_panic : 'stop';
+  const tcDelayShow = () => { $('#tcDelayL', m.root).hidden = $('#tcMode', m.root).value !== 'follow'; };
+  $('#tcMode', m.root).onchange = tcDelayShow; tcDelayShow();
   async function save(_m, btn) {
     m.error('');
     btn.disabled = true;
@@ -3864,7 +3869,8 @@ async function tcSettingsDialog(pid) {
         key = (r.added || []).find(k => k.startsWith(pid + '/ltc'));
       }
       await api('PUT', `/players/${pid}/timecode`, { generator: gen, output: key, fps: $('#tcFps', m.root).value,
-        start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value });
+        start: $('#tcStart', m.root).value.trim(), mode: $('#tcMode', m.root).value, on_panic: $('#tcPanic', m.root).value,
+        delay_ms: $('#tcMode', m.root).value === 'follow' ? Math.round((parseFloat($('#tcDelay', m.root).value) || 0) * 1000) : 0 });
       m.close(true); refreshState(); toast('Timecode saved', 'ok');
     } catch (e) { m.error(e.message); btn.disabled = false; }
   }
@@ -4715,6 +4721,8 @@ const DE = {
   "Time (s)": "Zeit (s)",
   "Timecode active": "Timecode aktiv",
   "Timecode keeps running": "Timecode läuft weiter",
+  "Delay (s)": "Verzögerung (s)",
+  "The timecode runs this many seconds behind the cue": "Der Timecode läuft so viele Sekunden hinter dem Cue her",
   "Timecode saved": "Timecode gespeichert",
   "Timecode stops": "Timecode stoppt",
   "Timecode: click for the large display": "Timecode: klicken für die Grossanzeige",
