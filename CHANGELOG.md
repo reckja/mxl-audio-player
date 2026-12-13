@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Fixed
+- Web UI: a running player kept the green running colour on its top bar instead of its player colour, so it no longer matched the colour of its meter frame. The top bar now always shows the player colour.
+
 ### Changed
 - Release workflow: if the GitHub release for the tag already exists (made by hand in the browser), the job attaches the files and the notes to it instead of failing.
 - Names removed from the plan; the maintainer in the Companion manifest is the GitHub user `reckja`.
