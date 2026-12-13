@@ -1,0 +1,139 @@
+# Handbuch: Symbole und Farben
+
+Diese Seite erklärt die Symbole und Farben der Weboberfläche. Jedes Symbol hat auch einen Tooltip: Maus darüber halten. Auf kleinen Bildschirmen liegen die Kopfzeilen-Knöpfe hinter dem Menü-Knopf und zeigen dort ihre Namen. Die Icons der Kopfzeile stammen von [Lucide](https://lucide.dev) (ISC-Lizenz, siehe `THIRD_PARTY_NOTICES.md`). Die englische Version ist [manual.md](manual.md).
+
+## Kopfzeile (linke Leiste auf breiten Bildschirmen)
+
+Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name aPlay (der volle Name MXL Audio Player steht im Tooltip), Edit/Show, Panic, die Knöpfe Monitor und LTC mute, danach die Icon-Knöpfe untereinander. Schmale Bildschirme nutzen den Menü-Knopf.
+
+| Symbol | Name | Was es macht |
+| --- | --- | --- |
+| **Edit / Show** | Modus | Edit: Player, Cues und Ausgänge einrichten. Show: Struktur gesperrt, Dateien im RAM, sicher für die Aufführung |
+| **PANIC** | Panic | Zweimal tippen: stoppt alles mit kurzem Fade |
+| <img src="icons/monitor.svg" width="26" height="26" alt=""> Kopfhörer | Monitor | Im Browser alles mithören, was die Player live spielen. Beim Mithören stellt ein Regler daneben die Lautstärke dieses Browsers ein (nicht die der Ausgänge) |
+| **LTC mute** | LTC stumm | Macht den Haupt-LTC-Ausgang stumm; der Timecode läuft weiter (nur vorhanden, wenn es einen Haupt-LTC gibt). Rot, solange stumm |
+| 🟢 Grüner Punkt | Verbindung | Der Browser ist mit dem Server verbunden (rot oder grau: nicht verbunden) |
+| <img src="icons/library.svg" width="20" height="20" alt=""> Bücher | Mediathek | Die Mediathek: hochladen, suchen, Dateien auf Cues und Pads ziehen |
+| <img src="icons/downmix.svg" width="20" height="20" alt=""> Zusammenlaufende Pfeile | Downmix | Stereo-Downmix für den Monitor, Preset vom Mixer importieren oder exportieren |
+| <img src="icons/learn.svg" width="20" height="20" alt=""> Klaviatur | Learn | MIDI-Noten, Fader und Computertasten zuweisen: ein Bedienelement in der Oberfläche anklicken, dann eine Taste drücken oder einen Fader bewegen (Edit-Mode) |
+| <img src="icons/controls.svg" width="20" height="20" alt=""> Zahnrad | Steuerung | Sprache (EN oder DE), Liste der MIDI- und Tastenzuweisungen, Import, Export |
+| <img src="icons/waveform.svg" width="20" height="20" alt=""> Wellenform | Wellenform | Wellenformen in den offenen Cues ein- oder ausblenden (Show-Mode) |
+| <img src="icons/export.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach unten | Show exportieren | Die Show als JSON-Datei oder als ZIP-Paket mit Audio speichern |
+| <img src="icons/import.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach oben | Show laden | Eine Show aus einer JSON-Datei oder einem ZIP-Paket laden (Edit-Mode, nichts darf spielen) |
+| <img src="icons/add-player.svg" width="20" height="20" alt=""> Plus im Kreis | Player | Einen Cue-List-Player, eine Cartwall oder einen Stream-Player anlegen |
+| <img src="icons/theme-auto.svg" width="20" height="20" alt=""> <img src="icons/theme-light.svg" width="20" height="20" alt=""> <img src="icons/theme-dark.svg" width="20" height="20" alt=""> Halbkreis, Sonne, Mond | Design | Automatisch (System), hell oder dunkel |
+
+## Player-Karte
+
+Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
+
+Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie (Mono, Stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Jeder Ausgang ist ein NMOS-Sender, benannt nach dem Player («Band Backing 5.1», «Band Backing Stereo 2»). Ein Player spielt nur auf seine eigenen Ausgänge; gemischt wird im Audio-Mixer.
+
+| Symbol | Name | Was es macht |
+| --- | --- | --- |
+| <img src="icons/monitor.svg" width="16" height="16" alt=""> Kopfhörer (mit Zahl) | Monitor | Diesen Player im Browser mithören. Die Zahl zeigt, wie viele Browser ihn mithören |
+| **Live stumm** | Live stumm | Der Player wird von den Ausgängen genommen, bleibt aber im Monitor hörbar |
+| <img src="icons/c-more.svg" width="16" height="16" alt=""> Drei Punkte | Player-Menü | Umbenennen, Ausgänge, Panning, Timecode, Webseite, Player löschen |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen |
+| <img src="icons/c-x.svg" width="16" height="16" alt=""> Kreuz | Löschen | Den Player oder einen Cue löschen (fragt vorher nach) |
+| **GO** | Go | Startet den Standby-Cue und setzt den Standby auf den nächsten |
+| <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Vorheriger Cue, Play, Pause, Stop, nächster Cue |
+
+Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. **Web · n** zeigt, wie viele Browser die eigene Seite offen haben.
+
+### Pan, Timecode, Webseite
+
+- **Pan:** Panning des Players: aus, feste Position oder über die Zeit.
+- **Timecode (TC):** Timecode und LTC dieses Players. Er wird auf einem **eigenen LTC-Ausgang** oder auf dem **Haupt-LTC** gesendet, einem Ausgang, den alle Player teilen (eigener Rahmen in der Meter-Bridge). Player auf dem Haupt-LTC teilen sich einen Generator: der zuletzt gestartete treibt ihn, und alle brauchen dieselbe Framerate. Mehrere LTC-Signale lassen sich nicht mischen, darum gibt es auf dem Haupt-LTC immer genau einen Timecode-Wert.
+- **Verzögerung (s):** Im Modus *Folgt dem Abspielen* läuft der LTC so viele Sekunden hinter dem Cue her (0 bis 600). Er beginnt beim Startwert minus der Verzögerung und erreicht den Startwert nach der Verzögerung.
+- **Web:** eigene Webseite des Players: ein oder aus, Port, Passwort.
+
+## Cue-Zeile (Cue-List-Player)
+
+| Symbol | Bedeutung |
+| --- | --- |
+| <img src="icons/c-grip.svg" width="16" height="16" alt=""> Sechs Punkte | Ziehen, um die Reihenfolge zu ändern (Edit-Mode) |
+| Zahl | Position des Cues in der Liste |
+| Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
+| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben) |
+| <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Dreiecke hoch und runter | Cue nach oben oder unten schieben (Edit-Mode) |
+| <img src="icons/c-chev.svg" width="16" height="16" alt=""> Winkel | Die Layer des Cues öffnen oder schliessen |
+| <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
+| **Standby** (blau) | Der Cue, der mit dem nächsten Go startet |
+| **Läuft** (grün) | Der Cue spielt gerade. Die Füllung zeigt die Position |
+| **Pause** (orange) | Der Cue ist pausiert |
+
+### Was am Ende eines Cues passiert
+
+Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue unter **After this cue**, **Loop** und **Solo**.
+
+| Symbol | Einstellung | Was es macht |
+| --- | --- | --- |
+| (kein Symbol) | Stop | Nichts folgt, der nächste Cue wartet auf Go |
+| <img src="icons/c-cont.svg" width="16" height="16" alt=""> Zwei Pfeile nach unten | Auto-Continue | Der nächste Cue startet zusammen mit diesem, nach der Wartezeit, falls eine gesetzt ist (zum Beispiel `+1.5 s`) |
+| <img src="icons/c-follow.svg" width="16" height="16" alt=""> Pfeil, der nach rechts abbiegt | Auto-Follow | Der nächste Cue startet, wenn dieser zu Ende ist, nach der Wartezeit, falls eine gesetzt ist |
+| <img src="icons/c-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Loop | Der Cue spielt immer wieder, bis er gestoppt wird. Ein Loop-Cue kann kein Auto-Follow haben |
+| <img src="icons/c-solo.svg" width="16" height="16" alt=""> Kreis mit Punkt | Solo | Wenn dieser Cue startet, stoppen die laufenden Cues mit einem 50-ms-Fade |
+
+Automatische Starts werden etwa alle 100 ms getaktet, nicht auf das Sample genau. Ein Stop, ein Panic oder ein Solo bricht wartende Cues ab. Ein pausierter Player startet nichts von selbst.
+
+### Farben der Zeitanzeige
+
+Solange ein Titel läuft, sind Positionsbalken, grosse Uhr und Cartwall-Kachel grün. Bei **5 s oder weniger** Restzeit werden sie **orange**, bei **2 s oder weniger rot**. Pausierte Cues und Loop-Pads behalten ihre Farbe. Die grosse Uhr ist nie breiter als ihre Karte, sie läuft also nicht ins Timecode-Feld.
+
+### Scrollen
+
+Die Liste scrollt so, dass der laufende Cue an zweiter Stelle steht und der nächste sichtbar bleibt. Bei wenig Platz steht der laufende Cue oben. Während ein Cue zum Bearbeiten offen ist, scrollt nichts.
+
+## Wellenform-Editor
+
+Öffnet mit <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Wellenform / Bearbeiten**. Die Datei selbst wird nie verändert.
+
+| Element | Was es macht |
+| --- | --- |
+| In, Out | Der gespielte Bereich. Ränder ziehen, oder den Cursor setzen und *Set In* / *Set Out* nutzen |
+| Fade-Griffe (oben) | Fade-in und Fade-out, mit Kurve |
+| Pegel, Normalisieren | Ein Pegel für den ganzen Layer; Normalisieren setzt ihn aus gemessenem Peak oder gemessener Lautheit |
+| **Level-Kurve** | Pegel über die Zeit. Einschalten, in den gespielten Bereich klicken, um einen Punkt zu setzen, einen Punkt ziehen (Höhe = Pegel, der untere Rand ist −∞), Doppelklick löscht ihn. Zwischen zwei Punkten läuft der Pegel gleitend in dB; vor dem ersten und nach dem letzten Punkt gilt deren Wert. Die Kurve wirkt zusätzlich zu Pegel und Fades. Die Vorschau des Editors spielt sie noch nicht mit |
+| **Kurve löschen** | Entfernt alle Punkte der Kurve |
+
+## Cartwall
+
+| Symbol oder Farbe | Bedeutung |
+| --- | --- |
+| Kachelfarbe | Die Farbe des Pads (in den Pad-Einstellungen) |
+| **Bereit** | Das Pad ist spielbereit |
+| **Läuft** (grüne Kachel, Balken unten) | Das Pad spielt. In den letzten Sekunden orange und rot, wie oben |
+| **Blendet aus** (orange) | Das Pad stoppt mit seinem Fade-out |
+| **Fehlt** | Die Datei des Pads ist nicht in der Mediathek |
+| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck auf der Kachel | Testspiel in den Pad-Einstellungen |
+| <img src="icons/c-gear.svg" width="16" height="16" alt=""> Zahnrad | Pad-Einstellungen: Datei, Ausgang, Pegel, Modus, Fades, Gruppe |
+| <img src="icons/c-full.svg" width="16" height="16" alt=""> Ecken | Vollbildansicht der Cartwall |
+| <img src="icons/pad-gate.svg" width="16" height="16" alt=""> Pfeil auf eine Linie | Modus **Gate**: spielt nur, solange die Kachel gehalten wird |
+| <img src="icons/pad-toggle.svg" width="16" height="16" alt=""> Schalter | Modus **Toggle**: Druck startet, nochmal Druck stoppt |
+| <img src="icons/pad-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Modus **Loop**: spielt bis zum Stopp |
+| (kein Symbol) | Modus **One-Shot**: spielt einmal |
+
+## Stream-Player
+
+| Element | Bedeutung |
+| --- | --- |
+| Play / Stop | Den Stream starten oder stoppen. Stop ist rot, solange der Stream läuft |
+| Pegel | Pegel des Streams, im Show-Mode änderbar |
+| Grüner Balken unter dem Status | Wie voll der Puffer ist |
+| Zwei dünne Balken | Pegel des Stream-Audios, links und rechts: der Beweis, dass Audio ankommt |
+| Status | Gestoppt, Verbindet, Puffert, Spielt, oder «Stream fehlt» mit dem Grund. Eine verlorene Verbindung baut sich von selbst wieder auf |
+
+## Meter-Bridge (rechts, auf schmalen Bildschirmen unten)
+
+Ein Rahmen pro Player, in der Farbe des Players. Der obere Balken der Player-Karte hat dieselbe Farbe, so sieht man, welche Meter zu welchem Player gehören. Der **Haupt-LTC** hat einen eigenen grauen Rahmen.
+
+| Element | Bedeutung |
+| --- | --- |
+| Kanalnamen | Unter den Balken: M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = L R C LFE Lss Rss Lrs Rrs, dazu Ltf Rtf Ltr Rtr bei 5.1.4 und 7.1.4; andere Kanalzahlen sind nummeriert |
+| Balken | Ein Balken pro Kanal, Skala −60 bis 0 dBFS, weisse Linie = Peak-Hold |
+| Grün, gelb, rot | Normaler Pegel, hoher Pegel, nahe Vollaussteuerung |
+| Ausgangsname über den Balken | Eine Gruppe pro Ausgang des Players |
+| **Stream** | Der Pegel des eigenen Audios eines Stream-Players, vor dem Ausgang |
+| (kein Rahmen) | Ein Ausgang, den kein Player nutzt, hat kein Meter |
+| «→ Name» unter einem Ausgang | Empfänger, die mit dem Sender des Ausgangs verbunden sind (aus der NMOS-Registry), oder «nicht verbunden» |
