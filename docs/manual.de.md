@@ -25,7 +25,7 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 
 ## Player-Karte
 
-Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
+Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
 
 Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie (Mono, Stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Jeder Ausgang ist ein NMOS-Sender, benannt nach dem Player («Band Backing 5.1», «Band Backing Stereo 2»). Ein Player spielt nur auf seine eigenen Ausgänge; gemischt wird im Audio-Mixer.
 
@@ -43,6 +43,7 @@ Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. *
 
 ### Pan, Timecode, Webseite
 
+- **Liste wiederholen:** (Cue-List-Player) endet der letzte Cue von selbst, startet wieder der erste; Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
 - **Pan:** Panning des Players: aus, feste Position oder über die Zeit.
 - **Timecode (TC):** Timecode und LTC dieses Players. Er wird auf einem **eigenen LTC-Ausgang** oder auf dem **Haupt-LTC** gesendet, einem Ausgang, den alle Player teilen (eigener Rahmen in der Meter-Bridge). Player auf dem Haupt-LTC teilen sich einen Generator: der zuletzt gestartete treibt ihn, und alle brauchen dieselbe Framerate. Mehrere LTC-Signale lassen sich nicht mischen, darum gibt es auf dem Haupt-LTC immer genau einen Timecode-Wert.
 - **Verzögerung (s):** Im Modus *Folgt dem Abspielen* läuft der LTC so viele Sekunden hinter dem Cue her (0 bis 600). Er beginnt beim Startwert minus der Verzögerung und erreicht den Startwert nach der Verzögerung.

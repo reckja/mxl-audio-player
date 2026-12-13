@@ -25,7 +25,7 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 
 ## Player card
 
-The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
+The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
 
 The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
 
@@ -43,6 +43,7 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 
 ### Pan, timecode, web page
 
+- **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
 - **Pan:** panning of the player: off, fixed position or over time.
 - **Timecode (TC):** the timecode and LTC of this player. It is sent on an **own LTC output** or on the **Main LTC**, an output shared by all players (own frame in the meter bridge). Players on the Main LTC share one generator: the one that started last drives it, and all need the same frame rate. Mixing several LTC signals does not work, so there is always exactly one timecode value on the Main LTC.
 - **Delay (s):** in mode *Follows playback* the LTC runs that many seconds behind the cue (0 to 600). It starts at the start value minus the delay and reaches the start value after the delay.

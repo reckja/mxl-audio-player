@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
+- **Repeat list** for cue-list players: when the last cue ends on its own (not a looping cue, not stopped), the first cue starts again (after the wait of the last cue); Go on the last cue sets the standby back to the first. Player menu entry «Repeat list» (✓ when on); `PUT /api/v1/players/{id}/repeat {"on":true}` (edit mode), `repeat` in the player state and in the show.
 - **Layer start delay** (`offset_ms` in the layer, 0 to 3600 s): the layer starts that long after the start of the cue, silence in front of it (the cue gets longer by that time). Waveform editor: field «Start delay (ms)». **Split at cursor** in the editor cuts a layer of a cue-list player into two cues at the cursor (the second cue is named «<name> 2», a level curve is cut with its value at the cut on both sides).
 - New screenshots in the README (header bar on the left, meter bridge on the right, Main LTC, level curve editor).
 - Manual: the real icons of the UI as images (`docs/icons/`), a German version `docs/manual.de.md`, and the sections for the waveform editor, Main LTC and LTC mute. German texts for the level curve in the editor.
