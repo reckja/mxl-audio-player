@@ -99,7 +99,7 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 
 ## Own web page per player
 
-Every player has its own page at `/player/<id>` that only operates that player: GO, Play, Pause, Stop, cue selection, a click in the position bar, Monitor (cue list) or the pads and banks (cartwall). Keys: Space or Enter = GO, `P` pause or resume, `S` stop, arrow keys move the standby cue; on a cartwall the keys `1`–`0`, `q`–`p`, `a`–`l`, `z`–`m` press the pads of the open bank.
+Every player has its own page at `/player/<id>` that only operates that player: GO, Play, Pause, Stop, cue selection, a click in the position bar (it turns orange 5 s and red 2 s before the end of the track, as does the Cartwall tile), Monitor (cue list) or the pads and banks (cartwall). Keys: Space or Enter = GO, `P` pause or resume, `S` stop, arrow keys move the standby cue; on a cartwall the keys `1`–`0`, `q`–`p`, `a`–`l`, `z`–`m` press the pads of the open bank.
 
 In edit mode the **Web** button of a player switches the page off (it then answers 404), sets one password for it (no users; stored as a PBKDF2 hash in the show) and gives it an **own port** (from 1024, one player per port, for example 8201). An own port serves only that page and what it needs, so only that port has to be opened in the firewall. Ports below 1024 are not accepted; put a proxy in front for port 80. The password protects the page and the own port, **not** the open API on the main port: set `API_TOKEN` or keep the main port closed (`docs/api.md`).
 

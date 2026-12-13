@@ -4,6 +4,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+- Web UI: the last seconds of a running track are shown in colour. With 5 s or less left the position bar, the big clock and the Cartwall tile turn orange, with 2 s or less red. Paused cues and looping pads are not coloured.
+
 ### Fixed
 - Web UI: a running player kept the green running colour on its top bar instead of its player colour, so it no longer matched the colour of its meter frame. The top bar now always shows the player colour.
 

@@ -241,6 +241,13 @@ button.go small{font-size:11px;font-weight:500;letter-spacing:.03em;max-width:11
 .remain.idle{color:var(--faint)}
 .remain.run{color:var(--run)}
 .remain.paused{color:var(--warn)}
+/* Last seconds of a running track: orange from 5 s, red from 2 s (position bar, big clock, tile) */
+.remain.w1{color:var(--warn)}
+.remain.w2{color:var(--danger)}
+.pos.w1{--pos-a:var(--warn);--pos-b:var(--warn)}
+.pos.w2{--pos-a:var(--danger);--pos-b:var(--danger)}
+.tile.run.w1{--run:var(--warn)}
+.tile.run.w2{--run:var(--danger)}
 .cuename{color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .tc{border:1px dashed var(--line2);border-radius:var(--radius);padding:6px 10px;text-align:center}
 .tc .v{font:500 18px var(--mono);color:var(--faint)}
@@ -1488,6 +1495,8 @@ function paintTc(c, p) {
   if (r.tcl) txt(r.tcl, t ? `${TC_FPS[t.fps] || t.fps} fps · ${t.mode === 'free' ? 'Free-run' : 'locked'} · ${t.running ? 'running' : 'stopped'}` : 'no timecode');
 }
 /* Player colours: one per player in the order they were added; cards, meters and the output labels share them. */
+/** Warning level for the last seconds of a track: ' w1' (orange) up to 5 s left, ' w2' (red) up to 2 s. */
+const endWarn = rem => rem <= 2 ? ' w2' : rem <= 5 ? ' w1' : '';
 const PCOLORS = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `var(--pcol-${n})`);   // theme-aware (see the CSS variables)
 const playerColor = id => { const i = S.players.findIndex(p => p.id === id); return PCOLORS[(i < 0 ? 0 : i) % PCOLORS.length]; };
 /** Players that send to the output `key` (cues, pads, or the timecode). */
@@ -1530,7 +1539,9 @@ function paintPlayer(c, p, full) {
   const a = p.active[p.active.length - 1];   // the most recently started cue drives the big clock
   if (a) {
     txt(r.remain, fmtTime((a.length - a.position) / SR));
-    r.remain.className = 'remain mono ' + (a.state === 'paused' ? 'paused' : 'run');
+    const wl = a.state === 'paused' ? '' : endWarn((a.length - a.position) / SR);
+    r.remain.className = 'remain mono ' + (a.state === 'paused' ? 'paused' : 'run') + wl;
+    r.pos.className = 'pos' + wl;
     txt(r.cuename, `${a.cue + 1} · ${(p.cues[a.cue] || {}).name || ''}`);
     r.posfill.style.width = a.length ? (100 * a.position / a.length).toFixed(2) + '%' : '0';
     txt(r.elapsed, fmtTime(a.position / SR)); txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
@@ -1538,6 +1549,7 @@ function paintPlayer(c, p, full) {
     const d = sb ? cueFrames(sb) : null;
     txt(r.remain, d == null ? '0:00.0' : fmtTime(d / SR));
     r.remain.className = 'remain mono idle';
+    r.pos.className = 'pos';
     txt(r.cuename, sb ? `Standby ${p.standby + 1} · ${sb.name}` : '');
     r.posfill.style.width = '0';
     txt(r.elapsed, '0:00.0'); txt(r.total, '');
@@ -2194,6 +2206,7 @@ function paintCw(c, p) {
       t.st = st;
       t.el.classList.toggle('run', st === 'run');
       t.el.classList.toggle('fade', st === 'fade');
+      if (st !== 'run') t.el.classList.remove('w1', 'w2');
       txt(t.stt, { run: 'running', fade: 'fading out', missing: 'missing', ready: 'ready' }[st]);
       if (st === 'ready' || st === 'missing') {
         t.w = '0'; t.fill.style.transform = 'scaleX(0)'; t.bar.style.transform = 'scaleX(0)';
@@ -2204,6 +2217,8 @@ function paintCw(c, p) {
       const frac = a.length ? Math.min(1, a.position / a.length) : 0, w = 'scaleX(' + frac.toFixed(3) + ')';
       if (w !== t.w) { t.w = w; t.fill.style.transform = w; t.bar.style.transform = w; }
       const rem = Math.max(0, (a.length - a.position) / SR);
+      const wl = t.pad.mode === 'loop' ? '' : endWarn(rem);
+      t.el.classList.toggle('w1', wl === ' w1'); t.el.classList.toggle('w2', wl === ' w2');
       txt(t.dur, '−' + fmtTime(rem, rem < 10));
     }
   }
