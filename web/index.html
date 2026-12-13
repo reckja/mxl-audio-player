@@ -209,7 +209,7 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 
 /* ---------- player card ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.card.playing{border-color:var(--run-line)}
+.card.playing{border-color:var(--run-line);border-top-color:var(--pc,var(--run-line))}   /* the top bar keeps the player colour (it is the key to the meter frames) */
 .chead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .chead h3{margin:0;font-size:17px;font-weight:650;flex:1 1 140px;min-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:3px 8px;border-radius:99px;background:var(--raised2);color:var(--dim)}
