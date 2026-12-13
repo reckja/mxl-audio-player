@@ -69,6 +69,9 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/stream/level", put(put_stream_level))
         .route("/players/{id}/panning", put(put_panning))
         .route("/players/{id}/repeat", put(put_repeat))
+        .route("/players/{id}/panel", put(put_panel))
+        .route("/panel/players", get(get_panel_players))
+        .route("/panel/players/{id}/cues", get(get_panel_cues))
         .route(
             "/downmix",
             get(get_downmix).put(put_downmix).delete(delete_downmix),
@@ -966,6 +969,35 @@ async fn put_repeat(
     ok()
 }
 
+/// Offer a player to the control surface (Fairlight console) {enabled, label?, order?} (edit mode).
+async fn put_panel(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<crate::session::PanelCfg>,
+) -> Reply {
+    with_session(&app, |s| s.set_panel(&id, b))?;
+    app.publish_state();
+    ok()
+}
+
+/// The players offered to the control surface, in the order of the console.
+async fn get_panel_players(State(app): Shared) -> Result<Json<Value>, ApiError> {
+    let list = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.panel_players()
+    };
+    Ok(Json(json!({ "players": list })))
+}
+
+/// The cues (or pads) of one such player with their state, for the console display.
+async fn get_panel_cues(State(app): Shared, Path(id): Path<String>) -> Reply {
+    let c = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.panel_content(&id)
+    }?;
+    Ok(Json(serde_json::to_value(c).unwrap_or_default()))
+}
+
 #[derive(Deserialize)]
 struct LiveMuteBody {
     on: bool,
@@ -1560,6 +1592,9 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue ends on its own the first one starts, and Go on the last cue sets the standby back to the first", true), "parameters": id },
+            "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list}; edit mode", true), "parameters": id },
+            "/api/v1/panel/players": { "get": op("The players offered to the control surface in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
+            "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
             "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only}) and sit on the speaker ring of a 3, 6, 8, 10 or 12 channel output", true), "parameters": id },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
