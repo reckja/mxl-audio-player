@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
 - New screenshots (pan curve, surround pan popup, control surface dialog) and all others renewed; README and both manuals show them.
 - **Repeat list** for cue-list players: when the last cue ends on its own (not a looping cue, not stopped), the first cue starts again (after the wait of the last cue); Go on the last cue sets the standby back to the first. Player menu entry «Repeat list» (✓ when on); `PUT /api/v1/players/{id}/repeat {"on":true}` (edit mode), `repeat` in the player state and in the show.
