@@ -8,6 +8,9 @@ All notable changes are listed here. The release text is taken from the section 
 - **Main LTC** (deviation D9): one shared LTC output (`main/ltc`, «Main LTC», own meter frame) that players can use instead of an own LTC output. Chosen in the wizard step «Timecode» and in the Timecode dialog (own LTC, main LTC or none; changing it needs the player stopped). The player that started last drives the generator; all players on it need the same frame rate. API: `PUT /outputs` accepts the entry `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` without `player`; `PUT /players/{id}/timecode` with `output` `main/ltc` and that generator.
 - LTC delay: a player's timecode in follow mode can run 0–600 s behind the cue (`delay_ms` in the timecode API, field «Delay (s)» in the wizard and the Timecode dialog). At the cue start the LTC shows the start value minus the delay (hours wrap at 24) and reaches the start value after the delay.
 
+### Fixed
+- Web UI: the big time display no longer runs into the timecode box on narrow player cards; it scales with the card.
+
 ### Changed
 - Web UI: the player buttons Rename, Outputs, Panning, Timecode, Web page and Delete are in a menu behind three dots on every card (cue-list player, cartwall, stream player). Monitor and Live mute stay on the card.
 
