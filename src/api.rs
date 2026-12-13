@@ -2246,6 +2246,38 @@ mod show_api_tests {
     }
 
     #[tokio::test]
+    async fn cue_end_behaviour_is_stored_and_checked() {
+        let (app, _dir) = app(None);
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        let body = json!({"cues":[
+            {"name":"A","layers":[{"file":"long.wav","output":"main"}],"after":"continue","after_wait_ms":1500,"solo":true},
+            {"name":"B","layers":[{"file":"short.wav","output":"main"}],"looping":true}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/p1/cues", body, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        let cues = &state["players"][0]["cues"];
+        assert_eq!(cues[0]["after"], "continue");
+        assert_eq!(cues[0]["after_wait_ms"], 1500);
+        assert_eq!(cues[0]["solo"], true);
+        assert_eq!(cues[1]["after"], "stop", "the default");
+        assert_eq!(cues[1]["looping"], true);
+        // a looping cue cannot be followed, and the wait has a limit
+        let bad = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}],"after":"follow","looping":true}]});
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/cues", bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let bad = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}],"after_wait_ms":9999999}]});
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/cues", bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn routing_is_not_available_without_a_registry() {
         let (app, _dir) = app(None);
         let (status, body) = call(&app, "GET", "/api/v1/routing", Value::Null, None).await;

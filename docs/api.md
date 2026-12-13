@@ -105,7 +105,7 @@ More calls, not tied to a transport:
 | `GET`/`PUT /outputs` | outputs `{outputs:[{key,label,channels,ltc?}]}`; PUT is "Apply" and creates or removes NMOS senders and flows |
 | `GET /players`, `POST /players` | create a player `{id,name,kind}` |
 | `PUT`/`DELETE /players/{id}` | rename, delete |
-| `PUT /players/{id}/cues` | replace the cue list `{cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame,channels,pan,…}]}]}` |
+| `PUT /players/{id}/cues` | replace the cue list `{cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame,channels,pan,…}],after,after_wait_ms,looping,solo}]}`; `after` is `stop` (default), `continue` (the next cue starts with this one) or `follow` (the next starts when this one has ended), `after_wait_ms` the wait (0 to 600000), `looping` plays until stopped (not with `follow`), `solo` stops the other running cues with a 50 ms fade when this one starts |
 | `PUT /players/{id}/banks` | replace the cartwall banks `{banks:[{name,rows,cols,pads:[{index,label,color,cue,mode,retrigger,group,fade_in_ms,fade_out_ms}]}]}`; `mode`: `oneshot`, `loop`, `gate`, `toggle`; `retrigger`: `restart`, `stop`, `ignore` |
 | `PUT /players/{id}/cues/{cue}/layers/{layer}` | level and mute of a layer `{gain,mute}`, also in show mode |
 | `PUT /players/{id}/panning` | `{mode:"off"|"static"|"timed"}`; the keys are in `layer.pan` (`frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only`) |
@@ -148,7 +148,7 @@ The WebSocket accepts `?page=<id>`; the connection then counts as an open page o
 
 `POST /players` `{"id","name","kind":"stream"}` creates one. `PUT /players/{id}/stream` (edit mode, not while it plays) with any of `{"url": "https://…", "output": "key", "gain": 1.0, "buffer_ms": 2000}`; the URL must be `http://` or `https://`, `buffer_ms` 500 to 10000, `gain` 0 to 4. `POST /players/{id}/go` (or `play`) starts it, `POST /players/{id}/stop` stops it; `pause`, `resume` and `seek` answer `409`. `PUT /players/{id}/stream/level` `{"gain"}` also works while it plays and in show mode (and on the own page of the player).
 
-The state has `stream: {url, output, gain, buffer_ms, phase, error, format, fill_ms, underruns}` (`phase`: `idle`, `connecting`, `buffering`, `playing`, `missing`; `error` reads `stream missing: <reason>`), and the `tick` message carries it too, for displays and bridges.
+The state has `stream: {url, output, gain, buffer_ms, phase, error, format, fill_ms, underruns, peak_db}` (`peak_db`: `[left, right]` level of the playing audio in dBFS, -120 for silence; `phase`: `idle`, `connecting`, `buffering`, `playing`, `missing`; `error` reads `stream missing: <reason>`), and the `tick` message carries it too, for displays and bridges.
 
 ## Widgets
 

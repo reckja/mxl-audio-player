@@ -198,6 +198,9 @@ pub struct StreamCtl {
     pub state: AtomicU32,
     /// Frames the audio thread could not get (the buffer ran dry while the connection lived).
     pub underruns: AtomicU64,
+    /// Written by the audio thread: level (f32 bits, linear) of the left and right channel, with a
+    /// slow decay. Mono is shown on both.
+    pub peak: [AtomicU32; 2],
 }
 
 /// A stream as the audio thread plays it: interleaved 48 kHz samples from a ring.
@@ -830,6 +833,7 @@ impl Core {
                 let (mon_l, mon_r) = self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
                 let mut left = take;
                 let mut k = 0usize;
+                let mut pk = [0.0f32; 2];
                 let mut stop_done = false;
                 let mut tail_from: Option<f32> = None;
                 while left > 0 {
@@ -855,6 +859,9 @@ impl Core {
                     for c in 0..ch {
                         let s = v.src.rx.pop().unwrap_or(0.0);
                         let s = s * gain * r;
+                        if c < 2 {
+                            pk[c] = pk[c].max(s.abs());
+                        }
                         if c < out.channels {
                             if !live_muted {
                                 out.buf[c * commit + k] += s;
@@ -870,6 +877,13 @@ impl Core {
                         // the rest of what was queued stays unplayed
                         break;
                     }
+                }
+                if ch == 1 {
+                    pk[1] = pk[0];
+                }
+                for (c, new) in pk.iter().enumerate() {
+                    let old = f32::from_bits(v.src.ctl.peak[c].load(Ordering::Relaxed));
+                    v.src.ctl.peak[c].store(new.max(old * 0.95).to_bits(), Ordering::Relaxed);
                 }
                 state_playing = k > 0 && v.ramp > 0.0;
                 if stop_done {

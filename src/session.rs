@@ -21,6 +21,8 @@ pub const PANIC_FADE_SAMPLES: u32 = 4_800;
 pub const STOP_FADE_SAMPLES: u32 = 480;
 /// A command needs one block until the engine reports it; until then the
 /// intended state counts.
+/// Fade of the cues that a solo cue stops (50 ms).
+const SOLO_FADE_SAMPLES: u32 = 2400;
 const SETTLE: Duration = Duration::from_millis(250);
 pub const MAX_PLAYERS: usize = 64;
 pub const MAX_CUES: usize = 1000;
@@ -238,10 +240,38 @@ fn one() -> f32 {
     1.0
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What follows a cue of a cue-list player.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum After {
+    /// Nothing: the next cue waits for Go.
+    #[default]
+    Stop,
+    /// The next cue starts together with this one (after the wait).
+    Continue,
+    /// The next cue starts when this one has ended (after the wait).
+    Follow,
+}
+
+/// Longest wait before an automatic start.
+pub const MAX_AFTER_WAIT_MS: u32 = 600_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CueDef {
     pub name: String,
     pub layers: Vec<LayerDef>,
+    /// What follows this cue (cue-list players only).
+    #[serde(default)]
+    pub after: After,
+    /// Wait in ms before the automatic start of the next cue.
+    #[serde(default)]
+    pub after_wait_ms: u32,
+    /// The cue plays again and again until it is stopped.
+    #[serde(default)]
+    pub looping: bool,
+    /// When this cue starts, the other running cues of the player stop (short fade).
+    #[serde(default)]
+    pub solo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -478,6 +508,8 @@ pub struct StreamState {
     pub fill_ms: u32,
     /// Times the buffer ran dry since the start.
     pub underruns: u64,
+    /// Level of the audio that is playing, left and right, in dBFS (-120: silence).
+    pub peak_db: [f32; 2],
 }
 
 /// A started stream player.
@@ -526,6 +558,8 @@ struct Player {
     cues: Vec<CueDef>,
     standby: usize,
     active: Vec<Active>,
+    /// Cues that start by themselves (Continue, Follow): index and due time.
+    pending: Vec<(usize, Instant)>,
     timecode: Option<TimecodeCfg>,
     panning: PanMode,
     /// Monitor group of the engine (listening in the browser); not stored in the show.
@@ -842,6 +876,7 @@ impl Session {
                 cues: Vec::new(),
                 standby: 0,
                 active: Vec::new(),
+                pending: Vec::new(),
                 timecode: None,
                 panning: PanMode::Off,
                 web: WebCfg::default(),
@@ -967,6 +1002,17 @@ impl Session {
         for cue in cues {
             if cue.layers.is_empty() {
                 return Err(Error::Invalid(format!("cue {:?} has no layer", cue.name)));
+            }
+            if cue.after_wait_ms > MAX_AFTER_WAIT_MS {
+                return Err(Error::Invalid(format!(
+                    "the wait after a cue is at most {MAX_AFTER_WAIT_MS} ms"
+                )));
+            }
+            if cue.looping && cue.after == After::Follow {
+                return Err(Error::Invalid(format!(
+                    "cue {:?} loops and never ends, so nothing can follow it",
+                    cue.name
+                )));
             }
             for l in &cue.layers {
                 ClipCache::check_name(&l.file)?;
@@ -1241,6 +1287,7 @@ impl Session {
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         active: Vec::new(),
+                        pending: Vec::new(),
                         timecode: p.timecode.clone(),
                         panning: p.panning,
                         web: p.web.clone(),
@@ -1352,10 +1399,32 @@ impl Session {
             PlayOpts {
                 tc,
                 group: Some(group),
+                looping: def.looping,
                 ..PlayOpts::default()
             },
         )?;
+        // Solo: the cues that run so far stop with a short fade.
+        let others: Vec<u64> = if def.solo {
+            self.player(id)?
+                .active
+                .iter()
+                .filter(|a| a.pad.is_none())
+                .map(|a| a.voice)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for v in others {
+            self.send(Command::FadeOut {
+                id: v,
+                samples: SOLO_FADE_SAMPLES,
+            })?;
+        }
         let p = self.player_mut(id)?;
+        if def.solo {
+            p.active.retain(|a| a.pad.is_some());
+            p.pending.clear();
+        }
         p.active.push(Active {
             voice,
             cue: index,
@@ -1364,6 +1433,10 @@ impl Session {
             since: Instant::now(),
             length,
         });
+        if def.after == After::Continue && index + 1 < p.cues.len() {
+            let due = Instant::now() + Duration::from_millis(u64::from(def.after_wait_ms));
+            p.pending.push((index + 1, due));
+        }
         p.standby = if advance {
             (index + 1).min(p.cues.len().saturating_sub(1))
         } else {
@@ -1842,7 +1915,9 @@ impl Session {
                 samples: STOP_FADE_SAMPLES,
             })?;
         }
-        self.player_mut(id)?.active.clear();
+        let p = self.player_mut(id)?;
+        p.active.clear();
+        p.pending.clear();
         Ok(())
     }
 
@@ -1895,6 +1970,7 @@ impl Session {
         })?;
         for p in self.players.values_mut() {
             p.active.clear();
+            p.pending.clear();
             if let Some(r) = p.run.take() {
                 r.stream.stop();
             }
@@ -1967,11 +2043,50 @@ impl Session {
     pub fn poll(&mut self) -> bool {
         let shared = self.engine.shared().clone();
         let mut changed = false;
-        for p in self.players.values_mut() {
+        let now = Instant::now();
+        let mut due: Vec<(String, usize)> = Vec::new();
+        for (id, p) in &mut self.players {
             let before = p.active.len();
-            p.active
-                .retain(|a| shared.voice(a.voice).is_some() || a.since.elapsed() < SETTLE);
+            let mut ended: Vec<usize> = Vec::new();
+            p.active.retain(|a| {
+                let alive = shared.voice(a.voice).is_some() || a.since.elapsed() < SETTLE;
+                if !alive && a.pad.is_none() {
+                    ended.push(a.cue);
+                }
+                alive
+            });
             changed |= p.active.len() != before;
+            // Follow: the next cue starts when this one has ended on its own (a stop or a
+            // solo took the cue out of the list before, so they never get here).
+            for cue in ended {
+                if let Some(def) = p.cues.get(cue) {
+                    if def.after == After::Follow && !def.looping && cue + 1 < p.cues.len() {
+                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
+                        p.pending.push((cue + 1, now + wait));
+                    }
+                }
+            }
+            // Nothing starts by itself while the player is paused.
+            let paused = p
+                .active
+                .iter()
+                .any(|a| shared.voice(a.voice).is_some_and(|i| i.paused));
+            if !paused {
+                p.pending.retain(|&(cue, at)| {
+                    if at <= now {
+                        due.push((id.clone(), cue));
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+        }
+        for (id, cue) in due {
+            match self.start(&id, Some(cue), true) {
+                Ok(_) => changed = true,
+                Err(e) => tracing::warn!(player = %id, cue, error = %e, "automatic start failed"),
+            }
         }
         self.engine.drain_garbage();
         changed
@@ -2046,6 +2161,7 @@ impl Session {
                                     .underruns
                                     .load(std::sync::atomic::Ordering::Relaxed)
                             }),
+                            peak_db: p.run.as_ref().map_or([-120.0; 2], |r| r.stream.peaks_db()),
                         }
                     }),
                     web: WebState {
@@ -2244,6 +2360,7 @@ pub(crate) mod tests {
                 channels: None,
                 pan: None,
             }],
+            ..Default::default()
         }
     }
 
@@ -2281,6 +2398,149 @@ pub(crate) mod tests {
         wait(|| s.snapshot().players[0].active[0].position > 0);
         s.stop("p1").unwrap();
         assert_eq!(s.snapshot().players[0].state, Transport::Stopped);
+    }
+
+    fn with(mut c: CueDef, f: impl FnOnce(&mut CueDef)) -> CueDef {
+        f(&mut c);
+        c
+    }
+
+    #[test]
+    fn a_solo_cue_stops_the_cues_that_run() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![
+                cue("a", "long.wav", "main"),
+                with(cue("b", "long.wav", "main"), |c| c.solo = true),
+            ],
+        )
+        .unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.start("p1", Some(1), false).unwrap();
+        let cues: Vec<usize> = s.snapshot().players[0]
+            .active
+            .iter()
+            .map(|a| a.cue)
+            .collect();
+        assert_eq!(cues, vec![1], "only the solo cue runs");
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn continue_starts_the_next_cue_by_itself_after_the_wait() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![
+                with(cue("a", "long.wav", "main"), |c| {
+                    c.after = After::Continue;
+                    c.after_wait_ms = 300;
+                }),
+                cue("b", "long.wav", "main"),
+            ],
+        )
+        .unwrap();
+        s.start("p1", None, true).unwrap();
+        s.poll();
+        assert_eq!(
+            s.snapshot().players[0].active.len(),
+            1,
+            "not before the wait"
+        );
+        wait(|| {
+            s.poll();
+            s.snapshot().players[0].active.len() == 2
+        });
+        assert_eq!(
+            s.snapshot().players[0].standby,
+            1,
+            "the list ends at the last cue"
+        );
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn follow_starts_the_next_cue_when_the_first_has_ended() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav", "short.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![
+                with(cue("a", "short.wav", "main"), |c| c.after = After::Follow),
+                cue("b", "long.wav", "main"),
+            ],
+        )
+        .unwrap();
+        s.start("p1", None, true).unwrap();
+        wait(|| {
+            s.poll();
+            let a = s.snapshot().players[0]
+                .active
+                .iter()
+                .map(|a| a.cue)
+                .collect::<Vec<_>>();
+            a == vec![1]
+        });
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn stop_cancels_the_automatic_start() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![
+                with(cue("a", "long.wav", "main"), |c| {
+                    c.after = After::Continue;
+                    c.after_wait_ms = 200;
+                }),
+                cue("b", "long.wav", "main"),
+            ],
+        )
+        .unwrap();
+        s.start("p1", None, true).unwrap();
+        s.stop("p1").unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        s.poll();
+        assert!(s.snapshot().players[0].active.is_empty());
+    }
+
+    #[test]
+    fn a_looping_cue_runs_past_its_length_and_cannot_be_followed() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["short.wav", "long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let looped = with(cue("a", "short.wav", "main"), |c| c.looping = true);
+        s.set_cues("p1", vec![looped.clone()]).unwrap();
+        s.start("p1", None, false).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        s.poll();
+        assert_eq!(
+            s.snapshot().players[0].active.len(),
+            1,
+            "10 ms cue still plays after 400 ms"
+        );
+        s.stop("p1").unwrap();
+        let bad = with(looped, |c| c.after = After::Follow);
+        assert!(matches!(
+            s.set_cues("p1", vec![bad]),
+            Err(Error::Invalid(_))
+        ));
+        let long_wait = with(cue("a", "long.wav", "main"), |c| {
+            c.after_wait_ms = MAX_AFTER_WAIT_MS + 1;
+        });
+        assert!(matches!(
+            s.set_cues("p1", vec![long_wait]),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]
@@ -2993,6 +3253,7 @@ mod channel_tests {
         let all = CueDef {
             name: "a".into(),
             layers: vec![layer(None, "main")],
+            ..Default::default()
         };
         assert!(matches!(
             s.set_cues("p1", vec![all]),
@@ -3002,12 +3263,14 @@ mod channel_tests {
             let c = CueDef {
                 name: "a".into(),
                 layers: vec![layer(bad, "main")],
+                ..Default::default()
             };
             assert!(matches!(s.set_cues("p1", vec![c]), Err(Error::Invalid(_))));
         }
         let c = CueDef {
             name: "a".into(),
             layers: vec![layer(Some(vec![6, 4]), "main"), layer(Some(vec![2]), "aux")],
+            ..Default::default()
         };
         s.set_cues("p1", vec![c]).unwrap();
         s.start("p1", None, false).unwrap();
@@ -3150,6 +3413,10 @@ mod stream_player_tests {
         wait("audio on the output", || {
             rec.0.lock().unwrap().iter().any(|v| v.abs() > 0.05)
         });
+        // the level of the stream is shown while it plays and falls back to silence after the stop
+        assert_eq!(stream_state(&s).peak_db.len(), 2);
+        wait("stream level", || stream_state(&s).peak_db[0] > -40.0);
+        assert!(stream_state(&s).peak_db[0] <= 0.0);
 
         // the show keeps the settings; editing a running stream is refused
         assert_eq!(s.export_show().players[0].stream.url, url);
@@ -3169,6 +3436,7 @@ mod stream_player_tests {
             let v = rec.0.lock().unwrap();
             v.len() > 4800 && v[v.len() - 2400..].iter().all(|x| x.abs() < 1e-6)
         });
+        assert_eq!(stream_state(&s).peak_db, [-120.0, -120.0]);
     }
 
     #[test]

@@ -227,6 +227,9 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card.st .sinfo{font-size:12px;color:var(--dim)}
 .card.st .sfill{height:6px;background:var(--raised2);border-radius:3px;overflow:hidden;flex:1 1 120px}
 .card.st .sfill>i{display:block;height:100%;width:0;background:var(--run);transition:width .2s}
+.card.st .smeter{display:flex;flex-direction:column;gap:3px}
+.card.st .smbar{height:8px;background:var(--raised2);border-radius:4px;overflow:hidden}
+.card.st .smbar>i{display:block;height:100%;clip-path:inset(0 100% 0 0);transition:clip-path .08s linear;background:linear-gradient(90deg,var(--run) 0,var(--run) 75%,var(--warn) 75%,var(--warn) 92%,var(--danger) 92%)}
 .card.st .slvl{flex:2 1 200px;display:flex;gap:8px;align-items:center}
 .card.st .slvl input{flex:1;min-width:60px}
 .card.st .slvl>span{white-space:nowrap}
@@ -290,6 +293,13 @@ body.learning #learnBar{display:flex}
 .cue .num{font:600 14px var(--mono);color:var(--dim);text-align:right}
 .cue .ctext{min-width:0;display:flex;flex-direction:column}
 .cue .cname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+.cue .cnrow{display:flex;align-items:center;gap:8px;min-width:0}
+.cue .cflags{display:flex;gap:6px;color:var(--dim);align-items:center;flex:none}
+.cue .cflags .i{width:17px;height:17px}
+.cue .cflags .fl{display:inline-flex;align-items:center;gap:2px;font:11px var(--mono)}
+.panel .pafter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 2px 10px}
+.panel .pafter label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
+.panel .pafter input[type=number]{width:72px}
 .cue .cdur{font:13px var(--mono);color:var(--dim);text-align:right}
 .cue .clayers{font-size:12px;line-height:1.3;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cue .cstat{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
@@ -506,6 +516,7 @@ body.fixedgrid .toolbar{flex:none;margin-bottom:8px}
 body.fixedgrid #players{width:100%;flex:1;min-height:0;grid-template-columns:repeat(12,minmax(0,1fr));align-items:stretch;max-width:none;gap:12px}
 body.fixedgrid .card{min-height:0;overflow:hidden;padding:10px;gap:8px}
 body.fixedgrid .card .cues{flex:1;min-height:0;max-height:none}
+body.fixedgrid .card:not(.cw) .cues{min-height:112px}   /* the running and the next cue are always both in view */
 body.fixedgrid .cwgrid{flex:1;grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
 body.fixedgrid.edit .cwgrid{grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
 body.fixedgrid button.go{width:112px;height:80px;font-size:30px}
@@ -767,6 +778,10 @@ const ICONS = {
   chev:  '<path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   x:     '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   grip:  '<circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/>',
+  loop:  '<path d="M7 7h9l-2-2.5M17 17H8l2 2.5M16 7a4 4 0 0 1 0 6M8 17a4 4 0 0 1 0-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  cont:  '<path d="M7 3.5v13M7 16.5l-3-3M7 16.5l3-3M17 7.5v13M17 20.5l-3-3M17 20.5l3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  follow:'<path d="M5 4v8a3 3 0 0 0 3 3h10M14 10.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  solo:  '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="3.2"/>',
   edit:  '<path d="M4.5 19.5l.9-4.2 9.4-9.4 3.3 3.3-9.4 9.4zM16.2 4.5l1.3-1.3 3.3 3.3-1.3 1.3z"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -1370,7 +1385,7 @@ if (PAGE) {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
+  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
     S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, lib.files.length, lib.loaded]);
 }
 
@@ -1414,6 +1429,22 @@ function rebuildCues(c, p) {
   paintThumbs(box, p);
 }
 
+const AFTER_TITLE = {
+  continue: 'Auto-Continue: the next cue starts together with this one',
+  follow: 'Auto-Follow: the next cue starts when this one has ended',
+};
+/** Symbols for what a cue does at its end: loop, solo, auto-continue, auto-follow. */
+function cueFlags(cue) {
+  const w = cue.after_wait_ms ? ` +${(cue.after_wait_ms / 1000).toFixed(cue.after_wait_ms % 1000 ? 1 : 0)} s` : '';
+  const out = [];
+  if (cue.solo) out.push(`<span class="fl" title="Solo: stops the cues that run when it starts">${ic('solo')}</span>`);
+  if (cue.looping) out.push(`<span class="fl" title="Loop: plays until it is stopped">${ic('loop')}</span>`);
+  if (cue.after === 'continue' || cue.after === 'follow') {
+    out.push(`<span class="fl" title="${esc(AFTER_TITLE[cue.after])}">${ic(cue.after === 'continue' ? 'cont' : 'follow')}${esc(w)}</span>`);
+  }
+  return out.join('');
+}
+
 function cueHtml(p, cue, i) {
   const open = ui.expanded.has(p.id + '#' + i);
   const dur = cueFrames(cue);
@@ -1423,7 +1454,7 @@ function cueHtml(p, cue, i) {
       <div class="fill"></div>
       <span class="grip edit-only" title="Drag to reorder">${ic('grip')}</span>
       <span class="num">${i + 1}</span>
-      <span class="ctext"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span>
+      <span class="ctext"><span class="cnrow"><span class="cname" translate="no" title="${esc(cue.name)}">${esc(cue.name)}</span><span class="cflags">${cueFlags(cue)}</span></span>
         <span class="clayers" title="${esc(outs)}">${cue.layers.length} Layer · ${esc(outs)}</span></span>
       <span class="cdur">${dur == null ? '?' : fmtTime(dur / SR)}</span>
       <span class="cstat"></span>
@@ -1442,6 +1473,15 @@ function panelHtml(p, cue, i) {
     <div class="phead">
       <label>Name<input type="text" class="lock" data-f="cname" value="${esc(cue.name)}" maxlength="80"></label>
       <button class="lock danger" data-act="delcue">${ic('x')} Delete cue</button>
+    </div>
+    <div class="pafter">
+      <label>After this cue<select class="lock" data-f="after">
+        <option value="stop"${!cue.after || cue.after === 'stop' ? ' selected' : ''}>Stop: the next cue waits for GO</option>
+        <option value="continue"${cue.after === 'continue' ? ' selected' : ''}>Auto-Continue: next starts together</option>
+        <option value="follow"${cue.after === 'follow' ? ' selected' : ''}>Auto-Follow: next starts at the end</option></select></label>
+      <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
+      <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
+      <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
     </div>
     ${cue.layers.map((l, j) => {
       const f = lib.map[l.file];
@@ -1568,6 +1608,22 @@ function paintPlayer(c, p, full) {
     if (act && act.state === 'paused') { cue.classList.add('paused'); cue.classList.remove('running'); fill.style.display = 'block'; } else fill.style.display = '';
     if (full) paintLayers(row, p.cues[i], p.id, i);
   });
+  followRunning(c, p);
+}
+
+/** Show mode: the list scrolls so that the running cue is on top and the next one below it
+ *  (the standby cue when nothing runs). It moves only when that pair changes. */
+function followRunning(c, p) {
+  if (isEdit()) { c.scrollKey = ''; return; }
+  const running = p.active.filter(a => a.pad == null).map(a => a.cue);
+  const top = running.length ? Math.min(...running) : p.standby;
+  const key = top + ':' + p.standby + ':' + p.cues.length;
+  if (key === c.scrollKey) return;
+  c.scrollKey = key;
+  const box = c.refs.cues, row = c.rows && c.rows[top];
+  if (!row) return;
+  const y = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  box.scrollTo({ top: y, behavior: 'smooth' });
 }
 
 /** Sync gain / mute controls of an open cue panel from the state (not while the user drags). */
@@ -1680,6 +1736,10 @@ host.addEventListener('change', e => {
   const v = e.target.value;
   const secs = x => x === '' ? null : Math.max(0, Math.round(parseFloat(x) * SR));
   if (f === 'cname') editCues(p.id, cues => { cues[i].name = v.trim() || cues[i].name; });
+  else if (f === 'after') editCues(p.id, cues => { cues[i].after = v; if (v === 'follow') cues[i].looping = false; });
+  else if (f === 'after-wait') editCues(p.id, cues => { cues[i].after_wait_ms = Math.max(0, Math.min(600000, Math.round((parseFloat(v) || 0) * 1000))); });
+  else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'stop'; });
+  else if (f === 'solo') editCues(p.id, cues => { cues[i].solo = e.target.checked; });
   else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; });
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
   else if (f === 'chans') {
@@ -1721,6 +1781,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
+const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}) });
@@ -1732,7 +1793,7 @@ async function editCues(pid, fn) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return false; }
   const cues = JSON.parse(JSON.stringify(p.cues));
   if (fn(cues) === false) return false;
-  const body = { cues: cues.map(c => ({ name: c.name, layers: c.layers.map(normLayer) })) };
+  const body = { cues: cues.map(cueBody) };
   const ok = await call('PUT', `/players/${pid}/cues`, body);
   if (ok) await refreshState(); else invalidate(pid);
   return !!ok;
@@ -2039,6 +2100,7 @@ function createStream(p) {
         <div class="slvl"><span>Level</span><input type="range" min="0" max="150" step="1" data-r="lvl"><span class="mono" data-r="lvlv">0 dB</span></div>
       </div>
       <div class="srow"><span class="sstat" data-r="stat"></span><div class="sfill" title="Audio in the buffer"><i data-r="fill"></i></div></div>
+      <div class="smeter" title="Level of the stream audio, left and right (-60 to 0 dBFS)"><div class="smbar"><i data-r="mL"></i></div><div class="smbar"><i data-r="mR"></i></div></div>
       <div class="sinfo" data-r="info"></div>
     </div>`;
   // the own page of a player only plays and sets the level: no URL, output or buffer there
@@ -2099,6 +2161,9 @@ function paintStream(c, p) {
   r.stat.classList.toggle('bad', missing);
   const pct = run && s.buffer_ms ? Math.min(100, Math.round(100 * (s.fill_ms || 0) / s.buffer_ms)) : 0;
   r.fill.style.width = pct + '%';
+  const pk = run && ph === 'playing' && s.peak_db ? s.peak_db : [-120, -120];
+  r.mL.style.clipPath = `inset(0 ${(100 - 100 * dbFrac(pk[0])).toFixed(1)}% 0 0)`;
+  r.mR.style.clipPath = `inset(0 ${(100 - 100 * dbFrac(pk[1])).toFixed(1)}% 0 0)`;
   txt(r.info, [s.format, run ? `buffer ${((s.fill_ms || 0) / 1000).toFixed(1)} s` : '', s.underruns ? `${s.underruns} dropout${s.underruns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '));
   if (document.activeElement !== r.lvl) {
     const v = Math.round((s.gain == null ? 1 : s.gain) * 100);
@@ -3084,7 +3149,7 @@ async function saveLayerEdit(t, file, upd) {
   if (t.kind === 'cue') {
     const cues = JSON.parse(JSON.stringify(player(t.pid).cues));
     Object.assign(cues[t.i].layers[t.j], upd);
-    await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(c => ({ name: c.name, layers: c.layers.map(normLayer) })) });
+    await api('PUT', `/players/${t.pid}/cues`, { cues: cues.map(cueBody) });
     await refreshState();
     return true;
   }
@@ -4401,6 +4466,19 @@ const DE = {
   "Load show": "Show laden",
   "Locked in Show mode": "Im Show-Mode gesperrt",
   "Logarithmic": "Logarithmisch",
+  "Auto-Continue: the next cue starts together with this one": "Auto-Continue: der nächste Cue startet zusammen mit diesem",
+  "Auto-Follow: the next cue starts when this one has ended": "Auto-Follow: der nächste Cue startet, wenn dieser zu Ende ist",
+  "Solo: stops the cues that run when it starts": "Solo: beendet beim Start die laufenden Cues",
+  "Loop: plays until it is stopped": "Loop: spielt, bis er gestoppt wird",
+  "After this cue": "Nach diesem Cue",
+  "Stop: the next cue waits for GO": "Stopp: der nächste Cue wartet auf GO",
+  "Auto-Continue: next starts together": "Auto-Continue: nächster startet gleichzeitig",
+  "Auto-Follow: next starts at the end": "Auto-Follow: nächster startet am Ende",
+  "Level of the stream audio, left and right (-60 to 0 dBFS)": "Pegel des Stream-Audios, links und rechts (-60 bis 0 dBFS)",
+  "Wait": "Warten",
+  "Loop": "Loop",
+  "Solo": "Solo",
+  "When this cue starts, the cues that run stop with a short fade": "Wenn dieser Cue startet, werden die laufenden Cues mit kurzem Fade gestoppt",
   "Loop: plays until stopped": "Loop: spielt, bis gestoppt",
   "Loudness (LUFS)": "Lautheit (LUFS)",
   "Loudness not measurable (file too short or silent).": "Lautheit nicht messbar (Datei zu kurz oder still).",
