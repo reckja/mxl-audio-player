@@ -5,6 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Changed
+- Meter bridge: the channels of multichannel outputs carry their names (3: L R C; 6: L R C LFE Ls Rs; 8: L R C LFE Lss Rss Lrs Rrs; 10 and 12 with Ltf Rtf Ltr Rtr); other channel counts stay numbered.
 - Meter bridge: no «Not used» frame any more; an output that no player uses has no meter.
 - Monitor: while you listen, a volume slider appears next to the headphones button. It sets the volume in this browser only and is remembered there.
 - Learn is a piano keyboard icon (a bit larger). New `docs/manual.md`: what every symbol and colour of the UI means.

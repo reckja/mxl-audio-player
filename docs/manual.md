@@ -105,6 +105,7 @@ One frame per player, in the colour of the player. The top bar of the player car
 
 | Element | Meaning |
 | --- | --- |
+| Channel names | Under the bars: M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = L R C LFE Lss Rss Lrs Rrs, plus Ltf Rtf Ltr Rtr for 5.1.4 and 7.1.4; other channel counts are numbered |
 | Bars | One bar per channel, scale −60 to 0 dBFS, white line = peak hold |
 | Green, yellow, red | Normal level, high level, close to full scale |
 | Output name above the bars | One group per output; an output that several players use appears in each of their frames |
