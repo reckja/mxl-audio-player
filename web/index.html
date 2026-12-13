@@ -2710,16 +2710,20 @@ async function panelDialog(p) {
     html: `<p>Players shown on a control surface (the Fairlight console) appear in <span class="mono">GET /api/v1/panel/players</span> with their cues and state. The console starts, stops and steps them through the normal player API.</p>
       <div class="form"><label class="chk"><input type="checkbox" id="pnOn"> Show this player on the control surface</label>
       <label>Display name (up to 24 characters, empty: the player name)<input type="text" id="pnLabel" maxlength="24"></label>
-      <label>Position in the list (1 = first, empty: after the numbered ones)<input type="number" id="pnOrder" min="1" max="999" step="1"></label></div>`,
+      <label>Position in the list (1 = first, empty: after the numbered ones)<input type="number" id="pnOrder" min="1" max="999" step="1"></label>
+      <label>Consoles that see and operate this player (names separated by commas, empty: all consoles)<input type="text" id="pnSurf" list="pnSurfList" placeholder="for example Fairlight 1, Fairlight 2" autocomplete="off"></label>
+      <datalist id="pnSurfList">${[...new Set(S.players.flatMap(q => (q.panel && q.panel.surfaces) || []))].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <p class="small">A console asks for its list with its name: <span class="mono">GET /api/v1/panel/players?surface=Fairlight 1</span>.</p>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async (_m, btn) => {
       btn.disabled = true;
       try {
         const o = parseInt($('#pnOrder', m.root).value, 10);
-        await api('PUT', `/players/${p.id}/panel`, { enabled: $('#pnOn', m.root).checked, label: $('#pnLabel', m.root).value.trim(), order: o > 0 ? o : null });
+        await api('PUT', `/players/${p.id}/panel`, { enabled: $('#pnOn', m.root).checked, label: $('#pnLabel', m.root).value.trim(), order: o > 0 ? o : null,
+          surfaces: $('#pnSurf', m.root).value.split(',').map(x => x.trim()).filter(Boolean) });
         m.close(true); refreshState();
       } catch (e) { m.error(e.message); btn.disabled = false; }
     } }] });
-  $('#pnOn', m.root).checked = !!c.enabled; $('#pnLabel', m.root).value = c.label || ''; $('#pnOrder', m.root).value = c.order || '';
+  $('#pnOn', m.root).checked = !!c.enabled; $('#pnLabel', m.root).value = c.label || ''; $('#pnOrder', m.root).value = c.order || ''; $('#pnSurf', m.root).value = (c.surfaces || []).join(', ');
 }
 
 async function panModeDialog(pid) {
@@ -4987,6 +4991,7 @@ const DE = {
   "Control surface": "Bedienoberfläche",
   "Show this player on a control surface such as the Fairlight console: on or off, display name, order": "Diesen Player auf einer Bedienoberfläche wie der Fairlight-Konsole anzeigen: ein oder aus, Anzeigename, Reihenfolge",
   "Show this player on the control surface": "Diesen Player auf der Bedienoberfläche anzeigen",
+  "Consoles that see and operate this player (names separated by commas, empty: all consoles)": "Konsolen, die diesen Player sehen und bedienen (Namen durch Komma getrennt, leer: alle Konsolen)",
   "Surround pan at": "Surround-Pan bei",
   "Pan over time (stereo output): click to add a point, drag a point, double-click to delete it": "Pan über die Zeit (Stereo-Ausgang): klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",
   "Remove all points of the curve being edited": "Alle Punkte der gerade bearbeiteten Kurve entfernen",

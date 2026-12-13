@@ -502,9 +502,25 @@ pub struct PanelCfg {
     /// Position in the console's list (ascending); none: after the numbered ones, by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u16>,
+    /// Names of the consoles that show this player (up to 8, letters, digits, space, `_` and `-`,
+    /// up to 24 characters each); empty: every console.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<String>,
 }
 
 impl PanelCfg {
+    /// Does the console `surface` (none: the unfiltered view) see this player?
+    pub fn offers_to(&self, surface: Option<&str>) -> bool {
+        self.enabled
+            && surface.is_none_or(|s| {
+                self.surfaces.is_empty()
+                    || self
+                        .surfaces
+                        .iter()
+                        .any(|n| n.eq_ignore_ascii_case(s.trim()))
+            })
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -1516,17 +1532,43 @@ impl Session {
                 "the panel label has at most 24 characters".into(),
             ));
         }
-        self.player_mut(id)?.panel = PanelCfg { label, ..cfg };
+        let mut surfaces: Vec<String> = Vec::new();
+        for n in cfg
+            .surfaces
+            .iter()
+            .map(|n| n.trim())
+            .filter(|n| !n.is_empty())
+        {
+            let ok = n.chars().count() <= 24
+                && n.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-'));
+            if !ok {
+                return Err(Error::Invalid(
+                    "a console name has up to 24 letters, digits, spaces, _ or -".into(),
+                ));
+            }
+            if !surfaces.iter().any(|x| x.eq_ignore_ascii_case(n)) {
+                surfaces.push(n.to_string());
+            }
+        }
+        if surfaces.len() > 8 {
+            return Err(Error::Invalid("at most 8 consoles per player".into()));
+        }
+        self.player_mut(id)?.panel = PanelCfg {
+            label,
+            surfaces,
+            ..cfg
+        };
         Ok(())
     }
 
     /// The players offered to the control surface, in the order of the console.
-    pub fn panel_players(&self) -> Vec<PanelPlayer> {
+    pub fn panel_players(&self, surface: Option<&str>) -> Vec<PanelPlayer> {
         let mut list: Vec<(Option<u16>, PanelPlayer)> = self
             .snapshot()
             .players
             .into_iter()
-            .filter(|p| p.panel.enabled)
+            .filter(|p| p.panel.offers_to(surface))
             .map(|p| {
                 let label = if p.panel.label.is_empty() {
                     p.name.clone()
@@ -1558,12 +1600,12 @@ impl Session {
     }
 
     /// The cues (or pads) of a player offered to the control surface, with their state.
-    pub fn panel_content(&self, id: &str) -> Result<PanelContent, Error> {
+    pub fn panel_content(&self, id: &str, surface: Option<&str>) -> Result<PanelContent, Error> {
         let p = self
             .snapshot()
             .players
             .into_iter()
-            .find(|p| p.id == id && p.panel.enabled)
+            .find(|p| p.id == id && p.panel.offers_to(surface))
             .ok_or_else(|| Error::NotFound(format!("player {id} is not offered to the panel")))?;
         let run = |pad: Option<(usize, usize)>, cue: usize| {
             // a running cue wins over a paused one
@@ -3109,45 +3151,78 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert!(
-            s.panel_players().is_empty(),
+            s.panel_players(None).is_empty(),
             "nothing is offered by default"
         );
-        assert!(matches!(s.panel_content("p1"), Err(Error::NotFound(_))));
+        assert!(matches!(
+            s.panel_content("p1", None),
+            Err(Error::NotFound(_))
+        ));
         let on = |label: &str, order| PanelCfg {
             enabled: true,
             label: label.into(),
             order,
+            surfaces: Vec::new(),
         };
         s.set_panel("p1", on("  Band ", Some(2))).unwrap();
         s.set_panel("p3", on("", Some(1))).unwrap();
         s.set_panel("p2", on("", None)).unwrap();
-        let ids: Vec<_> = s.panel_players().into_iter().map(|p| p.id).collect();
+        let ids: Vec<_> = s.panel_players(None).into_iter().map(|p| p.id).collect();
         assert_eq!(
             ids,
             ["p3", "p1", "p2"],
             "ordered by the number, the rest after"
         );
-        let p1 = &s.panel_players()[1];
+        let p1 = &s.panel_players(None)[1];
         assert_eq!((p1.label.as_str(), p1.cue_count), ("Band", 2));
         assert_eq!(
-            s.panel_players()[0].label,
+            s.panel_players(None)[0].label,
             "Player p3",
             "no label: the name"
         );
         assert!(s.set_panel("p1", on(&"x".repeat(25), None)).is_err());
         // the cues: the standby one is marked, a running one has a position
-        let c = s.panel_content("p1").unwrap();
+        let c = s.panel_content("p1", None).unwrap();
         assert_eq!(
             c.cues.iter().map(|c| c.state).collect::<Vec<_>>(),
             ["standby", "idle"]
         );
         s.start("p1", Some(1), false).unwrap();
-        let c = s.panel_content("p1").unwrap();
+        let c = s.panel_content("p1", None).unwrap();
         assert_eq!(c.cues[1].state, "playing");
         assert!(c.cues[1].length > 0);
         // Play moves the standby to the cue it started; a running cue shows as playing
         assert_eq!(c.cues[0].state, "idle");
         s.stop("p1").unwrap();
+        // several consoles: a player with names is only seen by those, one without names by all
+        s.set_panel(
+            "p1",
+            PanelCfg {
+                surfaces: vec!["Console A".into(), "console a".into(), " ".into()],
+                ..on("Band", Some(2))
+            },
+        )
+        .unwrap();
+        assert_eq!(s.snapshot().players[0].panel.surfaces, ["Console A"]);
+        let seen = |n: &str| {
+            s.panel_players(Some(n))
+                .into_iter()
+                .map(|p| p.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen("console a"), ["p3", "p1", "p2"]);
+        assert_eq!(seen("B"), ["p3", "p2"], "p1 belongs to console A only");
+        assert!(s.panel_content("p1", Some("B")).is_err());
+        assert!(s.panel_content("p1", Some("Console A")).is_ok());
+        assert!(s
+            .set_panel(
+                "p1",
+                PanelCfg {
+                    surfaces: vec!["bad/name".into()],
+                    ..on("", None)
+                }
+            )
+            .is_err());
         // the setting is part of the show and needs edit mode
         assert!(s.export_show().players[0].panel.enabled);
         s.set_mode(Mode::Show);
