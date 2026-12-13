@@ -167,7 +167,7 @@ The value that is there right after a connect, and every `reboot` message, is on
 
 `GET /fader-start` lists the players with Fader Start switched on: `{"players":[{"player","config","status":{"connected","open","error"}}]}`. The setting is also in the state (`fader`) and in the show.
 
-Not done: the player does not register as an IS-07 receiver in the IS-04 registry and has no IS-05 connection for it; address and source id are set by hand.
+Not done: the player does not register as an IS-07 receiver in the IS-04 registry and has no IS-05 connection for it; address and source id are set by hand (what the NMOS library would need for that: `is07-receiver-request.md`).
 
 ## Stream player
 
