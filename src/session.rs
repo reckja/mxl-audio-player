@@ -597,6 +597,8 @@ pub enum PasswordChange {
 }
 
 struct Player {
+    /// Repeat the list: after the last cue the first one follows.
+    repeat: bool,
     web: WebCfg,
     kind: PlayerKind,
     banks: Vec<Bank>,
@@ -636,6 +638,8 @@ pub struct PlayerState {
     #[serde(default)]
     pub cues: Vec<CueDef>,
     pub standby: usize,
+    /// Repeat the list: after the last cue the first one follows.
+    pub repeat: bool,
     pub state: Transport,
     pub active: Vec<ActiveState>,
     pub timecode: Option<TimecodeState>,
@@ -689,6 +693,8 @@ pub struct ShowPlayer {
     pub cues: Vec<CueDef>,
     #[serde(default)]
     pub standby: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repeat: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timecode: Option<TimecodeCfg>,
     #[serde(default, skip_serializing_if = "is_off")]
@@ -697,6 +703,10 @@ pub struct ShowPlayer {
     pub web: WebCfg,
     #[serde(default, skip_serializing_if = "StreamCfg::is_default")]
     pub stream: StreamCfg,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_off(m: &PanMode) -> bool {
@@ -1013,6 +1023,7 @@ impl Session {
                 name: name.to_string(),
                 cues: Vec::new(),
                 standby: 0,
+                repeat: false,
                 active: Vec::new(),
                 pending: Vec::new(),
                 timecode: None,
@@ -1366,6 +1377,17 @@ impl Session {
         Ok(())
     }
 
+    /// «Repeat list» of a cue-list player (edit mode): when the last cue ends on its own the
+    /// first one starts, and Go on the last cue sets the standby back to the first.
+    pub fn set_repeat(&mut self, id: &str, on: bool) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
+        self.player_mut(id)?.repeat = on;
+        Ok(())
+    }
+
     /// Replace the cue list. All files must be in the clip cache (the API loads
     /// them first) and all outputs must exist.
     pub fn set_cues(&mut self, id: &str, cues: Vec<CueDef>) -> Result<(), Error> {
@@ -1412,6 +1434,7 @@ impl Session {
                     banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
+                    repeat: p.repeat,
                     timecode: p.timecode.clone(),
                     panning: p.panning,
                     web: p.web.clone(),
@@ -1519,6 +1542,7 @@ impl Session {
                         name: p.name.clone(),
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
+                        repeat: p.repeat,
                         active: Vec::new(),
                         pending: Vec::new(),
                         timecode: p.timecode.clone(),
@@ -1673,7 +1697,12 @@ impl Session {
             p.pending.push((index + 1, due));
         }
         p.standby = if advance {
-            (index + 1).min(p.cues.len().saturating_sub(1))
+            // at the end of a repeating list the standby goes back to the top
+            if p.repeat && index + 1 >= p.cues.len() {
+                0
+            } else {
+                (index + 1).min(p.cues.len().saturating_sub(1))
+            }
         } else {
             index
         };
@@ -2337,6 +2366,10 @@ impl Session {
                     if def.after == After::Follow && !def.looping && cue + 1 < p.cues.len() {
                         let wait = Duration::from_millis(u64::from(def.after_wait_ms));
                         p.pending.push((cue + 1, now + wait));
+                    } else if p.repeat && !def.looping && cue + 1 == p.cues.len() {
+                        // the last cue ended on its own: the list starts again at the top
+                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
+                        p.pending.push((0, now + wait));
                     }
                 }
             }
@@ -2409,6 +2442,7 @@ impl Session {
                     banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
+                    repeat: p.repeat,
                     state,
                     active,
                     group: p.group,
@@ -2774,6 +2808,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_repeating_list_starts_again_at_the_top_when_the_last_cue_has_ended() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["short.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![cue("a", "short.wav", "main"), cue("b", "short.wav", "main")],
+        )
+        .unwrap();
+        // without the setting the list ends at the last cue
+        s.start("p1", Some(1), true).unwrap();
+        assert_eq!(s.snapshot().players[0].standby, 1);
+        s.stop("p1").unwrap();
+        s.set_repeat("p1", true).unwrap();
+        assert!(s.snapshot().players[0].repeat);
+        // Go on the last cue sets the standby back to the top
+        s.start("p1", Some(1), true).unwrap();
+        assert_eq!(s.snapshot().players[0].standby, 0);
+        // and when the last cue ends on its own, cue 0 starts
+        wait(|| {
+            s.poll();
+            s.snapshot().players[0].active.iter().any(|a| a.cue == 0)
+        });
+        s.stop("p1").unwrap();
+        // the flag is part of the show and only for cue-list players
+        assert!(s.export_show().players[0].repeat);
+    }
+
+    #[test]
     fn stop_cancels_the_automatic_start() {
         let (mut s, _d, _r) = session();
         load(&s, &["long.wav"]);
@@ -3053,6 +3116,7 @@ mod show_tests {
         show.outputs = vec![out("main", 2), out("aux", 1), out("extra", 6)];
         show.players[0].name = "Renamed".into();
         show.players.push(ShowPlayer {
+            repeat: false,
             panning: PanMode::Off,
             web: WebCfg::default(),
             stream: StreamCfg::default(),

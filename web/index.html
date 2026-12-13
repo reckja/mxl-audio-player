@@ -1317,7 +1317,7 @@ function createCard(p) {
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: when the last cue ends the first one starts again">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
@@ -1628,6 +1628,8 @@ function paintMon(c, p) {
   if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt($('.mt', m), p.monitoring ? String(p.monitoring) : ''); }
   if (l) { l.setAttribute('aria-pressed', String(!!p.live_mute)); l.classList.toggle('on', !!p.live_mute); }
   c.el.classList.toggle('livemuted', !!p.live_mute);
+  const rp = c.el.querySelector('[data-act=repeat]');
+  if (rp) { rp.setAttribute('aria-pressed', String(!!p.repeat)); const rt = (p.repeat ? '✓ ' : '') + tr('Repeat list'); if (rp.textContent !== rt) rp.textContent = rt; }
 }
 function paintPlayer(c, p, full) {
   c.el.style.setProperty('--pc', playerColor(p.id));
@@ -1756,6 +1758,7 @@ host.addEventListener('click', async e => {
     case 'livemute': return done(call('PUT', base + '/live-mute', { on: !p.live_mute }));
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
+    case 'repeat': closePMenus(); return done(call('PUT', base + '/repeat', { on: !p.repeat }));
     case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
     case 'rename': {
@@ -4868,6 +4871,8 @@ const DE = {
   "Timecode active": "Timecode aktiv",
   "Timecode keeps running": "Timecode läuft weiter",
   "Delay (s)": "Verzögerung (s)",
+  "Repeat list": "Liste wiederholen",
+  "Repeat the list: when the last cue ends the first one starts again": "Liste wiederholen: wenn der letzte Cue endet, startet wieder der erste",
   "Start delay (ms)": "Startverzögerung (ms)",
   "Split at cursor": "Am Cursor teilen",
   "The layer starts this long after the start of the cue (silence in front of it)": "Der Layer startet so lange nach dem Cue-Start (davor ist Stille)",
