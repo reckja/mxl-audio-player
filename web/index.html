@@ -686,6 +686,38 @@ button.lm.on{background:#d3342b;border-color:#ff7a70;color:#fff;font-weight:600}
 .pagemode main { padding: 8px; }
 .pagemode #players, html.pagemode body.fixedgrid #players { min-height: calc(100vh - 16px); height: calc(100vh - 16px); }
 html.pagemode body.fixedgrid main { padding: 8px; }
+
+/* ---------- desktop: the header is a slim bar on the right, everything stacked (more height for the players) ---------- */
+@media (min-width:901px){
+  body{grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr)}
+  #learnBar,#timingWarn{grid-column:2}
+  #work{grid-column:2;grid-row:3}
+  #meters{grid-column:3;grid-row:1 / span 3;width:272px;flex-direction:column;align-items:stretch;gap:8px;overflow-x:hidden;overflow-y:auto;border-top:0;border-left:1px solid var(--line);padding:10px 10px max(8px,env(safe-area-inset-bottom))}
+  #meters .mframe{width:100%;padding:6px 8px}
+    #meters .mgrp{width:auto;max-width:100%}
+  #meters .mgrp .ml,#meters .mroute{max-width:100%}
+  #meters .mscale{display:none}
+  #meters .mframe>.mfb{flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:8px 14px}
+  #top,body.fixedgrid #top{grid-column:1;grid-row:1 / span 3;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:8px;width:84px;padding:12px 8px;
+    padding-left:max(8px,env(safe-area-inset-left));overflow-y:auto;overflow-x:hidden;border-bottom:0;border-right:1px solid var(--line)}
+  #top::before{right:auto;bottom:0;width:4px;height:auto}
+  #top .brand{flex-direction:column;align-items:center;margin:0;gap:2px;text-align:center}
+  #top .brand b{font-size:17px;letter-spacing:.02em;text-transform:none}
+  #top .brand span{font-size:10px;letter-spacing:.04em}
+  #top .seg{flex-direction:column}
+  #top .seg button,body.fixedgrid #top .seg button{min-width:0;width:100%;padding:0 4px;font-size:12px}
+  #top #panic{min-width:0;width:100%;min-height:56px}
+  #top .spacer{display:block;flex:1 1 0;min-height:4px}
+  #top #conn{justify-content:center;font-size:10px}
+  #top #conn span{display:none}
+  #top #tools>button,#top>#btnLib,body.fixedgrid #top button.icon{width:100%;min-width:0}
+  #top #tools>button,#top>#btnLib{padding:0}
+  #top #tools #themeSwitch,#top #langSwitch{flex-direction:row;width:100%}
+  #top #themeSwitch button{flex:1;min-width:0;padding:0}
+  #top #monVol{width:100%}
+  #top #monCount{text-align:center}
+  #top #btnMenu{display:none}
+}
 </style>
 </head>
 <body class="edit">
@@ -694,7 +726,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
 <div id="learnBar"><b>Learn mode</b><span id="learnMsg">Click a control (Go, Play, pad, Panic, level, Mute …).</span><button id="learnEnd">Done (Esc)</button></div>
 <div id="timingWarn" role="alert" hidden>Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).</div>
 <header id="top">
-  <div class="brand"><b>MXL Audio Player</b><span id="modeNote"></span></div>
+  <div class="brand" title="MXL Audio Player"><b>aPlay</b><span id="modeNote"></span></div>
   <div class="seg" id="modeSwitch" role="group" aria-label="Operating mode">
     <button data-mode="edit" aria-pressed="true">Edit</button>
     <button data-mode="show" aria-pressed="false">Show</button>
@@ -3918,6 +3950,9 @@ function renderMeterGroups() {
   if (!S.outputs.length) { meterBox.innerHTML = '<span class="none">No outputs</span>'; return; }
   const scale = [0, -12, -24, -40, -60];
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
+  const bar = '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>';
+  const rows = (n, names) => `<div class="mbars">${bar.repeat(n)}</div>
+      <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
   // One frame per player, tinted with its colour: every output goes into the frame of its first player.
   // Outputs that more players use show a dot for each of them; outputs nobody uses are not shown.
   const frames = new Map();
@@ -3941,8 +3976,7 @@ function renderMeterGroups() {
     const dots = us.length > 1 ? us.map(p => `<i class="pdot" style="background:${playerColor(p.id)}" title="${esc(p.name)}"></i>`).join('') : '';
     g.title = us.length ? `${o.label}: ${us.map(p => p.name).join(', ')}` : o.label;
     g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${dots}${esc(o.label)}</div>
-      <div class="mbars">${Array.from({ length: o.channels }, () => '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>').join('')}</div>
-      <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: o.channels }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>
+      ${rows(o.channels, names)}
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
     addMeter(o.key, g);
     frameOf(us[0]).body.appendChild(g);
@@ -3959,8 +3993,7 @@ function renderMeterGroups() {
     g.className = 'mgrp';
     g.title = `${p.name}: stream audio`;
     g.innerHTML = `<div class="ml" translate="no">Stream</div>
-      <div class="mbars">${'<div class="mbar"><div class="mask"></div><div class="pk"></div></div>'.repeat(2)}</div>
-      <div class="mch"><span>L</span><span>R</span></div>`;
+      ${rows(2, ['L', 'R'])}`;
     addMeter('stream:' + p.id, g);
     const f = frameOf(p);
     f.body.insertBefore(g, f.body.firstChild);

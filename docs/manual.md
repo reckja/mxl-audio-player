@@ -2,7 +2,9 @@
 
 This page explains the symbols and colours of the web UI. Every symbol also has a tooltip: hold the pointer over it. On small screens the header buttons sit behind the menu button and show their names there. The icons of the header are from [Lucide](https://lucide.dev) (ISC licence, see `THIRD_PARTY_NOTICES.md`).
 
-## Header
+## Header (left bar on wide screens)
+
+On screens 901 px wide or more the header is a slim bar on the left: the name aPlay (the full name MXL Audio Player is its tooltip), Edit/Show, Panic, then the icon buttons one below the other. Narrow screens use the menu button.
 
 | Symbol | Name | What it does |
 | --- | --- | --- |
@@ -99,7 +101,7 @@ The list scrolls so that the running cue is in the second place and the next cue
 | Two thin bars | Level of the stream audio, left and right: proof that audio arrives |
 | Status | Stopped, Connecting, Buffering, Playing, or «stream missing» with the reason. A lost connection reconnects by itself |
 
-## Meter bridge (bottom)
+## Meter bridge (right side, at the bottom on narrow screens)
 
 One frame per player, in the colour of the player. The top bar of the player card has the same colour, so you see which meters belong to which player.
 
