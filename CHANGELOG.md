@@ -5,6 +5,8 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Changed
+- Meter bridge: no «Not used» frame any more; an output that no player uses has no meter.
+- Monitor: while you listen, a volume slider appears next to the headphones button. It sets the volume in this browser only and is remembered there.
 - Learn is a piano keyboard icon (a bit larger). New `docs/manual.md`: what every symbol and colour of the UI means.
 - The Monitor button of every player is a headphones icon (the number of listeners stays next to it); Learn has a keyboard-and-music icon.
 - The cue list puts the running cue in the second place (the cue before it on top) when that and the next cue fit in the list; with less room the running cue is on top. The next cue is always in view.
