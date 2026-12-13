@@ -1,10 +1,14 @@
-//! Fader Start over NMOS IS-07 (Event & Tally): a player listens to one boolean (or number) event
+//! Fader Start over NMOS IS-07 or TSL UMD tally (Event & Tally): a player listens to one boolean (or number) event
 //! source, for example the fader of an audio mixer channel, and starts, pauses or stops when it
 //! opens or closes.
 //!
 //! The player is the WebSocket client of the IS-07 sender: it subscribes to the source, answers with
 //! the health command and reconnects when the connection drops. The state it finds right after a
 //! connect is only the starting point; it never starts or stops a player. Plain `ws://` only.
+//!
+//! With the source `tsl` the player listens on a UDP and TCP port for TSL UMD 3.1 and 5.0 packets and
+//! follows one tally lamp of one display. Players may share a port. The first state that arrives
+//! is the starting point, like the first IS-07 value.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,6 +42,17 @@ pub enum OnClose {
     None,
 }
 
+/// Where the fader state comes from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// NMOS IS-07 event source (the player is the WebSocket client).
+    #[default]
+    Is07,
+    /// TSL UMD tally packets (the player listens).
+    Tsl,
+}
+
 /// The Fader Start setting of one player.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FaderCfg {
@@ -56,6 +71,23 @@ pub struct FaderCfg {
     /// Number events: the fader counts as open above this value.
     #[serde(default)]
     pub threshold: f64,
+    #[serde(default)]
+    pub source: Source,
+    /// TSL: UDP and TCP port to listen on.
+    #[serde(default)]
+    pub tsl_port: u16,
+    /// TSL 5.0 screen (3.1 has none).
+    #[serde(default)]
+    pub tsl_screen: u16,
+    /// TSL: display index (5.0) or address (3.1).
+    #[serde(default)]
+    pub tsl_index: u16,
+    /// TSL: the lamp that means «open»: 0 any, 1 to 4 (3.1: tally 1 to 4; 5.0: 1 right hand, 2 left hand, 3 text).
+    #[serde(default)]
+    pub tsl_lamp: u8,
+    /// TSL 5.0: the colours that count as lit.
+    #[serde(default)]
+    pub tsl_colour: crate::tsl::Colour,
 }
 
 impl FaderCfg {
@@ -71,6 +103,18 @@ impl FaderCfg {
             return Err("the threshold must be a number".into());
         }
         if !self.enabled {
+            return Ok(self);
+        }
+        if self.source == Source::Tsl {
+            if self.tsl_port == 0 {
+                return Err("the TSL port must be 1 to 65535".into());
+            }
+            if self.tsl_screen == 0xFFFF || self.tsl_index == 0xFFFF {
+                return Err("the TSL screen and index are 0 to 65534".into());
+            }
+            if self.tsl_lamp > 4 {
+                return Err("the TSL lamp is 0 (any) or 1 to 4".into());
+            }
             return Ok(self);
         }
         let rest = self.url.strip_prefix("ws://").ok_or_else(|| {
@@ -193,12 +237,14 @@ impl Edge {
 pub type Sink = Arc<dyn Fn(&str, &FaderCfg, bool) + Send + Sync>;
 
 type StatusMap = Arc<Mutex<HashMap<String, FaderStatus>>>;
+type Ports = Arc<Mutex<HashMap<u16, tokio::sync::broadcast::Sender<crate::tsl::Display>>>>;
 
 /// The connections of all players with Fader Start.
 pub struct FaderHub {
     tasks: Mutex<HashMap<String, (FaderCfg, JoinHandle<()>)>>,
     status: StatusMap,
     sink: OnceLock<Sink>,
+    ports: Ports,
 }
 
 impl Default for FaderHub {
@@ -213,6 +259,7 @@ impl FaderHub {
             tasks: Mutex::new(HashMap::new()),
             status: Arc::new(Mutex::new(HashMap::new())),
             sink: OnceLock::new(),
+            ports: Arc::default(),
         }
     }
 
@@ -260,12 +307,22 @@ impl FaderHub {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(id.clone(), FaderStatus::default());
-            let h = rt.spawn(run(
-                id.clone(),
-                cfg.clone(),
-                self.status.clone(),
-                sink.clone(),
-            ));
+            let h = if cfg.source == Source::Tsl {
+                rt.spawn(run_tsl(
+                    id.clone(),
+                    cfg.clone(),
+                    self.status.clone(),
+                    sink.clone(),
+                    self.ports.clone(),
+                ))
+            } else {
+                rt.spawn(run(
+                    id.clone(),
+                    cfg.clone(),
+                    self.status.clone(),
+                    sink.clone(),
+                ))
+            };
             tasks.insert(id, (cfg, h));
         }
     }
@@ -305,6 +362,128 @@ async fn run(id: String, cfg: FaderCfg, status: StatusMap, sink: Sink) {
             (wait * 2).min(10)
         };
         tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
+}
+
+/// Listens on `port` (UDP and TCP) as long as someone follows it; returns a receiver of the displays.
+async fn ensure_port(
+    ports: &Ports,
+    port: u16,
+) -> Result<tokio::sync::broadcast::Receiver<crate::tsl::Display>, String> {
+    use tokio::net::{TcpListener, UdpSocket};
+    if let Some(tx) = ports.lock().unwrap_or_else(|e| e.into_inner()).get(&port) {
+        return Ok(tx.subscribe());
+    }
+    let udp = UdpSocket::bind(("0.0.0.0", port))
+        .await
+        .map_err(|e| format!("cannot listen on UDP port {port}: {e}"))?;
+    let tcp = TcpListener::bind(("0.0.0.0", port))
+        .await
+        .map_err(|e| format!("cannot listen on TCP port {port}: {e}"))?;
+    let (tx, rx) = tokio::sync::broadcast::channel(256);
+    {
+        let mut m = ports.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(other) = m.get(&port) {
+            return Ok(other.subscribe());
+        }
+        m.insert(port, tx.clone());
+    }
+    let ports = ports.clone();
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 2048];
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                r = udp.recv_from(&mut buf) => {
+                    if let Ok((n, _)) = r {
+                        for d in crate::tsl::parse_packet(&buf[..n]) {
+                            let _ = tx.send(d);
+                        }
+                    }
+                }
+                r = tcp.accept() => {
+                    if let Ok((conn, _)) = r {
+                        tokio::spawn(tsl_connection(conn, tx.clone()));
+                    }
+                }
+                _ = tick.tick() => {
+                    let mut m = ports.lock().unwrap_or_else(|e| e.into_inner());
+                    if tx.receiver_count() == 0 {
+                        m.remove(&port);
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    Ok(rx)
+}
+
+async fn tsl_connection(
+    mut conn: tokio::net::TcpStream,
+    tx: tokio::sync::broadcast::Sender<crate::tsl::Display>,
+) {
+    use tokio::io::AsyncReadExt;
+    let mut dec = crate::tsl::StreamDecoder::default();
+    let mut buf = [0u8; 1024];
+    loop {
+        match tokio::time::timeout(Duration::from_secs(1), conn.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => return,
+            Ok(Ok(n)) => {
+                for p in dec.feed(&buf[..n]) {
+                    for d in crate::tsl::parse_packet(&p) {
+                        let _ = tx.send(d);
+                    }
+                }
+            }
+            Err(_) => {
+                if tx.receiver_count() == 0 {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// A player that follows a TSL tally lamp, until the task is aborted.
+async fn run_tsl(id: String, cfg: FaderCfg, status: StatusMap, sink: Sink, ports: Ports) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let mut rx = match ensure_port(&ports, cfg.tsl_port).await {
+            Ok(rx) => rx,
+            Err(e) => {
+                set_status(&status, &id, |s| {
+                    s.connected = false;
+                    s.error = Some(e);
+                });
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        set_status(&status, &id, |s| {
+            s.connected = true;
+            s.error = None;
+            s.open = None;
+        });
+        let mut edge = Edge::default();
+        loop {
+            match rx.recv().await {
+                Ok(d) => {
+                    let Some(open) =
+                        d.open_for(cfg.tsl_screen, cfg.tsl_index, cfg.tsl_lamp, cfg.tsl_colour)
+                    else {
+                        continue;
+                    };
+                    let act = edge.feed(Kind::State, open);
+                    set_status(&status, &id, |s| s.open = edge.last());
+                    if let Some(open) = act {
+                        sink(&id, &cfg, open);
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            }
+        }
     }
 }
 
@@ -566,6 +745,101 @@ mod tests {
             [("p1".to_string(), true), ("p1".to_string(), false)]
         );
         // the player leaves the list: the connection ends and the status goes
+        hub.sync(Vec::new());
+        assert!(hub.status().is_empty());
+    }
+
+    #[test]
+    fn the_tsl_setting_is_checked() {
+        let tsl = |f: fn(&mut FaderCfg)| {
+            let mut c = FaderCfg {
+                enabled: true,
+                source: Source::Tsl,
+                tsl_port: 20000,
+                ..Default::default()
+            };
+            f(&mut c);
+            c.checked()
+        };
+        assert!(tsl(|_| {}).is_ok(), "no address or source id needed");
+        assert!(tsl(|c| c.tsl_port = 0).is_err());
+        assert!(tsl(|c| c.tsl_index = 0xFFFF).is_err());
+        assert!(tsl(|c| c.tsl_screen = 0xFFFF).is_err());
+        assert!(tsl(|c| c.tsl_lamp = 5).is_err());
+    }
+
+    #[tokio::test]
+    async fn two_players_follow_their_displays_on_one_tsl_port() {
+        use tokio::io::AsyncWriteExt;
+        let port = {
+            let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            s.local_addr().unwrap().port()
+        };
+        let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+        let hub = FaderHub::new();
+        let s = seen.clone();
+        hub.set_sink(Arc::new(move |id, _cfg, open| {
+            s.lock().unwrap().push((id.into(), open))
+        }));
+        let cfg = |index: u16| FaderCfg {
+            enabled: true,
+            source: Source::Tsl,
+            tsl_port: port,
+            tsl_screen: 1,
+            tsl_index: index,
+            tsl_lamp: 1,
+            ..Default::default()
+        };
+        hub.sync(vec![("a".into(), cfg(3)), ("b".into(), cfg(4))]);
+        let udp = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let to = format!("127.0.0.1:{port}");
+        let send = |lamp_a: u8, lamp_b: u8| {
+            crate::tsl::build_v50(1, &[(3, lamp_a, 0, 0), (4, lamp_b, 0, 0)])
+        };
+        // wait until both players listen, then the first packet is only the starting point
+        for _ in 0..250 {
+            udp.send_to(&send(0, 0), &to).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let st = hub.status();
+            if st.get("a").is_some_and(|s| s.open == Some(false))
+                && st.get("b").is_some_and(|s| s.open == Some(false))
+            {
+                break;
+            }
+        }
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "the starting point never acts"
+        );
+        assert!(hub.status()["a"].connected);
+        // fader 3 opens (red), then closes; fader 4 stays
+        udp.send_to(&send(1, 0), &to).await.unwrap();
+        udp.send_to(&send(0, 0), &to).await.unwrap();
+        // fader 4 opens (green) over TCP with a framed 5.0 packet
+        for _ in 0..250 {
+            if seen.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let mut tcp = tokio::net::TcpStream::connect(&to).await.unwrap();
+        tcp.write_all(&crate::tsl::frame_v50(&send(0, 2)))
+            .await
+            .unwrap();
+        for _ in 0..250 {
+            if seen.lock().unwrap().len() >= 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                ("a".to_string(), true),
+                ("a".to_string(), false),
+                ("b".to_string(), true)
+            ]
+        );
         hub.sync(Vec::new());
         assert!(hub.status().is_empty());
     }

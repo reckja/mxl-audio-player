@@ -26,4 +26,5 @@ pub mod session;
 pub mod state;
 pub mod stream;
 pub mod timing;
+pub mod tsl;
 pub mod widgets;
