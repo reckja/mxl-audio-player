@@ -168,6 +168,9 @@ body.show #top{background:var(--show-head)}
 #top button .bl,.toolbar #btnAddPlayer .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #top #tools>button,#top>#btnLib{min-width:38px;padding:0 9px;gap:6px}
 #top button .i{width:19px;height:19px}
+button[data-act=mon]{gap:5px}
+button[data-act=mon] .i{width:18px;height:18px}
+button[data-act=mon] .mt:empty{display:none}
 .toolbar #btnAddPlayer{gap:6px}
 .toolbar #btnAddPlayer .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
 @media (max-width:900px){#top.open #tools .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
@@ -702,7 +705,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="bl">Monitor</span></button>
     <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="m8 6 4-4 4 4" /> <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" /> <path d="m20 22-5-5" /></svg><span class="bl">Downmix</span></button>
     <span id="monCount" hidden title="Browsers currently listening live"></span>
-    <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M14 4.1 12 6" /> <path d="m5.1 8-2.9-.8" /> <path d="m6 12-1.9 2" /> <path d="M7.2 2.2 8 5.1" /> <path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z" /></svg><span class="bl">Learn</span></button>
+    <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2" /> <path d="M6 8h4" /> <path d="M14 8h.01" /> <path d="M18 8h.01" /> <path d="M2 12h20" /> <path d="M6 12v4" /> <path d="M10 12v4" /> <path d="M14 12v4" /> <path d="M18 12v4" /></svg><span class="bl">Learn</span></button>
     <button id="btnControls" title="MIDI and keyboard assignments"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Controls</span></button>
     <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg><span class="bl">Waveform</span></button>
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
@@ -1238,7 +1241,7 @@ function createCard(p) {
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Pan</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
@@ -1553,7 +1556,7 @@ function paintMon(c, p) {
   const m = $('[data-act=mon]', c.el), l = $('[data-act=livemute]', c.el);
   const vw = $('[data-r=viewers]', c.el);
   if (vw) { vw.hidden = !p.viewers; txt(vw, '⌂ ' + (p.viewers || 0)); }
-  if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt(m, 'Monitor' + (p.monitoring ? ' · ' + p.monitoring : '')); }
+  if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt($('.mt', m), p.monitoring ? String(p.monitoring) : ''); }
   if (l) { l.setAttribute('aria-pressed', String(!!p.live_mute)); l.classList.toggle('on', !!p.live_mute); }
   c.el.classList.toggle('livemuted', !!p.live_mute);
 }
@@ -1622,13 +1625,19 @@ function followRunning(c, p) {
   const editing = p.cues.some((_, i) => ui.expanded.has(p.id + '#' + i)) || c.el.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
   if (editing) return;
   const running = p.active.filter(a => a.pad == null).map(a => a.cue);
-  const top = running.length ? Math.min(...running) : p.standby;
-  const key = top + ':' + p.standby + ':' + p.cues.length;
+  const cur = running.length ? Math.min(...running) : p.standby;
+  const key = cur + ':' + p.standby + ':' + p.cues.length + ':' + (c.refs.cues.clientHeight >> 3);
   if (key === c.scrollKey) return;
   c.scrollKey = key;
-  const box = c.refs.cues, row = c.rows && c.rows[top];
+  const box = c.refs.cues, rows = c.rows || [], row = rows[cur];
   if (!row) return;
-  const y = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  const at = r => r.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  // The running cue sits in the second place, with the cue before it on top, as long as that and the
+  // next cue both fit in the list; with less room the running cue is on top. The next one is always in view.
+  const prev = rows[cur - 1], next = rows[Math.max(cur + 1, p.standby > cur ? p.standby : cur + 1)] || rows[cur + 1];
+  const endOf = r => at(r) + r.offsetHeight;
+  const fits = prev && next && endOf(next) - at(prev) <= box.clientHeight;
+  const y = fits ? at(prev) : at(row);
   box.scrollTo({ top: y, behavior: 'smooth' });
 }
 
@@ -2063,7 +2072,7 @@ function createCw(p) {
       <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div><div class="cwedit edit-only" data-r="bankedit"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="tcset" title="Set up timecode and LTC output">TC</button>
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
@@ -2089,7 +2098,7 @@ function createStream(p) {
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)">Monitor</button>
+      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web</button>
       <button class="icon lock" data-act="rename" title="Rename">${ic('edit')}</button>

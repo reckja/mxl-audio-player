@@ -5,6 +5,8 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Changed
+- The Monitor button of every player is a headphones icon (the number of listeners stays next to it); Learn has a keyboard-and-music icon.
+- The cue list puts the running cue in the second place (the cue before it on top) when that and the next cue fit in the list; with less room the running cue is on top. The next cue is always in view.
 - Header: the buttons (Library, Monitor, Downmix, Learn, Controls, Waveform, Export show, Load show, Outputs / Apply, + Player) are icons from the open-source set Lucide (ISC); the name stays as tooltip and shows in the menu of small screens. Controls has a gear. The language switch (EN/DE) moved into the Controls dialog, so the header fits one row.
 - The symbols for loop, solo, auto-continue and auto-follow sit at the end of the grey line of a cue (after the layers and outputs).
 
