@@ -763,9 +763,6 @@ pub struct ActiveState {
 pub struct PlayerState {
     pub id: String,
     pub name: String,
-    /// From the platform configuration: not to be deleted or renamed.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub locked: bool,
     pub kind: PlayerKind,
     pub banks: Vec<Bank>,
     #[serde(default)]
@@ -793,9 +790,6 @@ pub struct PlayerState {
 pub struct Snapshot {
     pub mode: Mode,
     pub outputs: Vec<OutputDef>,
-    /// Keys of the outputs that come from the platform configuration (locked).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub locked_outputs: Vec<String>,
     /// The main LTC is muted («LTC stumm»).
     pub ltc_mute: bool,
     pub players: Vec<PlayerState>,
@@ -909,10 +903,6 @@ pub struct Session {
     mode: Mode,
     players: BTreeMap<String, Player>,
     next_voice: u64,
-    /// Players and outputs from the platform configuration (`PLAYERS_JSON`, D13).
-    seeds: Vec<crate::seed::PlayerSeed>,
-    locked_players: std::collections::BTreeSet<String>,
-    locked_outputs: std::collections::BTreeSet<String>,
 }
 
 impl Session {
@@ -924,54 +914,26 @@ impl Session {
             mode: Mode::Edit,
             players: BTreeMap::new(),
             next_voice: 1,
-            seeds: Vec::new(),
-            locked_players: Default::default(),
-            locked_outputs: Default::default(),
         }
     }
 
-    /// Players and outputs of the platform configuration: makes what is missing and locks it.
-    /// Returns what it made, as lines for the log. Works in show mode too (at start-up).
-    pub fn provision(&mut self, seeds: Vec<crate::seed::PlayerSeed>) -> Result<Vec<String>, Error> {
-        self.seeds = seeds;
-        self.reprovision()
-    }
-
-    fn reprovision(&mut self) -> Result<Vec<String>, Error> {
+    /// The start configuration of a new production (`PLAYERS_JSON`, D13): makes the players and
+    /// outputs that are missing, with the keys, labels and NMOS ids of the web UI. Afterwards
+    /// everything can be changed like any other player. Returns what it made, for the log.
+    pub fn provision(&mut self, seeds: &[crate::seed::PlayerSeed]) -> Result<Vec<String>, Error> {
         let mode = std::mem::replace(&mut self.mode, Mode::Edit);
-        let r = self.provision_now();
+        let r = self.provision_now(seeds);
         self.mode = mode;
         r
     }
 
-    fn provision_now(&mut self) -> Result<Vec<String>, Error> {
+    fn provision_now(&mut self, seeds: &[crate::seed::PlayerSeed]) -> Result<Vec<String>, Error> {
         let mut log = Vec::new();
-        self.locked_players.clear();
-        self.locked_outputs.clear();
-        let seeds = self.seeds.clone();
-        let mut usable = Vec::new();
-        for seed in &seeds {
-            match self.players.get(&seed.id).map(|p| p.kind) {
-                None => {
-                    self.create_player_of(&seed.id, &seed.name, seed.kind)?;
-                    log.push(format!("made player {} ({:?})", seed.id, seed.name));
-                }
-                Some(kind) if kind != seed.kind => {
-                    log.push(format!(
-                        "player {} exists with another kind: it stays as it is and is not locked",
-                        seed.id
-                    ));
-                    continue;
-                }
-                Some(_) => {
-                    if self.players[&seed.id].name != seed.name {
-                        self.player_mut(&seed.id)?.name = seed.name.clone();
-                        log.push(format!("player {} is named {:?}", seed.id, seed.name));
-                    }
-                }
+        for seed in seeds {
+            if !self.players.contains_key(&seed.id) {
+                self.create_player_of(&seed.id, &seed.name, seed.kind)?;
+                log.push(format!("made player {} ({:?})", seed.id, seed.name));
             }
-            self.locked_players.insert(seed.id.clone());
-            usable.push(seed);
         }
         // outputs without a player (from before 0.2.0) that nobody uses are dropped: every output
         // has an owner now
@@ -990,7 +952,7 @@ impl Session {
             log.push(format!("dropped {dropped} output(s) without a player"));
         }
         let mut added = 0;
-        for seed in &usable {
+        for seed in seeds {
             for (kind, need) in Self::kinds_needed(seed) {
                 let have = wanted
                     .iter()
@@ -1016,23 +978,6 @@ impl Session {
             self.apply_player_outputs(wanted)?;
             log.push(format!("made {added} output(s)"));
         }
-        // the first outputs of each kind, by key, are the ones of the platform
-        let defs = self.backend.defs();
-        for seed in &usable {
-            for (kind, need) in Self::kinds_needed(seed) {
-                let mut keys: Vec<&String> = defs
-                    .iter()
-                    .filter(|d| {
-                        d.player.as_deref() == Some(seed.id.as_str())
-                            && d.kind.as_deref() == Some(kind.as_str())
-                    })
-                    .map(|d| &d.key)
-                    .collect();
-                keys.sort();
-                self.locked_outputs
-                    .extend(keys.into_iter().take(need).cloned());
-            }
-        }
         Ok(log)
     }
 
@@ -1045,12 +990,6 @@ impl Session {
             }
         }
         v
-    }
-
-    fn locked_message(what: &str) -> Error {
-        Error::Conflict(format!(
-            "{what} comes from the platform configuration (PLAYERS_JSON) and cannot be changed here"
-        ))
     }
 
     pub fn shared(&self) -> Arc<crate::engine::Shared> {
@@ -1135,23 +1074,6 @@ impl Session {
     /// uses cannot go.
     pub fn apply_outputs(&mut self, wanted: &[OutputDef]) -> Result<ApplyReport, Error> {
         self.need_edit()?;
-        let have = self.backend.defs();
-        for key in &self.locked_outputs {
-            let (old, new) = (
-                have.iter().find(|d| &d.key == key),
-                wanted.iter().find(|d| &d.key == key),
-            );
-            if let (Some(old), new) = (old, new) {
-                let same = new.is_some_and(|n| {
-                    n.player == old.player
-                        && (n.channels == 0 || n.channels == old.channels)
-                        && (n.kind.is_none() || n.kind == old.kind)
-                });
-                if !same {
-                    return Err(Self::locked_message(&format!("the output {:?}", old.label)));
-                }
-            }
-        }
         for p in self.players.values() {
             for cue in p.all_cues() {
                 for l in &cue.layers {
@@ -1331,9 +1253,6 @@ impl Session {
 
     pub fn rename_player(&mut self, id: &str, name: &str) -> Result<(), Error> {
         self.need_edit()?;
-        if self.locked_players.contains(id) && self.player(id)?.name != name {
-            return Err(Self::locked_message(&format!("the player {id:?}")));
-        }
         let old = std::mem::replace(&mut self.player_mut(id)?.name, name.to_string());
         if let Err(e) = self.relabel_outputs() {
             self.player_mut(id)?.name = old;
@@ -1344,9 +1263,6 @@ impl Session {
 
     pub fn delete_player(&mut self, id: &str) -> Result<(), Error> {
         self.need_edit()?;
-        if self.locked_players.contains(id) {
-            return Err(Self::locked_message(&format!("the player {id:?}")));
-        }
         let voices: Vec<u64> = self.player(id)?.active.iter().map(|a| a.voice).collect();
         for voice in voices {
             self.send(Command::Stop { id: voice })?;
@@ -2027,7 +1943,6 @@ impl Session {
             ));
         }
         let old = std::mem::take(&mut self.players);
-        let kept = std::mem::take(&mut self.locked_outputs);
         match self.apply_outputs(&show.outputs) {
             Ok(report) => {
                 let mut show = show;
@@ -2040,15 +1955,10 @@ impl Session {
                 }
                 self.install_players(&show);
                 self.mode = show.mode;
-                // what the platform configuration lists is there again
-                if let Err(e) = self.reprovision() {
-                    tracing::warn!("platform players after loading a show: {e}");
-                }
                 Ok(report)
             }
             Err(e) => {
                 self.players = old;
-                self.locked_outputs = kept;
                 Err(e)
             }
         }
@@ -2998,7 +2908,6 @@ impl Session {
                 PlayerState {
                     id: id.clone(),
                     name: p.name.clone(),
-                    locked: self.locked_players.contains(id),
                     kind: p.kind,
                     banks: p.banks.clone(),
                     cues: p.cues.clone(),
@@ -3060,7 +2969,6 @@ impl Session {
         Snapshot {
             mode: self.mode,
             outputs: self.backend.defs(),
-            locked_outputs: self.locked_outputs.iter().cloned().collect(),
             ltc_mute: self.ltc_muted(),
             players,
         }
@@ -5004,7 +4912,7 @@ mod platform_tests {
     #[test]
     fn players_and_outputs_are_made_with_the_keys_of_the_ui_and_made_only_once() {
         let (mut s, _d, _r) = session();
-        let log = s.provision(seeds()).unwrap();
+        let log = s.provision(&seeds()).unwrap();
         assert!(log.iter().any(|l| l.contains("made player p1")), "{log:?}");
         assert!(log.iter().any(|l| l.contains("dropped 2")), "{log:?}");
         assert_eq!(
@@ -5016,121 +4924,46 @@ mod platform_tests {
                 ("p1/stereo-1".into(), "Player 1 Stereo".into()),
             ]
         );
-        let snap = s.snapshot();
-        assert!(snap.players.iter().all(|p| p.locked));
-        assert_eq!(snap.locked_outputs.len(), 4);
         let ch = |k: &str| s.outputs().iter().find(|o| o.key == k).unwrap().channels;
         assert_eq!((ch("p1/5-1-1"), ch("p1/stereo-1")), (6, 2));
-        // a second start with the same list changes nothing
-        let again = s.provision(seeds()).unwrap();
+        let again = s.provision(&seeds()).unwrap();
         assert!(again.is_empty(), "{again:?}");
         assert_eq!(keys(&s).len(), 4);
     }
 
     #[test]
-    fn what_the_platform_lists_is_locked_but_more_can_be_added() {
+    fn afterwards_everything_can_be_changed_like_any_player() {
         let (mut s, _d, _r) = session();
-        s.provision(seeds()).unwrap();
-        for e in [s.delete_player("p1"), s.rename_player("p1", "Other")] {
-            assert!(matches!(e, Err(Error::Conflict(m)) if m.contains("PLAYERS_JSON")));
-        }
-        s.rename_player("p1", "Player 1").unwrap();
-        // an output of the platform may not go or change its kind
+        s.provision(&seeds()).unwrap();
+        s.rename_player("p1", "Band").unwrap();
+        assert!(keys(&s).iter().any(|(_, l)| l == "Band 5.1"));
+        // change the outputs of the player: remove the 5.1, add a 7.1
         let mut wanted = s.outputs();
-        wanted.retain(|o| o.key != "p1/stereo-1");
-        assert!(matches!(
-            s.apply_player_outputs(wanted),
-            Err(Error::Conflict(_))
-        ));
-        let mut wanted = s.outputs();
-        wanted
-            .iter_mut()
-            .find(|o| o.key == "p1/stereo-1")
-            .unwrap()
-            .kind = Some("mono".into());
-        wanted
-            .iter_mut()
-            .find(|o| o.key == "p1/stereo-1")
-            .unwrap()
-            .channels = 0;
-        assert!(s.apply_player_outputs(wanted).is_err());
-        // more outputs and more players are fine; the extra output can go again
-        s.create_player_of("extra", "Extra", PlayerKind::Cuelist)
-            .unwrap();
-        let mut wanted = s.outputs();
+        wanted.retain(|o| o.key != "p1/5-1-1");
         wanted.push(OutputDef {
             key: String::new(),
             label: String::new(),
             channels: 0,
             ltc: None,
             player: Some("p1".into()),
-            kind: Some("mono".into()),
+            kind: Some("7.1".into()),
         });
-        s.apply_player_outputs(wanted.clone()).unwrap();
-        assert_eq!(s.outputs().len(), 5);
-        let mut wanted = s.outputs();
-        wanted.retain(|o| o.kind.as_deref() != Some("mono"));
         s.apply_player_outputs(wanted).unwrap();
-        s.delete_player("extra").unwrap();
-        assert_eq!(s.outputs().len(), 4);
-    }
-
-    #[test]
-    fn a_player_that_leaves_the_list_becomes_a_normal_player_and_more_outputs_follow_the_list() {
-        let (mut s, _d, _r) = session();
-        s.provision(seeds()).unwrap();
-        // the list now has one player and one more stereo output for it
-        let list = parse(
-            r#"[{"id":"p1","name":"Player 1","kind":"cuelist","outputs":["5.1","stereo","stereo"]}]"#,
-        )
-        .unwrap();
-        s.provision(list).unwrap();
-        assert!(keys(&s).iter().any(|(k, _)| k == "p1/stereo-2"));
-        let snap = s.snapshot();
-        assert!(snap.players.iter().find(|p| p.id == "p1").unwrap().locked);
-        assert!(!snap.players.iter().find(|p| p.id == "cw").unwrap().locked);
-        // the cartwall is kept, with its outputs, and may be deleted now
-        assert!(keys(&s).iter().any(|(k, _)| k == "cw/stereo-1"));
+        assert!(keys(&s).iter().any(|(k, _)| k == "p1/7-1-1"));
+        assert!(!keys(&s).iter().any(|(k, _)| k == "p1/5-1-1"));
+        // delete a made player, make new ones
         s.delete_player("cw").unwrap();
         assert!(!keys(&s).iter().any(|(k, _)| k.starts_with("cw/")));
-    }
-
-    #[test]
-    fn it_works_in_show_mode_and_a_loaded_show_gets_the_platform_players_back() {
-        let (mut s, _d, _r) = session();
-        s.provision(seeds()).unwrap();
-        s.set_mode(Mode::Show);
-        s.provision(seeds()).unwrap();
-        assert_eq!(s.snapshot().mode, Mode::Show);
-        s.set_mode(Mode::Edit);
-        // a show without the platform players is loaded: they are made again
-        let empty = ShowFile {
-            version: 1,
-            mode: Mode::Edit,
-            outputs: Vec::new(),
-            players: Vec::new(),
-        };
-        s.load_show(empty).unwrap();
-        let ids: Vec<String> = s.snapshot().players.into_iter().map(|p| p.id).collect();
-        assert_eq!(ids, ["cw", "p1"]);
-        assert_eq!(keys(&s).len(), 4);
-    }
-
-    #[test]
-    fn a_player_of_another_kind_with_the_same_id_stays_unlocked() {
-        let (mut s, _d, _r) = session();
-        s.create_player_of("p1", "Mine", PlayerKind::Cartwall)
+        s.create_player_of("extra", "Extra", PlayerKind::Cartwall)
             .unwrap();
-        let log = s.provision(seeds()).unwrap();
-        assert!(log.iter().any(|l| l.contains("another kind")), "{log:?}");
-        assert!(
-            !s.snapshot()
-                .players
-                .iter()
-                .find(|p| p.id == "p1")
-                .unwrap()
-                .locked
-        );
-        s.delete_player("p1").unwrap();
+    }
+
+    #[test]
+    fn it_works_in_show_mode_too() {
+        let (mut s, _d, _r) = session();
+        s.set_mode(Mode::Show);
+        s.provision(&seeds()).unwrap();
+        assert_eq!(s.snapshot().mode, Mode::Show);
+        assert_eq!(keys(&s).len(), 4);
     }
 }

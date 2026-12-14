@@ -6,10 +6,11 @@
 //!
 //! `[{"id":"p1","name":"Player 1","kind":"cuelist","outputs":["5.1","stereo"]}]`
 //!
-//! At start the player makes what is missing, with the same keys, labels and NMOS ids as when
-//! somebody makes them in the web UI (`<player>/<kind>-<n>`, ids from `NMOS_SEED` and the key).
-//! What comes from here is locked in the UI and the API: the player and its listed outputs can
-//! not be deleted, renamed or changed in kind. More players and outputs can be made besides.
+//! When the player starts with no stored show, it makes the players and outputs, with the same
+//! keys, labels and NMOS ids as when somebody makes them in the web UI (`<player>/<kind>-<n>`,
+//! ids from `NMOS_SEED` and the key). This is only the start of a production: afterwards
+//! everything can be changed, added and removed like for any player, and the NMOS senders follow.
+//! A stored show is never touched, so the list does not bring back what somebody removed.
 
 use serde::Deserialize;
 
@@ -22,6 +23,7 @@ use crate::session::{valid_id, PlayerKind, MAX_PLAYERS};
 pub struct PlayerSeed {
     pub id: String,
     pub name: String,
+    /// `cuelist` (default), `cartwall` or `stream`.
     #[serde(default)]
     pub kind: PlayerKind,
     /// Kinds of the outputs (`mono`, `stereo`, `3.0`, `5.1`, `7.1`, `5.1.4`, `7.1.4`, `<n>ch`);
@@ -53,12 +55,6 @@ pub fn parse(text: &str) -> Result<Vec<PlayerSeed>, String> {
         if s.name.trim().is_empty() || s.name.chars().count() > 64 {
             return Err(format!("player {:?}: the name is 1 to 64 characters", s.id));
         }
-        match s.kind {
-            PlayerKind::Stream => {
-                return Err(format!("player {:?}: kind is cuelist or cartwall", s.id))
-            }
-            PlayerKind::Cuelist | PlayerKind::Cartwall => {}
-        }
         for k in &s.outputs {
             if k == "ltc" || kind_channels(k).is_none() {
                 return Err(format!(
@@ -89,6 +85,9 @@ mod tests {
         assert_eq!(s[2].kind, PlayerKind::Cuelist);
         assert!(s[2].outputs.is_empty());
         assert!(parse("  ").unwrap().is_empty());
+        let st = parse(r#"[{"id":"radio","name":"Radio","kind":"stream","outputs":["stereo"]}]"#)
+            .unwrap();
+        assert_eq!(st[0].kind, PlayerKind::Stream);
     }
 
     #[test]
@@ -98,7 +97,6 @@ mod tests {
             (r#"[{"id":"P 1","name":"a"}]"#, "player id"),
             (r#"[{"id":"a","name":"a"},{"id":"a","name":"b"}]"#, "twice"),
             (r#"[{"id":"a","name":" "}]"#, "name"),
-            (r#"[{"id":"a","name":"a","kind":"stream"}]"#, "kind"),
             (r#"[{"id":"a","name":"a","kind":"tape"}]"#, "not a list"),
             (
                 r#"[{"id":"a","name":"a","outputs":["9.9"]}]"#,

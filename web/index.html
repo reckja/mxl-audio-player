@@ -171,7 +171,6 @@ body.show #top{background:var(--show-head)}
 .pmenu button{justify-content:flex-start;border-color:transparent;background:transparent;min-height:36px}
 .pmenu button:hover{background:var(--hover)}
 .pmenu button.danger{color:var(--danger-text)}
-.card[data-locked] .pmenu [data-act=rename],.card[data-locked] .pmenu [data-act=delplayer]{opacity:.45}
 /* header buttons: an icon, the label only in the menu of small screens (the title stays as tooltip) */
 #top button .bl,.toolbar #btnAddPlayer .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #top #tools>button,#top>#btnLib{min-width:38px;padding:0 9px;gap:6px}
@@ -1312,7 +1311,6 @@ function createCard(p) {
   const el = document.createElement('article');
   el.className = 'card';
   el.dataset.pid = p.id;
-  if (p.locked) el.dataset.locked = '1';
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
@@ -1772,13 +1770,11 @@ host.addEventListener('click', async e => {
     case 'panelset': closePMenus(); return panelDialog(p);
     case 'faderset': closePMenus(); return faderDialog(p);
     case 'rename': {
-      if (p.locked) { toast('This player comes from the platform configuration and cannot be renamed here', 'err'); return; }
       const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
       return;
     }
     case 'delplayer':
-      if (p.locked) { toast('This player comes from the platform configuration and cannot be deleted here', 'err'); return; }
       if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger')) done(call('DELETE', base));
       return;
     case 'up': e.stopPropagation(); return moveCue(p, i, i - 1);
@@ -2160,7 +2156,6 @@ function createCw(p) {
   const el = document.createElement('article');
   el.className = 'card cw';
   el.dataset.pid = p.id;
-  if (p.locked) el.dataset.locked = '1';
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
@@ -2186,7 +2181,6 @@ function createStream(p) {
   const el = document.createElement('article');
   el.className = 'card st';
   el.dataset.pid = p.id;
-  if (p.locked) el.dataset.locked = '1';
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
@@ -4205,8 +4199,7 @@ async function playerOutputsDialog(pid) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
   const p = player(pid);
   if (!p) return;
-  const lockedKeys = new Set(S.locked_outputs || []);
-  const rows = S.outputs.filter(o => o.player === pid).map(o => ({ key: o.key, kind: o.kind, label: o.label, ltc: o.ltc, orig: true, locked: lockedKeys.has(o.key) }));
+  const rows = S.outputs.filter(o => o.player === pid).map(o => ({ key: o.key, kind: o.kind, label: o.label, ltc: o.ltc, orig: true }));
   const m = modal({ title: `Outputs: ${p.name}`,
     html: `<p class="small">Each output is an MXL flow and an NMOS sender with a fixed name. Nothing is mixed in the player: the audio mixer does that. The kind of an output cannot be changed later (remove it and add a new one).</p>
       <div id="opList" class="oplist"></div>
@@ -4215,7 +4208,7 @@ async function playerOutputsDialog(pid) {
   const list = $('#opList', m.root);
   const draw = () => {
     list.innerHTML = rows.length ? rows.map((r, i) => `<div class="oprow"><span>${r.orig ? esc(r.label) : esc(KIND_NAME[r.kind] || r.kind) + ' <i class="small">(new)</i>'}</span>
-      ${r.locked ? '<span class="small" title="This output comes from the platform configuration (PLAYERS_JSON)">🔒 platform</span>' : r.ltc != null ? '<span class="small">timecode: change under «TC»</span>' : `<button class="icon danger" data-rm="${i}" title="Remove">${ic('x')}</button>`}</div>`).join('') : '<div class="empty">No outputs</div>';
+      ${r.ltc != null ? '<span class="small">timecode: change under «TC»</span>' : `<button class="icon danger" data-rm="${i}" title="Remove">${ic('x')}</button>`}</div>`).join('') : '<div class="empty">No outputs</div>';
   };
   draw();
   m.root.addEventListener('click', async e => {
@@ -4897,11 +4890,7 @@ const DE = {
   "Red": "Rot",
   "Green": "Grün",
   "Amber": "Bernstein",
-    "This player comes from the platform configuration and cannot be renamed here": "Dieser Player stammt aus der Plattform-Konfiguration und kann hier nicht umbenannt werden",
-  "This player comes from the platform configuration and cannot be deleted here": "Dieser Player stammt aus der Plattform-Konfiguration und kann hier nicht gelöscht werden",
-  "This output comes from the platform configuration (PLAYERS_JSON)": "Dieser Ausgang stammt aus der Plattform-Konfiguration (PLAYERS_JSON)",
-  "🔒 platform": "🔒 Plattform",
-  "Timecode start": "Timecode-Start",
+    "Timecode start": "Timecode-Start",
   "⚠ Another cue starts at the same timecode": "⚠ Ein anderer Cue startet beim gleichen Timecode",
   "Another cue starts the timecode at the same value": "Ein anderer Cue startet den Timecode beim gleichen Wert",
   "Timecode start: HH:MM:SS:FF": "Timecode-Start: HH:MM:SS:FF",

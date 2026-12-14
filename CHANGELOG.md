@@ -5,7 +5,7 @@ All notable changes are listed here. The release text is taken from the section 
 ## [Unreleased]
 
 ### Added
-- **Players and outputs from the platform configuration** (deviation D13): `PLAYERS_JSON` (or `PLAYERS_FILE`) lists players and output kinds. At start the player makes what is missing, with the same keys, labels and NMOS sender ids as the web UI. What the list names is locked (`409`; dimmed in the UI): no delete, no rename, no removal or kind change of its outputs. More players and outputs can be added; a player that leaves the list becomes a normal player. State: `players[].locked`, `locked_outputs`.
+- **Players and outputs from the platform configuration** (deviation D13): `PLAYERS_JSON` (or `PLAYERS_FILE`) lists players and output kinds. When the player starts with no stored show, it makes them, with the same keys, labels and NMOS sender ids as the web UI. It is only the start of a production: everything can be changed, added and removed afterwards, and the NMOS senders follow. A stored show is never touched.
 
 ## [0.5.0] - 2026-12-14
 

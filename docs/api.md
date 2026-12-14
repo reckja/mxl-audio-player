@@ -118,7 +118,7 @@ More calls, not tied to a transport:
 
 ## Players and outputs from the platform
 
-With `PLAYERS_JSON` or `PLAYERS_FILE` (see the README) the state marks what comes from the platform: `players[].locked` is `true` for a player of the list, and `locked_outputs` (top level, only when not empty) lists the keys of its outputs. `DELETE /players/{id}`, a `PUT /players/{id}` that changes the name, and a `PUT /outputs` that removes a locked output or changes its player or channel count answer `409` with a message that names `PLAYERS_JSON`. Everything else works as for any player.
+With `PLAYERS_JSON` or `PLAYERS_FILE` (see the README) a player that starts with no stored show makes these players and outputs. This is the start of a production only: there is no lock and nothing in the state marks them. Everything can be changed, added and removed with the calls above, and the NMOS senders follow.
 
 ## Library
 

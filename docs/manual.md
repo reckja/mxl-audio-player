@@ -43,7 +43,7 @@ Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web
 
 ### Players from the platform configuration
 
-When the platform starts the player with `PLAYERS_JSON`, its players and their listed outputs are locked: «Rename» and «Delete player» are dimmed and answer with a message, and the outputs dialog shows «🔒 platform» instead of the remove button. More players and outputs can be added.
+When the platform starts the player with `PLAYERS_JSON` and no show is stored, the players and outputs of the list are there from the start. They are normal players and outputs: rename, change, add and remove as you like. Once a show is stored, the list is ignored.
 
 ### Pan, timecode, web page
 
