@@ -41,6 +41,10 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 
 Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web · n** shows how many browsers have the own page open.
 
+### Players from the platform configuration
+
+When the platform starts the player with `PLAYERS_JSON`, its players and their listed outputs are locked: «Rename» and «Delete player» are dimmed and answer with a message, and the outputs dialog shows «🔒 platform» instead of the remove button. More players and outputs can be added.
+
 ### Pan, timecode, web page
 
 - **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.

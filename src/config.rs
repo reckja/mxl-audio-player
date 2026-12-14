@@ -59,6 +59,8 @@ pub struct Config {
     pub mediamtx_bin: String,
     /// Most preview streams at the same time.
     pub max_preview_streams: usize,
+    /// Players and outputs of the platform (`PLAYERS_JSON` or `PLAYERS_FILE`); locked in the UI.
+    pub players: Vec<crate::seed::PlayerSeed>,
 }
 
 impl std::fmt::Debug for Config {
@@ -209,6 +211,17 @@ impl Config {
                 format!("PRELOAD_RESERVE_MB: {v:?} is not a number of MiB (0 or more)")
             })?,
         };
+        let players = match (get("PLAYERS_JSON"), get("PLAYERS_FILE")) {
+            (Some(json), _) => {
+                crate::seed::parse(&json).map_err(|e| format!("PLAYERS_JSON: {e}"))?
+            }
+            (None, Some(path)) => {
+                let text = std::fs::read_to_string(path.trim())
+                    .map_err(|e| format!("PLAYERS_FILE {}: {e}", path.trim()))?;
+                crate::seed::parse(&text).map_err(|e| format!("PLAYERS_FILE: {e}"))?
+            }
+            (None, None) => Vec::new(),
+        };
         let widget_frame_ancestors = get("WIDGET_FRAME_ANCESTORS")
             .map_or_else(|| "'self'".to_string(), |s| s.trim().to_string());
         if widget_frame_ancestors
@@ -257,6 +270,7 @@ impl Config {
             mediamtx_ice_udp_port: port("MEDIAMTX_ICE_UDP_PORT", 8209)?,
             mediamtx_bin: get("MEDIAMTX_BIN").unwrap_or_else(|| "mediamtx".into()),
             max_preview_streams,
+            players,
             state_dir: PathBuf::from(get("STATE_DIR").unwrap_or_else(|| "/config".into())),
             library_dir: PathBuf::from(
                 get("LIBRARY_DIR").unwrap_or_else(|| "/data/library".into()),
@@ -391,6 +405,39 @@ mod tests {
         assert!(c.cleanup_on_exit);
         assert_eq!(c.nmos_tags["production"], vec!["a".to_string()]);
         assert!(cfg(&[("PLAYER_CONFIG_FILE", "/nonexistent/x.json")]).is_err());
+    }
+
+    #[test]
+    fn the_platform_players_come_from_env_a_players_file_or_the_config_file() {
+        assert!(cfg(&[]).unwrap().players.is_empty());
+        let json = r#"[{"id":"p1","name":"Player 1","kind":"cuelist","outputs":["5.1","stereo"]}]"#;
+        let c = cfg(&[("PLAYERS_JSON", json)]).unwrap();
+        assert_eq!(c.players.len(), 1);
+        assert_eq!(c.players[0].outputs, ["5.1", "stereo"]);
+        let e = cfg(&[("PLAYERS_JSON", r#"[{"id":"P","name":"x"}]"#)]).unwrap_err();
+        assert!(
+            e.starts_with("PLAYERS_JSON:") && e.contains("player id"),
+            "{e}"
+        );
+        // a file, for example a ConfigMap
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("players.json");
+        std::fs::write(&file, json).unwrap();
+        let f = file.to_str().unwrap();
+        assert_eq!(cfg(&[("PLAYERS_FILE", f)]).unwrap().players.len(), 1);
+        assert!(cfg(&[("PLAYERS_FILE", "/nonexistent/p.json")]).is_err());
+        // the variable wins over the file
+        let c = cfg(&[("PLAYERS_FILE", f), ("PLAYERS_JSON", "[]")]).unwrap();
+        assert!(c.players.is_empty());
+        // the settings file may carry it as a list
+        let conf = dir.path().join("c.json");
+        std::fs::write(
+            &conf,
+            r#"{"PLAYERS_JSON":[{"id":"cw","name":"Cartwall","kind":"cartwall"}]}"#,
+        )
+        .unwrap();
+        let c = cfg(&[("PLAYER_CONFIG_FILE", conf.to_str().unwrap())]).unwrap();
+        assert_eq!(c.players[0].kind, crate::session::PlayerKind::Cartwall);
     }
 
     #[test]

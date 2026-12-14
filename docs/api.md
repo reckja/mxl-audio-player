@@ -116,6 +116,10 @@ More calls, not tied to a transport:
 | `GET /config/package` | ZIP with `config.json` and `audio/<name>` for every used file (unchanged), streamed |
 | `POST /config/package` | import a ZIP (raw body). Files already in the library with the same SHA-256 are skipped. A file with the same name and other content gives 409 `{conflicts:[…]}`, or with `?on_conflict=rename` it is stored under a free name (`a-2.wav`) and the references are rewritten |
 
+## Players and outputs from the platform
+
+With `PLAYERS_JSON` or `PLAYERS_FILE` (see the README) the state marks what comes from the platform: `players[].locked` is `true` for a player of the list, and `locked_outputs` (top level, only when not empty) lists the keys of its outputs. `DELETE /players/{id}`, a `PUT /players/{id}` that changes the name, and a `PUT /outputs` that removes a locked output or changes its player or channel count answer `409` with a message that names `PLAYERS_JSON`. Everything else works as for any player.
+
 ## Library
 
 - `GET /library`: `{files:[{name,channels,sample_rate,frames,duration,size,playable,converted,tracks}]}`; `tracks` holds the iXML track names of multichannel files

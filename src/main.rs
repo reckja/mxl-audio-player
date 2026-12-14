@@ -257,7 +257,6 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
     if let Err(e) = outputs.apply(&mut engine, &node, &wanted_outputs) {
         return fail(EX_CONFIG, format!("outputs: {e}"));
     }
-    let output_count = outputs.len();
     let (limits, limit_source) =
         preload::Limits::detect(&preload::MemPaths::default(), config.preload_reserve_mb);
     match (limits.limit, limit_source) {
@@ -286,6 +285,21 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         s.restore_players(show);
         tracing::info!(players = show.players.len(), "show restored");
     }
+    // players and outputs of the platform configuration (PLAYERS_JSON): made when missing, locked
+    if !config.players.is_empty() {
+        let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
+        match s.provision(config.players.clone()) {
+            Ok(lines) => lines
+                .iter()
+                .for_each(|l| tracing::info!("platform configuration: {l}")),
+            Err(e) => return fail(EX_CONFIG, format!("PLAYERS_JSON: {e}")),
+        }
+    }
+    let output_count = session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .outputs()
+        .len();
     node.restore(state::load_connections(&config.state_dir))
         .await;
     let nmos_server = match node.bind(nmos_addr).await {
