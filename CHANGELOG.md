@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
 ### Added
 - **Players and outputs from the platform configuration** (deviation D13): `PLAYERS_JSON` (or `PLAYERS_FILE`) lists players and output kinds. When the player starts with no stored show, it makes them, with the same keys, labels and NMOS sender ids as the web UI. It is only the start of a production: everything can be changed, added and removed afterwards, and the NMOS senders follow. A stored show is never touched.
 
