@@ -285,14 +285,19 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         s.restore_players(show);
         tracing::info!(players = show.players.len(), "show restored");
     }
-    // players and outputs of the platform configuration (PLAYERS_JSON): made when missing, locked
+    // PLAYERS_JSON: the start configuration of a new production. A stored show is never touched:
+    // it holds what the users changed since.
     if !config.players.is_empty() {
-        let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
-        match s.provision(config.players.clone()) {
-            Ok(lines) => lines
-                .iter()
-                .for_each(|l| tracing::info!("platform configuration: {l}")),
-            Err(e) => return fail(EX_CONFIG, format!("PLAYERS_JSON: {e}")),
+        if stored_show.is_none() {
+            let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
+            match s.provision(&config.players) {
+                Ok(lines) => lines
+                    .iter()
+                    .for_each(|l| tracing::info!("start configuration: {l}")),
+                Err(e) => return fail(EX_CONFIG, format!("PLAYERS_JSON: {e}")),
+            }
+        } else {
+            tracing::info!("PLAYERS_JSON ignored: a show is stored, it keeps the players");
         }
     }
     let output_count = session

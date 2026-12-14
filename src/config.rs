@@ -59,7 +59,7 @@ pub struct Config {
     pub mediamtx_bin: String,
     /// Most preview streams at the same time.
     pub max_preview_streams: usize,
-    /// Players and outputs of the platform (`PLAYERS_JSON` or `PLAYERS_FILE`); locked in the UI.
+    /// Players and outputs of the platform (`PLAYERS_JSON` or `PLAYERS_FILE`): the start of a new production.
     pub players: Vec<crate::seed::PlayerSeed>,
 }
 

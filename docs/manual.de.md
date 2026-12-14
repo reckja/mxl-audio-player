@@ -43,7 +43,7 @@ Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. *
 
 ### Player aus der Plattform-Konfiguration
 
-Startet die Plattform den Player mit `PLAYERS_JSON`, sind ihre Player und deren aufgelistete Ausgänge gesperrt: «Umbenennen» und «Player löschen» sind abgeblendet und melden einen Hinweis, im Ausgänge-Dialog steht «🔒 Plattform» statt der Löschtaste. Weitere Player und Ausgänge können dazukommen.
+Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeichert, sind die Player und Ausgänge der Liste von Anfang an da. Es sind normale Player und Ausgänge: umbenennen, ändern, hinzufügen und entfernen wie gewohnt. Sobald eine Show gespeichert ist, wird die Liste ignoriert.
 
 ### Pan, Timecode, Webseite
 
