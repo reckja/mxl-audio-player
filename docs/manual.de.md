@@ -41,6 +41,10 @@ Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie 
 
 Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. **Web · n** zeigt, wie viele Browser die eigene Seite offen haben.
 
+### Player aus der Plattform-Konfiguration
+
+Startet die Plattform den Player mit `PLAYERS_JSON`, sind ihre Player und deren aufgelistete Ausgänge gesperrt: «Umbenennen» und «Player löschen» sind abgeblendet und melden einen Hinweis, im Ausgänge-Dialog steht «🔒 Plattform» statt der Löschtaste. Weitere Player und Ausgänge können dazukommen.
+
 ### Pan, Timecode, Webseite
 
 - **Liste wiederholen:** (Cue-List-Player) endet der letzte Cue von selbst, startet wieder der erste; Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.

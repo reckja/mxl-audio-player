@@ -21,6 +21,7 @@ pub mod preview;
 pub mod resample;
 pub mod routing;
 pub mod rt;
+pub mod seed;
 pub mod server;
 pub mod session;
 pub mod state;
