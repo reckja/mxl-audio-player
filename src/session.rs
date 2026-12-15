@@ -2214,7 +2214,8 @@ impl Session {
             let due = Instant::now() + Duration::from_millis(u64::from(def.after_wait_ms));
             p.pending.push((index + 1, due));
         }
-        if advance && p.cue_point.is_some_and(|(c, _)| c == index) {
+        // Go uses the point once; playing another cue lets go of it (the first cue then starts from the top again)
+        if p.cue_point.is_some_and(|(c, _)| advance || c != index) {
             p.cue_point = None;
         }
         p.standby = if advance {
@@ -3740,6 +3741,12 @@ pub(crate) mod tests {
                 .first()
                 .is_some_and(|a| a.position >= 100_000)
         });
+        assert_eq!(point(&s), None);
+        // playing another cue lets go of the point
+        s.stop("p1").unwrap();
+        s.select("p1", 0).unwrap();
+        s.set_cue_point("p1", None, Some(100_000)).unwrap();
+        s.start("p1", Some(1), false).unwrap();
         assert_eq!(point(&s), None);
     }
 
