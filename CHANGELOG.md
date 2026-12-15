@@ -8,7 +8,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Markers on a file** (waveform editor): mark places (name optional) to look at and jump to. They belong to the file, so they are the same in every show; they do not change playback. Key `M` or the «Marker» button sets one at the cursor; they show in the editor, as lines in the layer thumbnail and as ticks in the position bar (a click jumps there, or sets the cue point when stopped). `GET`/`PUT /api/v1/markers?file=`, stored in a hidden sidecar next to the audio file.
 
-- **Cue point**: click in the position bar of a stopped cue-list player to choose where Play starts the standby cue; Stop returns there instead of the start. Shift + click while playing sets it without jumping. `PUT /api/v1/players/{id}/cue-point`, `cue_point` in the state. Runtime only (not stored in the show); forgotten when another cue is selected, the cues change or GO uses it.
+- **Cue point**: click in the position bar of a stopped cue-list player to choose where Play starts the standby cue; Stop returns there instead of the start. Shift + click while playing sets it without jumping. `PUT /api/v1/players/{id}/cue-point`, `cue_point` in the state. Runtime only (not stored in the show); forgotten when another cue is selected or played (it then starts from the top again), the cues change or GO uses it.
 
 - **Mono file on a stereo output**: when a mono file is put on a stereo output (a cue, a layer or a cartwall pad), the web UI asks whether it should play on both channels. «Both channels» sets the layer channels to `1,1` (the server already accepted this); «Left only» keeps the old behaviour. No server change.
 
