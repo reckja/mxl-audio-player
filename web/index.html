@@ -1571,8 +1571,6 @@ function cueHtml(p, cue, i) {
       <span class="cstat"></span>
       <span class="cacts">
         <button data-act="playcue" title="Play this cue">${ic('play')}</button>
-        <button class="edit-only" data-act="up" title="Move up">${ic('up')}</button>
-        <button class="edit-only" data-act="down" title="Move down">${ic('down')}</button>
         <button class="chev" data-act="expand" title="Show layers">${ic('chev')}</button>
       </span>
     </div>${open ? panelHtml(p, cue, i) : ''}</div>`;
@@ -1812,8 +1810,6 @@ host.addEventListener('click', async e => {
     case 'delplayer':
       if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger')) done(call('DELETE', base));
       return;
-    case 'up': e.stopPropagation(); return moveCue(p, i, i - 1);
-    case 'down': e.stopPropagation(); return moveCue(p, i, i + 1);
     case 'delcue':
       remapExpanded(p.id, k => k === i ? -1 : k > i ? k - 1 : k);
       return editCues(p.id, cues => { cues.splice(i, 1); });
@@ -2104,7 +2100,7 @@ host.addEventListener('dragstart', e => {
 });
 host.addEventListener('dragend', () => { dragCue = null; clearMarks(); $$('.cuewrap.dragging').forEach(n => n.classList.remove('dragging')); });
 
-/* Touch and pen: drag the grip to reorder (HTML5 drag and drop is mouse-only in practice; Move up / Move down stay as buttons). */
+/* Touch and pen: drag the grip to reorder (HTML5 drag and drop is mouse-only in practice). */
 let gripSwallow = 0;
 host.addEventListener('click', e => { if (Date.now() < gripSwallow && e.target.closest('.cue')) { e.stopPropagation(); e.preventDefault(); } }, true);
 host.addEventListener('pointerdown', e => {
@@ -5171,8 +5167,6 @@ const DE = {
   "Monitor downmix": "Downmix des Monitors",
   "Monitor: connection lost": "Monitor: Verbindung verloren",
   "Monitor: stream ended": "Monitor: Stream beendet",
-  "Move down": "Nach unten",
-  "Move up": "Nach oben",
   "Movement over time (key points)": "Verlauf über die Zeit (Stützpunkte)",
   "New bank": "Neue Bank",
   "New layer": "Neuer Layer",
