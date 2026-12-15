@@ -14,6 +14,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Order of the players**: hold a player card at its top bar and drag it (edit mode). The order is stored in the show and is the same in the UI, the state, the show file and the control surface list; `PUT /api/v1/players/order`. Display order only, no processing changes.
 
+### Changed
+
+- The «Move up» / «Move down» buttons of the cue rows are gone: the grip at the left of a row (mouse, touch and pen) does the same.
+
 ### Fixed
 
 - The label under PANIC («tap twice» / «doppelt tippen») wraps onto two lines in the narrow side bar instead of touching the edges.
