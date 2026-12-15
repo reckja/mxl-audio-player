@@ -902,6 +902,9 @@ pub struct Session {
     clips: Arc<ClipCache>,
     mode: Mode,
     players: BTreeMap<String, Player>,
+    /// The order of the players in the UI, the show and the control surface list (ids). Only a
+    /// display order; ids missing here follow by id.
+    order: Vec<String>,
     next_voice: u64,
 }
 
@@ -913,6 +916,7 @@ impl Session {
             clips,
             mode: Mode::Edit,
             players: BTreeMap::new(),
+            order: Vec::new(),
             next_voice: 1,
         }
     }
@@ -1015,6 +1019,42 @@ impl Session {
 
     pub fn clips(&self) -> &Arc<ClipCache> {
         &self.clips
+    }
+
+    /// The players in display order: the stored order first, then the rest by id.
+    fn ordered(&self) -> Vec<(&String, &Player)> {
+        let mut out: Vec<(&String, &Player)> = Vec::with_capacity(self.players.len());
+        for id in &self.order {
+            if let Some(kv) = self.players.get_key_value(id) {
+                if !out.iter().any(|(k, _)| *k == kv.0) {
+                    out.push(kv);
+                }
+            }
+        }
+        for kv in &self.players {
+            if !out.iter().any(|(k, _)| *k == kv.0) {
+                out.push(kv);
+            }
+        }
+        out
+    }
+
+    /// Sets the order of the players (edit mode). `ids` must name every player exactly once.
+    /// Only the order shown to users changes; nothing is processed differently.
+    pub fn set_order(&mut self, ids: &[String]) -> Result<(), Error> {
+        self.need_edit()?;
+        let mut seen = std::collections::BTreeSet::new();
+        if ids.len() != self.players.len()
+            || !ids
+                .iter()
+                .all(|i| self.players.contains_key(i) && seen.insert(i))
+        {
+            return Err(Error::Invalid(
+                "the order must list every player exactly once".into(),
+            ));
+        }
+        self.order = ids.to_vec();
+        Ok(())
     }
 
     fn need_edit(&self) -> Result<(), Error> {
@@ -1226,6 +1266,8 @@ impl Session {
         let group = (0..MAX_PLAYERS as u8)
             .find(|g| self.players.values().all(|p| p.group != *g))
             .ok_or_else(|| Error::Conflict("no free monitor group".into()))?;
+        self.order.retain(|o| o != id);
+        self.order.push(id.to_string());
         self.players.insert(
             id.to_string(),
             Player {
@@ -1292,6 +1334,7 @@ impl Session {
                 .apply(&mut self.engine, &rest)
                 .map_err(Error::Invalid)?;
         }
+        self.order.retain(|o| o != id);
         if let Some(p) = self.players.remove(id) {
             self.shared().live_mute[usize::from(p.group)]
                 .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1873,8 +1916,8 @@ impl Session {
             mode: self.mode,
             outputs: self.backend.defs(),
             players: self
-                .players
-                .iter()
+                .ordered()
+                .into_iter()
                 .map(|(id, p)| ShowPlayer {
                     id: id.clone(),
                     name: p.name.clone(),
@@ -1980,6 +2023,7 @@ impl Session {
         for f in &self.shared().tc_mute {
             f.store(false, std::sync::atomic::Ordering::Relaxed);
         }
+        self.order = show.players.iter().map(|p| p.id.clone()).collect();
         self.players = show
             .players
             .iter()
@@ -2879,8 +2923,8 @@ impl Session {
     pub fn snapshot(&self) -> Snapshot {
         let shared = self.engine.shared();
         let players = self
-            .players
-            .iter()
+            .ordered()
+            .into_iter()
             .map(|(id, p)| {
                 let active: Vec<ActiveState> = p
                     .active
@@ -3291,6 +3335,41 @@ pub(crate) mod tests {
             a == vec![1]
         });
         s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn the_order_of_the_players_is_kept_in_snapshot_show_and_panel() {
+        let (mut s, _d, _r) = session();
+        for id in ["a", "b", "c"] {
+            s.create_player(id, id).unwrap();
+        }
+        let ids = |s: &Session| -> Vec<String> {
+            s.snapshot().players.into_iter().map(|p| p.id).collect()
+        };
+        assert_eq!(ids(&s), ["a", "b", "c"]);
+        let new: Vec<String> = ["c", "a", "b"].map(String::from).to_vec();
+        s.set_order(&new).unwrap();
+        assert_eq!(ids(&s), ["c", "a", "b"]);
+        let show = s.export_show();
+        assert_eq!(
+            show.players
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "a", "b"]
+        );
+        // not every player once -> refused
+        assert!(s.set_order(&["a".into(), "b".into()]).is_err());
+        assert!(s.set_order(&["a".into(), "a".into(), "b".into()]).is_err());
+        // delete and create keep the rest in order, new players go last
+        s.delete_player("a").unwrap();
+        s.create_player("d", "d").unwrap();
+        assert_eq!(ids(&s), ["c", "b", "d"]);
+        // a show loaded again keeps the order
+        s.load_show(show).unwrap();
+        assert_eq!(ids(&s), ["c", "a", "b"]);
+        s.set_mode(Mode::Show);
+        assert!(s.set_order(&new).is_err());
     }
 
     #[test]
