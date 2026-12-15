@@ -10,6 +10,7 @@ pub mod downmix;
 pub mod engine;
 pub mod events;
 pub mod ltc;
+pub mod markers;
 pub mod model;
 pub mod mxlio;
 pub mod outputs;

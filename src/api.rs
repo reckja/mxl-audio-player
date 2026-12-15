@@ -51,6 +51,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/ws", get(ws))
         .route("/show", get(get_show).put(put_show))
         .route("/analysis", get(get_analysis))
+        .route("/markers", get(get_markers).put(put_markers))
         .route("/preview", get(preview_info).post(preview_start))
         .route(
             "/preview/{session}",
@@ -1289,6 +1290,58 @@ async fn get_analysis(
     Ok(Json(out))
 }
 
+#[derive(Deserialize)]
+struct MarkersQuery {
+    file: String,
+}
+
+#[derive(Deserialize)]
+struct MarkersBody {
+    markers: Vec<crate::markers::Marker>,
+}
+
+/// Frames (48 kHz) of a library file without decoding it.
+fn file_frames(dir: &std::path::Path, name: &str) -> Result<u64, Error> {
+    crate::session::ClipCache::check_name(name)?;
+    let path = dir.join(name);
+    crate::decode::info(&path)
+        .map(|i| i.frames_48k())
+        .map_err(|_| Error::NotFound(name.to_string()))
+}
+
+/// The markers of a file: `{file, frames, markers:[{position, name}]}`.
+async fn get_markers(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let frames = file_frames(&dir, &q.file)?;
+        let markers = crate::markers::load(&dir, &q.file, frames);
+        Ok(json!({ "file": q.file, "frames": frames, "markers": markers }))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
+/// Replace the markers of a file (edit mode, like every change of the library).
+async fn put_markers(
+    State(app): Shared,
+    Query(q): Query<MarkersQuery>,
+    Json(b): Json<MarkersBody>,
+) -> Reply {
+    need_edit(&app)?;
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let frames = file_frames(&dir, &q.file)?;
+        let markers = crate::markers::check(b.markers, frames).map_err(Error::Invalid)?;
+        crate::markers::save(&dir, &q.file, frames, &markers)
+            .map_err(|e| Error::Engine(e.to_string()))?;
+        Ok(json!({ "file": q.file, "frames": frames, "markers": markers }))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
 // ---- Library (files; the full media library follows in step 5) --------------------
 
 fn is_wav(path: &std::path::Path) -> bool {
@@ -1605,6 +1658,7 @@ async fn delete_library(State(app): Shared, Path(name): Path<String>) -> Reply {
     tokio::fs::remove_file(&target)
         .await
         .map_err(|_| Error::NotFound(name.clone()))?;
+    crate::markers::remove(&library_dir(&app), &name);
     app.session
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1755,6 +1809,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
+            "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
@@ -1969,6 +2024,61 @@ pub(crate) mod tests {
         assert_eq!(st, StatusCode::NOT_FOUND);
         let (st, _) = call(&app, "POST", "/api/v1/players/w/go", json!({}), None).await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn markers_of_a_file_are_stored_checked_and_follow_the_mode() {
+        let (app, d) = app(None);
+        let url = "/api/v1/markers?file=long.wav";
+        let (st, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["frames"], 240_000);
+        assert_eq!(b["markers"].as_array().unwrap().len(), 0);
+        let put = json!({"markers":[{"position":120000,"name":"Refrain"},{"position":1000}]});
+        let (st, b) = call(&app, "PUT", url, put, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        // sorted, and kept in a hidden sidecar next to the file
+        assert_eq!(b["markers"][0]["position"], 1000);
+        assert_eq!(b["markers"][1]["name"], "Refrain");
+        assert!(d.path().join(".long.wav.markers.json").exists());
+        let (_, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(b["markers"].as_array().unwrap().len(), 2);
+        // behind the end, a bad name or a file that is not there
+        let (st, _) = call(
+            &app,
+            "PUT",
+            url,
+            json!({"markers":[{"position":240001}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(
+            &app,
+            "GET",
+            "/api/v1/markers?file=nope.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _) = call(
+            &app,
+            "GET",
+            "/api/v1/markers?file=../x.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // changing needs the edit mode, reading does not
+        let (st, _) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "PUT", url, json!({"markers":[]}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(b["markers"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

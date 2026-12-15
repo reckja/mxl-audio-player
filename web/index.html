@@ -82,7 +82,7 @@
   --mt-mask:#0f1319; --mt-pk:#f2f4f7; --mt-grid:rgba(0,0,0,.45); --mt-green:#2fae6e; --mt-yellow:#e3c23a; --mt-red:#e0453d;
   /* canvas colours (read by the script, see "Theme") */
   --cv-bg:#0b0e13; --cv-mid:#1f2733; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
-  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6ea8dc; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
+  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6ea8dc; --cv-mark:#3ec9a7; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
   --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#10141a; --cv-tick:#3b4553; --cv-tick2:#6a7585; --cv-lab:#9aa5b5;
   --cv-view:rgba(110,168,220,.18); --cv-mini:#0d1015;
   --pcol-0:#4fa3ff; --pcol-1:#ffb454; --pcol-2:#5fd38d; --pcol-3:#e06cd6; --pcol-4:#ef6b6b; --pcol-5:#4fd1c5; --pcol-6:#c3a6ff; --pcol-7:#d7e05a;
@@ -109,7 +109,7 @@ html[data-theme=light]{
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
   --mt-mask:#dde3ea; --mt-pk:#1a212b; --mt-grid:rgba(255,255,255,.7); --mt-green:#25a266; --mt-yellow:#d9b21c; --mt-red:#d0372f;
   --cv-bg:#fbfcfe; --cv-mid:#dde3eb; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
-  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1a68b0; --cv-cursor:#1a212b; --cv-flag-text:#fff;
+  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1a68b0; --cv-mark:#0b8f6f; --cv-cursor:#1a212b; --cv-flag-text:#fff;
   --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#f1f4f8; --cv-tick:#b6c0cd; --cv-tick2:#7d889a; --cv-lab:#4a5565;
   --cv-view:rgba(26,104,176,.16); --cv-mini:#f1f4f8;
   --pcol-0:#1f6fd1; --pcol-1:#c0620a; --pcol-2:#168a4a; --pcol-3:#b0319f; --pcol-4:#cf3a3a; --pcol-5:#0e8a82; --pcol-6:#7248d0; --pcol-7:#8a8700;
@@ -303,6 +303,12 @@ body.learning #learnBar{display:flex}
 .tcbig.run{color:var(--run)}
 .pos{position:relative;height:34px;background:var(--inset);border:1px solid var(--line2);border-radius:var(--radius);cursor:pointer;overflow:hidden}
 .pos .f{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--pos-a),var(--pos-b))}
+.pos .mks{position:absolute;inset:0;pointer-events:none}
+.pos .mk{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--cv-mark);pointer-events:auto;cursor:pointer;opacity:.9}
+.pos .mk::after{content:"";position:absolute;top:0;bottom:0;left:-5px;right:-5px}
+.mklist{display:flex;flex-direction:column;gap:6px;max-height:170px;overflow:auto}
+.mkrow{display:grid;grid-template-columns:auto 128px minmax(0,1fr) auto;gap:8px;align-items:center}
+.mkrow input{min-width:0}
 .pos .t{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font:12px var(--mono);color:var(--text);mix-blend-mode:normal;pointer-events:none}
 .transport{display:flex;gap:8px}
 .transport button{flex:1;min-height:52px}
@@ -1329,7 +1335,7 @@ function createCard(p) {
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue">${ic('play')}<span class="lbl">Play</span></button>
@@ -1494,6 +1500,27 @@ function layerFrames(l) {
   if (!f) return null;
   // the played range (out - in), not the file length; clamped to the file in case it was replaced
   return Math.max(0, Math.min(l.out_frame == null ? f.frames : l.out_frame, f.frames) - (l.in_frame || 0));
+}
+/** The markers of the files of a cue, in the time of the cue (inside the played range, plus the layer's start delay). */
+function cueMarks(p, i) {
+  const c = p.cues[i], out = [];
+  if (!c) return out;
+  for (const l of c.layers) {
+    const list = Mk.peek(l.file), f = lib.map[l.file];
+    if (!list || !f) continue;
+    const inF = l.in_frame || 0, outF = l.out_frame == null ? f.frames : Math.min(l.out_frame, f.frames), off = (l.offset_ms | 0) * 48;
+    for (const k of list) if (k.position >= inF && k.position < outF) out.push({ pos: off + k.position - inF, name: k.name });
+  }
+  return out.sort((a, b) => a.pos - b.pos).slice(0, 200);
+}
+/** Ticks in the position bar (rebuilt only when they change); a click on one jumps there / sets the cue point. */
+function paintMarks(box, marks, total) {
+  if (!box) return;
+  const sig = total + '|' + marks.map(k => k.pos + ':' + k.name).join('|');
+  if (box._sig === sig) return;
+  box._sig = sig;
+  box.innerHTML = total ? marks.filter(k => k.pos < total).map(k =>
+    `<i class="mk" data-pos="${k.pos}" style="left:${(100 * k.pos / total).toFixed(3)}%" title="${esc((k.name ? k.name + ' · ' : '') + fmtTime(k.pos / SR, false))}"></i>`).join('') : '';
 }
 function cueFrames(c) {
   let m = 0, unknown = false;
@@ -1674,6 +1701,7 @@ function paintPlayer(c, p, full) {
     txt(r.cuename, `${a.cue + 1} · ${(p.cues[a.cue] || {}).name || ''}`);
     r.posfill.style.width = a.length ? (100 * a.position / a.length).toFixed(2) + '%' : '0';
     txt(r.elapsed, fmtTime(a.position / SR)); txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
+    paintMarks(r.mks, cueMarks(p, a.cue), a.length);
   } else {
     const d = sb ? cueFrames(sb) : null;
     const cp = p.cue_point && p.cue_point.cue === p.standby ? p.cue_point.position : 0;   // where Play starts, Stop returns to
@@ -1683,6 +1711,7 @@ function paintPlayer(c, p, full) {
     txt(r.cuename, sb ? `Standby ${p.standby + 1} · ${sb.name}` : '');
     r.posfill.style.width = cp && d ? (100 * cp / d).toFixed(2) + '%' : '0';
     txt(r.elapsed, fmtTime(cp / SR)); txt(r.total, cp && d ? '−' + fmtTime((d - cp) / SR, false) + ' / ' + fmtTime(d / SR, false) : '');
+    paintMarks(r.mks, d ? cueMarks(p, p.standby) : [], d || 0);
   }
   // rows: standby / running highlight and progress fill
   c.rows.forEach((row, i) => {
@@ -1821,18 +1850,19 @@ host.addEventListener('click', e => {
   const p = player(bar.closest('.card').dataset.pid), a = p && p.active[p.active.length - 1];
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const tick = e.target.closest('.mk');                 // a marker: its place, not the place of the click
   if (!a || e.shiftKey) {
     // Cue point: stopped = on the standby cue; Shift while it plays = at this place, without jumping.
     // Play starts there and Stop returns there.
     const cue = a ? a.cue : p.standby, def = p.cues[cue], len = a ? a.length : (def ? cueFrames(def) : null);
     if (!def || !len) return;
-    call('PUT', `/players/${p.id}/cue-point`, { cue, position: Math.min(len - 1, Math.round(f * len)) });
+    call('PUT', `/players/${p.id}/cue-point`, { cue, position: Math.min(len - 1, tick ? +tick.dataset.pos : Math.round(f * len)) });
     return;
   }
   // A paused cue stays paused after the jump (Play continues), unless the setting "seek-play" asks to resume at once.
   let resume = false; try { resume = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
   const wasPaused = resume && a.state === 'paused';
-  call('POST', `/players/${p.id}/seek`, { position: Math.round(f * a.length) })
+  call('POST', `/players/${p.id}/seek`, { position: tick ? +tick.dataset.pos : Math.round(f * a.length) })
     .then(() => wasPaused && call('POST', `/players/${p.id}/resume`));
 });
 
@@ -3288,6 +3318,32 @@ const dbStr = d => !isFinite(d) ? '−∞' : (d < 0 ? '−' : d > 0 ? '+' : '') 
 function wfPref() { try { return localStorage.getItem('mxl-wf') === '1'; } catch (e) { return false; } }
 $('#btnWf').addEventListener('click', () => { try { localStorage.setItem('mxl-wf', wfPref() ? '0' : '1'); } catch (e) { /* private mode */ } applyMode(); });
 
+/* ---- markers of a file: kept by the server in a sidecar next to the file, the same in every show ---- */
+const Mk = (() => {
+  const cache = new Map();                          // libKey -> list | Promise
+  const get = file => {
+    const k = libKey(file);
+    let v = cache.get(k);
+    if (!v) {
+      v = api('GET', '/markers?file=' + encodeURIComponent(file)).then(r => { cache.set(k, r.markers); return r.markers; })
+        .catch(() => { cache.set(k, []); return []; });
+      cache.set(k, v);
+    }
+    return Promise.resolve(v);
+  };
+  return {
+    get,
+    /** The list when it is known, else null (and it is fetched for the next look). */
+    peek: file => { const v = cache.get(libKey(file)); if (Array.isArray(v)) return v; get(file); return null; },
+    drop: file => cache.delete(libKey(file)),
+    async put(file, list) {
+      const r = await api('PUT', '/markers?file=' + encodeURIComponent(file), { markers: list });
+      cache.set(libKey(file), r.markers);
+      return r.markers;
+    },
+  };
+})();
+
 /** hh:mm:ss.mmm */
 function fmtHMS(sec) {
   const ms = Math.round(Math.max(0, sec) * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000);
@@ -3322,7 +3378,7 @@ const CC = {};
 function loadCC() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue('--cv-' + n).trim();
   Object.assign(CC, { bg: v('bg'), mid: v('mid'), in: v('in'), out: v('out'), dim: v('dim'), fadeFill: v('fade-fill'), fade: v('fade'),
-    edge: v('edge'), cursor: v('cursor'), flagText: v('flag-text'), handle: v('handle'), handleLine: v('handle-line'), ruler: v('ruler'),
+    edge: v('edge'), mark: v('mark'), cursor: v('cursor'), flagText: v('flag-text'), handle: v('handle'), handleLine: v('handle-line'), ruler: v('ruler'),
     tick: v('tick'), tick2: v('tick2'), lab: v('lab'), view: v('view') });
 }
 loadCC();
@@ -3413,6 +3469,19 @@ function drawWave(cv, o) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.lab; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('L', 40, 4);
     g.textBaseline = 'bottom'; g.fillText('R', 40, h - 4);
   }
+  if (o.marks && o.marks.length) {
+    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
+    for (const k of o.marks) {
+      const xm = X(k.position);
+      if (xm < -1 || xm > w + 1) continue;
+      g.fillStyle = CC.mark; g.fillRect(Math.round(xm) - .5, 0, 1, h);
+      if (o.markLabels) {
+        const lab = k.name || '▾', tw = g.measureText(lab).width + 8;
+        g.fillRect(Math.round(xm), 20, tw, 15);
+        g.fillStyle = CC.flagText; g.fillText(lab, Math.round(xm) + 4, 28);
+      }
+    }
+  }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
   if (o.handles) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
@@ -3471,7 +3540,8 @@ function paintThumbs(root, p) {
     cv._o = base;
     thumbRO.observe(cv);
     cv._redraw();
-    wfThumbData(l.file).then(d => { cv._o = { ...base, env: d }; cv._redraw(); }).catch(() => { /* no picture, no problem */ });
+    wfThumbData(l.file).then(d => { cv._o = { ...cv._o, env: d }; cv._redraw(); }).catch(() => { /* no picture, no problem */ });
+    Mk.get(l.file).then(list => { cv._o = { ...cv._o, marks: list }; cv._redraw(); });
   });
 }
 
@@ -3513,7 +3583,7 @@ async function openLayerEditor(t) {
     inF: clamp(L0.in_frame || 0, 0, frames - WF_MINLEN), outF: L0.out_frame == null ? frames : clamp(L0.out_frame, WF_MINLEN, frames),
     fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
     db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
-    env: [], bal: [], cm: 'gain', envOn: false, off: L0.offset_ms | 0,
+    env: [], bal: [], cm: 'gain', envOn: false, off: L0.offset_ms | 0, mk: [],
   };
   E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
   E.bal = (L0.balance || []).map(k => ({ f: E.inF + k.frame, db: k.pos }));       // the pan position is kept in `db` too
@@ -3554,6 +3624,7 @@ async function openLayerEditor(t) {
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div>
       <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
+      <div class="grp"><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div>
       <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
       <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
@@ -3562,6 +3633,7 @@ async function openLayerEditor(t) {
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
     <p class="small" style="margin:0;color:var(--dim);font-size:12px">Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.</p>
+    <div class="edbox mkbox"><h4>Markers of the file (only to look at and jump to)</h4><div id="edMkList" class="mklist"></div><p class="small" id="edMkNone" style="margin:0;color:var(--dim)">No markers. Click on the waveform, then «Marker» or the key M.</p></div>
     <div class="edgrid"><div class="edcol">
       <div class="edbox"><h4>Range (the file stays unchanged)</h4>
         <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
@@ -3630,9 +3702,9 @@ async function openLayerEditor(t) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, markLabels: true, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
-    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null });
+    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
     const a = view.from / frames * w, b = view.to / frames * w;
     g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);
@@ -3687,6 +3759,7 @@ async function openLayerEditor(t) {
     setVal(R('edGain'), E.db); setVal(R('edGainN'), E.db <= -60 ? -60 : +E.db.toFixed(1)); R('edMute').checked = E.mute;
     txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR));
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
+    R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
     let lv = null;
@@ -3873,7 +3946,9 @@ async function openLayerEditor(t) {
     if (drag && drag.id === e.pointerId && drag.what && drag.what.startsWith('ep:') && !drag.pmoved && E.cm === 'sp' && e.type === 'pointerup') editSp(+drag.what.slice(3));
     if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
       const f = clamp(Math.round(fx(p.x)), 0, frames);
-      if (E.envOn && f >= E.inF && f <= E.outF && pts().length < (E.cm === 'sp' ? spMax : 64) && !pts().some(k => Math.abs(k.f - f) < 48)) {
+      const mh = !E.envOn && p.y >= 18 && p.y <= 38 ? E.mk.find(k => Math.abs(xf(k.position) - p.x) < 7) : null;
+      if (mh) { E.cursor = mh.position; sync(); }
+      else if (E.envOn && f >= E.inF && f <= E.outF && pts().length < (E.cm === 'sp' ? spMax : 64) && !pts().some(k => Math.abs(k.f - f) < 48)) {
         const P = pts(), v = envDb(p.y), pt = { f, db: v };
         if (E.cm === 'sp') { const prev = [...P].reverse().find(k => k.f < f) || P[0]; pt.key = { ...(prev ? prev.key : PAN_KEY0), azimuth_deg: v }; }
         P.push(pt); P.sort((a, b) => a.f - b.f); envSel = P.findIndex(k => k.f === f); sync();
@@ -3890,6 +3965,56 @@ async function openLayerEditor(t) {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) / W() * span(); setView(view.from + d, view.to + d); }
     else zoomAt(Math.exp(-e.deltaY * 0.0015), p.x);
   }, { passive: false });
+
+  /* ---- markers: saved by themselves (they belong to the file, not to this layer) ---- */
+  let mkT = 0;
+  const mkSave = () => {
+    clearTimeout(mkT);
+    mkT = setTimeout(() => Mk.put(L0.file, E.mk.map(k => ({ position: k.position, name: k.name })))
+      .catch(e => toast('Markers: ' + e.message, 'err')), 350);
+  };
+  const showAt = pos => { if (pos < view.from || pos > view.to) { const s = span(); setView(pos - s / 2, pos + s / 2); } };
+  function renderMk() {
+    const box = R('edMkList');
+    box.innerHTML = E.mk.map((k, i) => `<div class="mkrow"><button data-g="${i}" class="icon" title="Put the cursor on this marker" aria-label="Go to marker">⏵</button>
+      <input class="mono" data-t="${i}" value="${fmtHMS(k.position / SR)}" autocomplete="off" inputmode="decimal" aria-label="Marker position">
+      <input data-n="${i}" value="${esc(k.name)}" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Marker name">
+      <button data-x="${i}" class="icon" title="Delete this marker" aria-label="Delete marker">✕</button></div>`).join('');
+    R('edMkNone').hidden = E.mk.length > 0;
+    R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
+    redraw();
+  }
+  const addMk = f => {
+    if (E.mk.length >= 64) { toast('At most 64 markers per file', 'err'); return; }
+    if (E.mk.some(k => k.position === f)) return;
+    E.mk.push({ position: f, name: '' }); E.mk.sort((a, b) => a.position - b.position);
+    renderMk(); mkSave();
+    const i = E.mk.findIndex(k => k.position === f), n = $(`[data-n="${i}"]`, R('edMkList')); if (n) n.focus();
+  };
+  R('edMk').onclick = () => { if (E.cursor != null) addMk(Math.round(E.cursor)); };
+  R('edMkList').addEventListener('click', e => {
+    const g = e.target.closest('[data-g]'), x = e.target.closest('[data-x]');
+    if (g) { const k = E.mk[+g.dataset.g]; if (k) { E.cursor = k.position; showAt(k.position); sync(); } }
+    if (x) { E.mk.splice(+x.dataset.x, 1); renderMk(); mkSave(); }
+  });
+  R('edMkList').addEventListener('input', e => {
+    const n = e.target.closest('[data-n]');
+    if (n && E.mk[+n.dataset.n]) { E.mk[+n.dataset.n].name = n.value; mkSave(); redraw(); }
+  });
+  R('edMkList').addEventListener('change', e => {
+    const t = e.target.closest('[data-t]');
+    if (!t) return;
+    const i = +t.dataset.t, k = E.mk[i], v = parseTime(t.value), pos = Math.round(v * SR);
+    if (!k || !isFinite(v) || v === null || pos < 0 || pos > frames || E.mk.some((o, j) => j !== i && o.position === pos)) { t.classList.add('bad'); return; }
+    k.position = pos; E.mk.sort((a, b) => a.position - b.position); renderMk(); mkSave();
+  });
+  const onMkKey = e => {
+    if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkKey); return; }
+    if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && E.cursor != null) { e.preventDefault(); addMk(Math.round(E.cursor)); }
+  };
+  document.addEventListener('keydown', onMkKey);
+  Mk.drop(L0.file);
+  Mk.get(L0.file).then(list => { E.mk = list.map(k => ({ ...k })); renderMk(); });
 
   R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); };
   R('edSplit').onclick = async () => {
@@ -4908,6 +5033,14 @@ const DE = {
   "Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)": "Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)",
   "Done (Esc)": "Beenden (Esc)",
   "Downmix: reference (ITU-R BS.775)": "Downmix: Referenz (ITU-R BS.775)",
+  "Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.": "Cursor-Position markieren (Taste M). Marker gehören zur Datei und markieren nur Stellen zum Ansehen und Anspringen.",
+  "Marker": "Marker",
+  "Markers of the file (only to look at and jump to)": "Marker der Datei (nur zum Ansehen und Anspringen)",
+  "No markers. Click on the waveform, then «Marker» or the key M.": "Keine Marker. In die Waveform klicken, dann «Marker» oder die Taste M.",
+  "Put the cursor on this marker": "Cursor auf diesen Marker setzen",
+  "Delete this marker": "Diesen Marker löschen",
+  "Name (optional)": "Name (optional)",
+  "At most 64 markers per file": "Höchstens 64 Marker pro Datei",
   "Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als hh:mm:ss.mmm oder Sekunden.",
   "Drag a file from the library here": "Datei aus der Mediathek hierher ziehen",
   "Drag a file from the library onto a pad. Tap a pad: settings.": "Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen.",
