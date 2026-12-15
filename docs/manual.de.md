@@ -47,7 +47,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 
 ### Pan, Timecode, Webseite
 
-- **Liste wiederholen:** (Cue-List-Player) endet der letzte Cue von selbst, startet wieder der erste; Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
+- **Liste wiederholen:** (Cue-List-Player) jeder Cue, der von selbst endet, wird vom nächsten abgelöst, und nach dem letzten startet die Liste wieder oben (Loop-Cues enden nie); Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
 - **Bedienoberfläche** (Control surface): zeigt den Player auf der Fairlight-Konsole (oder einer anderen Bedienoberfläche): ein oder aus, ein kurzer Anzeigename (bis 24 Zeichen), die Position in der Liste der Konsole und die Konsolen, die den Player sehen und bedienen (Namen; leer = alle). Die Konsole liest die Liste und die Cues dieser Player über die API (`docs/panel-api.md`).
 - **Fader-Start:** (Cue-List-Player) der Player folgt einem Mischpult-Fader. Quelle: eine NMOS-IS-07-Event-Source (Adresse `ws://…`, Source-ID) oder TSL-UMD-Tally 3.1/5.0 (Port, Screen, Display-Index, Lampe, Farbe; das Mischpult sendet an den Player). Dann: was beim Öffnen passiert (Standby-Cue abspielen, Go, nichts) und beim Schliessen (Stopp, Pause, nichts). Der Dialog zeigt, ob die Verbindung steht und ob der Fader offen ist. Beim Verbinden startet nichts von selbst.
 

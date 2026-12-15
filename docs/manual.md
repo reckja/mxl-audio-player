@@ -47,7 +47,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 
 ### Pan, timecode, web page
 
-- **Repeat list:** (cue-list player) when the last cue ends on its own, the first one starts again; Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
+- **Repeat list:** (cue-list player) every cue that ends on its own is followed by the next one, and after the last cue the list starts again at the top (looping cues never end); Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
 - **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters), the position in the console's list and the consoles that see and operate the player (names; empty = all). The console reads the list and the cues of these players through the API (`docs/panel-api.md`).
 - **Fader Start:** (cue-list player) the player follows a mixer fader. Source: an NMOS IS-07 event source (address `ws://…`, source id) or TSL UMD tally 3.1/5.0 (port, screen, display index, lamp, colour; the mixer sends to the player). Then: what happens when the fader opens (play the standby cue, Go, nothing) and closes (stop, pause, nothing). The dialog shows whether the connection stands and whether the fader is open. At connect nothing starts by itself.
 

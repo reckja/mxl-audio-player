@@ -232,7 +232,7 @@ The state of a cue-list player with follow timecode has `timecode.duplicate_star
 
 **Main LTC.** `PUT /outputs` accepts one entry without `player`: `{"key":"main/ltc","kind":"ltc","ltc":<generator>}` (name «Main LTC»). A player uses it with `PUT /players/{id}/timecode` and `"output":"main/ltc"`, `"generator"` = the `ltc` of that output. All players on it share the generator, need the same `fps`, and the player that started last drives it.
 
-**Repeat list.** `PUT /players/{id}/repeat` with `{"on":true|false}` (edit mode, cue-list players): when the last cue ends on its own the first one starts again (after the wait of the last cue), and Go on the last cue sets the standby back to the first. The state and the show carry `repeat`.
+**Repeat list.** `PUT /players/{id}/repeat` with `{"on":true|false}` (edit mode, cue-list players): every cue that ends on its own is followed by the next one (like Auto-Continue) and after the last cue the first one starts again (after the wait of the cue); looping cues never end, and Go on the last cue sets the standby back to the first. The state and the show carry `repeat`.
 
 **Start delay.** A layer can carry `offset_ms` (0 to 3600000): it starts that long after the start of the cue, with silence in front of it. The cue is longer by that time (fades, the level curve and panning count from the start of the layer).
 
