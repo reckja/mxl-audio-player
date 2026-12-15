@@ -235,6 +235,11 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card.playing{border-color:var(--run-line);border-top-color:var(--pc,var(--run-line))}   /* the top bar keeps the player colour (it is the key to the meter frames) */
 .chead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.edit .chead{cursor:grab}
+.card.pdrag{opacity:.45}
+.card.pdrop-before{box-shadow:-4px 0 0 0 var(--accent,#4c8dff)}
+.card.pdrop-after{box-shadow:4px 0 0 0 var(--accent,#4c8dff)}
+.fixedgrid .card.pdrop-before,.fixedgrid .card.pdrop-after{outline:2px dashed var(--accent,#4c8dff)}
 .chead h3{margin:0;font-size:17px;font-weight:650;flex:1 1 140px;min-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:3px 8px;border-radius:99px;background:var(--raised2);color:var(--dim)}
 .badge.playing{background:var(--badge-run);color:var(--run)}
@@ -1980,9 +1985,62 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
 
 /* ---- drag and drop inside the player grid: cue reordering and files from the library ---- */
 let dragCue = null;
+
+/* Player order: hold a card at its top bar and move it. Only the order changes (stored in the show,
+ * the same for everybody and on the control surface); nothing is processed differently. */
+let dragCard = null;
+const cardMarks = () => $$('.pdrop-before,.pdrop-after').forEach(n => n.classList.remove('pdrop-before', 'pdrop-after'));
+host.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' || !isEdit()) return;
+  const head = e.target.closest && e.target.closest('.chead');
+  if (!head || e.target.closest('button,input,select,textarea,a,.pmenu')) return;
+  const card = head.closest('.card');
+  if (card && card.parentElement === host) card.draggable = true;
+});
+host.addEventListener('pointerup', () => $$('#players > .card[draggable="true"]').forEach(c => { if (!dragCard) c.draggable = false; }));
+host.addEventListener('dragstart', e => {
+  const card = e.target.closest && e.target.closest('#players > .card');
+  if (!card || e.target !== card) return;
+  if (!isEdit()) { e.preventDefault(); return; }
+  dragCard = card; card.classList.add('pdrag');
+  e.dataTransfer.setData('application/x-mxl-player', card.dataset.pid);
+  e.dataTransfer.effectAllowed = 'move';
+});
+const dropSpot = e => {
+  const t = e.target.closest && e.target.closest('#players > .card');
+  if (!dragCard || !t || t === dragCard) return null;
+  const r = t.getBoundingClientRect();
+  const wide = r.width > host.clientWidth * 0.8;
+  const after = wide ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+  return { t, after };
+};
+host.addEventListener('dragover', e => {
+  if (!dragCard) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  cardMarks();
+  const d = dropSpot(e);
+  if (d) d.t.classList.add(d.after ? 'pdrop-after' : 'pdrop-before');
+});
+host.addEventListener('drop', async e => {
+  if (!dragCard) return;
+  e.preventDefault();
+  const d = dropSpot(e);
+  const moved = dragCard.dataset.pid;
+  if (!d) return;
+  const ids = S.players.map(p => p.id).filter(i => i !== moved);
+  const at = ids.indexOf(d.t.dataset.pid) + (d.after ? 1 : 0);
+  ids.splice(at, 0, moved);
+  try { await api('PUT', '/players/order', { ids }); }
+  catch (err) { toast(err.message, 'err'); }
+});
+host.addEventListener('dragend', () => {
+  if (dragCard) { dragCard.classList.remove('pdrag'); dragCard.draggable = false; }
+  dragCard = null; cardMarks();
+});
 const clearMarks = () => $$('.drop-before,.drop-after,.drop-on,.drop-end').forEach(n => n.classList.remove('drop-before', 'drop-after', 'drop-on', 'drop-end'));
 
 host.addEventListener('dragstart', e => {
+  if (e.target.matches && e.target.matches('#players > .card')) return;   // a whole player card (order)
   const row = e.target.closest && e.target.closest('.cue');
   if (!row || !isEdit()) { e.preventDefault(); return; }
   const wrap = row.closest('.cuewrap');

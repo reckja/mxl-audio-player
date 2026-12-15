@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Order of the players**: hold a player card at its top bar and drag it (edit mode). The order is stored in the show and is the same in the UI, the state, the show file and the control surface list; `PUT /api/v1/players/order`. Display order only, no processing changes.
+
 ### Fixed
 
 - **Repeat list** now plays the whole list through: every cue that ends on its own is followed by the next one (like Auto-Continue), and after the last cue the list starts again at the top. Before, only the last cue restarted the list, so lists whose cues were set to «Stop» seemed to ignore Repeat.
