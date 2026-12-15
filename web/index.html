@@ -1329,7 +1329,7 @@ function createCard(p) {
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click to seek"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point"><div class="f" data-r="posfill"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue">${ic('play')}<span class="lbl">Play</span></button>
@@ -1676,12 +1676,13 @@ function paintPlayer(c, p, full) {
     txt(r.elapsed, fmtTime(a.position / SR)); txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
   } else {
     const d = sb ? cueFrames(sb) : null;
-    txt(r.remain, d == null ? '0:00.0' : fmtTime(d / SR));
+    const cp = p.cue_point && p.cue_point.cue === p.standby ? p.cue_point.position : 0;   // where Play starts, Stop returns to
+    txt(r.remain, d == null ? '0:00.0' : fmtTime((d - cp) / SR));
     r.remain.className = 'remain mono idle';
     r.pos.className = 'pos';
     txt(r.cuename, sb ? `Standby ${p.standby + 1} · ${sb.name}` : '');
-    r.posfill.style.width = '0';
-    txt(r.elapsed, '0:00.0'); txt(r.total, '');
+    r.posfill.style.width = cp && d ? (100 * cp / d).toFixed(2) + '%' : '0';
+    txt(r.elapsed, fmtTime(cp / SR)); txt(r.total, cp && d ? '−' + fmtTime((d - cp) / SR, false) + ' / ' + fmtTime(d / SR, false) : '');
   }
   // rows: standby / running highlight and progress fill
   c.rows.forEach((row, i) => {
@@ -1818,9 +1819,16 @@ host.addEventListener('click', e => {
   const bar = e.target.closest('.pos');
   if (!bar) return;
   const p = player(bar.closest('.card').dataset.pid), a = p && p.active[p.active.length - 1];
-  if (!a) return;
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  if (!a || e.shiftKey) {
+    // Cue point: stopped = on the standby cue; Shift while it plays = at this place, without jumping.
+    // Play starts there and Stop returns there.
+    const cue = a ? a.cue : p.standby, def = p.cues[cue], len = a ? a.length : (def ? cueFrames(def) : null);
+    if (!def || !len) return;
+    call('PUT', `/players/${p.id}/cue-point`, { cue, position: Math.min(len - 1, Math.round(f * len)) });
+    return;
+  }
   // A paused cue stays paused after the jump (Play continues), unless the setting "seek-play" asks to resume at once.
   let resume = false; try { resume = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
   const wasPaused = resume && a.state === 'paused';
@@ -4837,7 +4845,7 @@ const DE = {
   "Clear pad": "Kachel leeren",
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
-  "Click to seek": "Klicken zum Springen",
+  "Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point": "Klicken: im laufenden Cue springen; im Stillstand: Cue-Punkt setzen (Play startet dort, Stopp springt dorthin zurück); Shift+Klick beim Abspielen setzt den Cue-Punkt",
   "Own web pages of this player that are open right now": "Eigene Webseiten dieses Players, die gerade offen sind",
   "Own web page": "Eigene Webseite",
   "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",
