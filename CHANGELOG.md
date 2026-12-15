@@ -12,6 +12,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- The theme switch (Auto / Light / Dark) no longer shows overlapping labels in the narrow side bar on very wide screens: icons only there, the labels stay in the phone menu.
+
 - **Repeat list** now plays the whole list through: every cue that ends on its own is followed by the next one (like Auto-Continue), and after the last cue the list starts again at the top. Before, only the last cue restarted the list, so lists whose cues were set to «Stop» seemed to ignore Repeat.
 
 ## [0.6.0] - 2026-12-14
