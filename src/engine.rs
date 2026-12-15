@@ -1793,6 +1793,30 @@ mod tests {
     }
 
     #[test]
+    fn a_mono_layer_with_channels_0_0_plays_on_both_sides_of_a_stereo_output() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(steady(COMMIT), 0);
+        layer.channels = Some(vec![0, 0]);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        let blocks = out.lock().unwrap();
+        let (l, r) = blocks[0].1.split_at(COMMIT);
+        assert!((l[0] - 1.0).abs() < 1e-5 && (r[0] - 1.0).abs() < 1e-5);
+        assert_eq!(l, r);
+    }
+
+    #[test]
     fn a_pan_curve_moves_a_mono_layer_from_left_to_right_with_constant_power() {
         let (mut core, _g) = core();
         let out = output(&mut core, 0, 2);

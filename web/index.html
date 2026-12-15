@@ -1927,6 +1927,17 @@ function pickOutput(channels, pid) {
   return o ? o.key : null;
 }
 
+/** A mono file on a stereo output is heard on the left only: ask whether it should play on both channels.
+ *  Resolves undefined (no question), null (cancel), 'left' or [0, 0] (the layer's channels). */
+async function monoOnStereo(file, outKey) {
+  const f = lib.map[file], o = S.outputs.find(x => x.key === outKey);
+  if (!f || !o || f.channels !== 1 || o.channels !== 2) return undefined;
+  const r = await modal({ title: 'Mono file on a stereo output',
+    html: `<p>«${esc(baseName(file))}» has one channel, the output «${esc(ownLabel(o))}» has two. Play it on both channels (left and right)?</p><p class="small">Otherwise it is heard on the left only. You can change this later in the layer under «Channels».</p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Left only', value: 'left' }, { label: 'Both channels', value: 'both', cls: 'primary' }] }).done;
+  return r === 'both' ? [0, 0] : r;
+}
+
 /** Append (at == null) or insert a file as a new cue. */
 async function addFile(pid, file, at, output) {
   const f = lib.map[file];
@@ -1934,17 +1945,21 @@ async function addFile(pid, file, at, output) {
   if (!f.playable) { toast(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`, 'err'); return; }
   const out = output || pickOutput(f.channels, pid);
   if (!out) { toast(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`, 'err'); return; }
+  const dup = await monoOnStereo(file, out);
+  if (dup === null) return;
   const p = player(pid), idx = at == null ? p.cues.length : at;
   remapExpanded(pid, k => k >= idx ? k + 1 : k);
   const ok = await editCues(pid, cues => {
-    cues.splice(idx, 0, { name: baseName(file), layers: [{ file, output: out, gain: 1, mute: false }] });
+    cues.splice(idx, 0, { name: baseName(file), layers: [{ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) }] });
   });
   if (ok) toast(`«${baseName(file)}» inserted as cue ${idx + 1}`, 'ok');
 }
 async function addLayer(pid, i, file, output) {
   const f = lib.map[file], out = output || (f && pickOutput(f.channels, pid));
   if (!f || !out) { toast('No suitable output for this file', 'err'); return; }
-  editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false }); });
+  const dup = await monoOnStereo(file, out);
+  if (dup === null) return;
+  editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) }); });
 }
 
 /**
@@ -2499,6 +2514,9 @@ function newPad(pid, idx, file) {
 async function assignPad(pid, bi, idx, file) {
   let pad;
   try { pad = newPad(pid, idx, file); } catch (e) { toast(e.message, 'err'); return false; }
+  const dup = await monoOnStereo(file, pad.cue.layers[0].output);
+  if (dup === null) return false;
+  if (Array.isArray(dup)) pad.cue.layers[0].channels = dup;
   const ok = await tryBanks(pid, banks => {
     const b = banks[bi]; if (!b) return false;
     b.pads = b.pads.filter(x => x.index !== idx); b.pads.push(pad);
@@ -5143,6 +5161,10 @@ const DE = {
   "Pan over time (stereo output): click to add a point, drag a point, double-click to delete it": "Pan über die Zeit (Stereo-Ausgang): klicken setzt einen Punkt, ziehen verschiebt ihn, Doppelklick löscht ihn",
   "Remove all points of the curve being edited": "Alle Punkte der gerade bearbeiteten Kurve entfernen",
   "Repeat list": "Liste wiederholen",
+  "Mono file on a stereo output": "Mono-Datei auf einem Stereo-Ausgang",
+  "Left only": "Nur links",
+  "Both channels": "Beide Kanäle",
+  "Otherwise it is heard on the left only. You can change this later in the layer under «Channels».": "Sonst ist sie nur links zu hören. Du kannst das später im Layer unter «Kanäle» ändern.",
   "Repeat the list: cues that end on their own are followed by the next one, and after the last one the list starts again at the top": "Liste wiederholen: Cues, die von selbst enden, werden vom nächsten abgelöst; nach dem letzten startet die Liste wieder oben",
   "Start delay (ms)": "Startverzögerung (ms)",
   "Split at cursor": "Am Cursor teilen",
@@ -5208,6 +5230,7 @@ const DE = {
   "▶ Preview": "▶ Vorhören",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^«(.*?)» has one channel, the output «(.*?)» has two\\. Play it on both channels \\(left and right\\)\\?$", "«$1» hat einen Kanal, der Ausgang «$2» hat zwei. Auf beiden Kanälen (links und rechts) abspielen?", ""],
   ["^«(.*?)» is used by (.*?) cue\\(s\\) \\((.*?)(.*?)\\)\\. The server rejects removing it while layers point to it\\. Mark it for removal anyway\\?$", "«$1» wird von $2 Cue(s) verwendet ($3$4). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?", "234"],
   ["^The timecode is sent as an LTC signal on its own mono output \\(«(.*?) LTC»\\) and is routed in NMOS routing like any other source\\.$", "Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («$1 LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.", ""],
   ["^Output «(.*?)» has (.*?) channels: panning needs 3, 6, 8, 10 or 12\\.$", "Ausgang «$1» hat $2 Kanäle: Panning braucht 3, 6, 8, 10 oder 12.", ""],
