@@ -1045,7 +1045,9 @@ impl Session {
         self.need_edit()?;
         let mut seen = std::collections::BTreeSet::new();
         if ids.len() != self.players.len()
-            || !ids.iter().all(|i| self.players.contains_key(i) && seen.insert(i))
+            || !ids
+                .iter()
+                .all(|i| self.players.contains_key(i) && seen.insert(i))
         {
             return Err(Error::Invalid(
                 "the order must list every player exactly once".into(),
@@ -3350,14 +3352,15 @@ pub(crate) mod tests {
         assert_eq!(ids(&s), ["c", "a", "b"]);
         let show = s.export_show();
         assert_eq!(
-            show.players.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            show.players
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
             ["c", "a", "b"]
         );
         // not every player once -> refused
         assert!(s.set_order(&["a".into(), "b".into()]).is_err());
-        assert!(s
-            .set_order(&["a".into(), "a".into(), "b".into()])
-            .is_err());
+        assert!(s.set_order(&["a".into(), "a".into(), "b".into()]).is_err());
         // delete and create keep the rest in order, new players go last
         s.delete_player("a").unwrap();
         s.create_player("d", "d").unwrap();
