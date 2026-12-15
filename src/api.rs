@@ -68,6 +68,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/stream", put(put_stream))
         .route("/players/{id}/stream/level", put(put_stream_level))
         .route("/players/{id}/panning", put(put_panning))
+        .route("/whep/{*path}", post(whep_proxy))
         .route("/players/order", put(put_order))
         .route("/players/{id}/repeat", put(put_repeat))
         .route("/players/{id}/panel", put(put_panel))
@@ -818,6 +819,79 @@ async fn package_import(
 }
 
 // ---- Preview listening (PFL) -----------------------------------------------------
+
+/// WHEP through the web port: the browser asks `POST /api/v1/whep/<stream path>` here and we pass the SDP
+/// to the built-in MediaMTX on this machine. So the browser needs no second TCP port, and the page may sit
+/// behind a reverse proxy or an HTTPS front (the audio itself still runs over UDP, WebRTC).
+async fn whep_proxy(
+    State(app): Shared,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let segments: Vec<&str> = path.split('/').collect();
+    let clean = (1..=4).contains(&segments.len())
+        && segments.iter().all(|s| {
+            (1..=80).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        });
+    if !clean || body.len() > 64 * 1024 {
+        return (StatusCode::BAD_REQUEST, "bad WHEP request").into_response();
+    }
+    if !app.mediamtx_builtin {
+        return (
+            StatusCode::NOT_FOUND,
+            "no built-in MediaMTX: use PREVIEW_WHEP_URL",
+        )
+            .into_response();
+    }
+    let base = format!("http://127.0.0.1:{}", app.previews.whep_port());
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/sdp")
+        .to_string();
+    let (status, ctype, out) =
+        tokio::task::spawn_blocking(move || whep_forward(&base, &path, &ct, &body))
+            .await
+            .unwrap_or((503, None, Vec::new()));
+    let mut r =
+        Response::builder().status(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY));
+    if let Some(c) = ctype {
+        r = r.header(header::CONTENT_TYPE, c);
+    }
+    r.body(Body::from(out))
+        .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+}
+
+/// POST the offer to `<base>/<path>/whep`; (status, content type, body). A MediaMTX that is not (yet) there
+/// answers 503, which the browser retries for a moment like the 404 of a stream that has not arrived yet.
+fn whep_forward(
+    base: &str,
+    path: &str,
+    content_type: &str,
+    body: &[u8],
+) -> (u16, Option<String>, Vec<u8>) {
+    use std::io::Read;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(5))
+        .build();
+    let reply = match agent
+        .post(&format!("{base}/{path}/whep"))
+        .set("Content-Type", content_type)
+        .send_bytes(body)
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return (503, None, Vec::new()),
+    };
+    let status = reply.status();
+    let ctype = Some(reply.content_type().to_string());
+    let mut out = Vec::new();
+    let _ = reply.into_reader().take(256 * 1024).read_to_end(&mut out);
+    (status, ctype, out)
+}
 
 /// What the browser needs to know before it asks for a preview.
 async fn preview_info(State(app): Shared) -> Json<Value> {
@@ -2119,6 +2193,77 @@ pub(crate) mod tests {
         let good = json!({"id":"mine","name":"Mine","matrices":[{"from":"3.0","to":"stereo","gains_db":[[0.0,"-inf",-6.0],["-inf",0.0,-6.0]]}]});
         let (st, _) = call(&app, "PUT", "/api/v1/downmix", good, None).await;
         assert_eq!(st, StatusCode::OK);
+    }
+
+    #[test]
+    fn whep_is_passed_to_mediamtx_with_its_status_and_body() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            for status in ["201 Created", "404 Not Found"] {
+                let (mut c, _) = l.accept().unwrap();
+                let mut req = String::new();
+                while !req.contains("offer") {
+                    let mut buf = [0u8; 2048];
+                    let n = c.read(&mut buf).unwrap();
+                    assert!(n > 0, "closed early: {req}");
+                    req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                assert!(
+                    req.starts_with("POST /mxl-audio-player/s1-mon/whep "),
+                    "{req}"
+                );
+                assert!(req.contains("v=0"), "{req}");
+                let body = if status.starts_with("201") {
+                    "v=0 answer"
+                } else {
+                    "no stream"
+                };
+                write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let (st, ct, b) = whep_forward(
+            &base,
+            "mxl-audio-player/s1-mon",
+            "application/sdp",
+            b"v=0 offer",
+        );
+        assert_eq!(
+            (st, ct.as_deref(), b.as_slice()),
+            (201, Some("application/sdp"), &b"v=0 answer"[..])
+        );
+        let (st, _, b) = whep_forward(
+            &base,
+            "mxl-audio-player/s1-mon",
+            "application/sdp",
+            b"v=0 offer",
+        );
+        assert_eq!((st, b.as_slice()), (404, &b"no stream"[..]));
+        t.join().unwrap();
+        // nobody listens: the browser is told to retry
+        let (st, _, _) = whep_forward("http://127.0.0.1:1", "a/b", "application/sdp", b"x");
+        assert_eq!(st, 503);
+    }
+
+    #[tokio::test]
+    async fn whep_through_the_web_port_refuses_bad_paths() {
+        let (app, _d) = app(None);
+        let (st, _) = call(&app, "POST", "/api/v1/whep/a/..", json!({}), None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(&app, "POST", "/api/v1/whep/a/b/c/d/e", json!({}), None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // a clean path, but no MediaMTX listens on the port of the test: the browser is told to retry
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/whep/mxl-audio-player/s1-mon",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

@@ -3109,6 +3109,25 @@ async function addPlayerDialog() {
  *     with the normal PUT of cues or banks. The audio file itself is never changed.
  * ===================================================================== */
 const WF_MINLEN = 48;                              // shortest played range: 1 ms
+/* ---- WHEP helpers (monitor and preview). The offer goes to the server's own web port (POST /api/v1/whep/<path>),
+ *      which passes it to MediaMTX: no second TCP port, works behind a reverse proxy / HTTPS. A shared MediaMTX
+ *      (PREVIEW_WHEP_URL) is addressed directly. The audio itself runs over UDP (WebRTC). ---- */
+const whepUrl = ep => ep.whep_url || `/api/v1/whep/${ep.path}`;
+async function whepPost(url, sdp) {
+  const headers = { 'Content-Type': 'application/sdp' };
+  if (token && url.startsWith('/')) headers.Authorization = 'Bearer ' + token;
+  try { return await fetch(url, { method: 'POST', headers, body: sdp }); }
+  catch (e) { throw new Error('The stream server cannot be reached (' + (e.message || e) + ')'); }
+}
+/** Resolves when the WebRTC connection is up; otherwise says what is probably wrong (instead of staying silent). */
+function whepConnected(pc, ms = 10000) {
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => done(new Error('No audio connection (WebRTC, UDP) to the server. Probably the UDP port (MEDIAMTX_ICE_UDP_PORT, default 8209) or the server address (NMOS_HOST_ADDRESS) is not reachable from this browser.')), ms);
+    const done = e => { clearTimeout(t); pc.removeEventListener('connectionstatechange', chk); e ? rej(e) : res(); };
+    const chk = () => { if (pc.connectionState === 'connected') done(); else if (pc.connectionState === 'failed') done(new Error('The audio connection (WebRTC, UDP) failed. Check the UDP port (MEDIAMTX_ICE_UDP_PORT) and NMOS_HOST_ADDRESS.')); };
+    pc.addEventListener('connectionstatechange', chk); chk();
+  });
+}
 /* ---- Monitor: listen to the live playback in this browser (per player or the whole window). The server
  *      mixes the players' stereo downmix into an Opus stream; we play it via WHEP. Several browsers can listen. ---- */
 const Mon = (() => {
@@ -3119,7 +3138,7 @@ const Mon = (() => {
   let vol = 1;                                   // volume of this browser only, kept in the browser
   try { const v = parseFloat(localStorage.getItem('mxl-mon-volume')); if (v >= 0 && v <= 1) vol = v; } catch (e) { /* private mode */ }
   const volEl = () => $('#monVol');
-  const url = ep => ep.whep_url || `${location.protocol}//${location.hostname}:${ep.whep_port}/${ep.path}/whep`;
+  const url = whepUrl;
   async function connect(ep) {
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -3130,10 +3149,11 @@ const Mon = (() => {
     if (pc.iceGatheringState !== 'complete')
       await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
     for (let i = 0; i < 20; i++) {
-      const r = await fetch(url(ep), { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+      const r = await whepPost(url(ep), pc.localDescription.sdp);
       if (r.status === 404 || r.status === 503) { await new Promise(r => setTimeout(r, 250)); continue; }
       if (!r.ok) throw new Error('WHEP: HTTP ' + r.status);
       await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+      await whepConnected(pc);
       return;
     }
     throw new Error('The monitor stream did not appear (is MediaMTX running?)');
@@ -3200,10 +3220,6 @@ const PFL = (() => {
   let pc = null, audio = null, ka = 0, poll = 0, onState = () => {}, active = false;
   const state = { playing: false, position: 0, length: 0, error: '' };
   const emit = () => onState({ ...state, active });
-  async function whepUrl(ep) {
-    if (ep.whep_url) return ep.whep_url;
-    return `${location.protocol}//${location.hostname}:${ep.whep_port}/${ep.path}/whep`;
-  }
   async function connect(url) {
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -3215,10 +3231,11 @@ const PFL = (() => {
       await new Promise(res => { const t = setTimeout(res, 2000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
     // MediaMTX answers 404 until the server's publisher has arrived: ask again for a moment
     for (let i = 0; i < 20; i++) {
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+      const r = await whepPost(url, pc.localDescription.sdp);
       if (r.status === 404 || r.status === 503) { await new Promise(r => setTimeout(r, 250)); continue; }
       if (!r.ok) throw new Error('WHEP: HTTP ' + r.status);
       await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+      await whepConnected(pc);
       return;
     }
     throw new Error('The preview stream did not appear (is MediaMTX running?)');
@@ -3235,7 +3252,7 @@ const PFL = (() => {
       const info = await api('GET', '/preview');
       if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX is not running');
       const ep = await api('POST', '/preview', { session, ...spec });
-      await connect(await whepUrl(ep));
+      await connect(whepUrl(ep));
       state.playing = true; emit();
       ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => {}), 5000);
       poll = setInterval(async () => {
