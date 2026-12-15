@@ -191,7 +191,7 @@ button[data-act=mon] .mt:empty{display:none}
 #langSwitch button{min-width:44px;padding:0 10px;font-size:12px}
 .langrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 #themeSwitch button{min-width:44px;padding:0 10px;font-size:12px;gap:6px;text-transform:uppercase;letter-spacing:.04em}
-@media (max-width:2199px){#themeSwitch .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#themeSwitch button{padding:0}}
+#themeSwitch{flex:none}#themeSwitch .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#themeSwitch button{padding:0;flex:none}   /* icons only: the labels crowded the narrow header (the phone menu shows them, see below) */
 #langSwitch button[aria-pressed=true],#themeSwitch button[aria-pressed=true]{background:var(--pri);color:var(--pri-fg)}
 .spacer{flex:1}
 #conn{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;min-width:0}
