@@ -735,6 +735,8 @@ struct Player {
     name: String,
     cues: Vec<CueDef>,
     standby: usize,
+    /// Where Play starts the cue and where Stop returns to (cue index, frames); chosen by the operator.
+    cue_point: Option<(usize, u64)>,
     active: Vec<Active>,
     /// Cues that start by themselves (Continue, Follow): index and due time.
     pending: Vec<(usize, Instant)>,
@@ -759,6 +761,13 @@ pub struct ActiveState {
     pub length: u64,
 }
 
+/// A cue point: the cue and the position in frames of the cue.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CuePoint {
+    pub cue: usize,
+    pub position: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct PlayerState {
     pub id: String,
@@ -768,6 +777,8 @@ pub struct PlayerState {
     #[serde(default)]
     pub cues: Vec<CueDef>,
     pub standby: usize,
+    /// Where Play starts the standby cue and where Stop returns to (set by clicking in the position bar).
+    pub cue_point: Option<CuePoint>,
     /// Repeat the list: after the last cue the first one follows.
     pub repeat: bool,
     /// Offered to the control surface (Fairlight console).
@@ -1283,6 +1294,7 @@ impl Session {
                 fader: crate::events::FaderCfg::default(),
                 active: Vec::new(),
                 pending: Vec::new(),
+                cue_point: None,
                 timecode: None,
                 panning: PanMode::Off,
                 web: WebCfg::default(),
@@ -1902,6 +1914,7 @@ impl Session {
         Self::check_cue_starts(self.player(id)?.timecode.as_ref(), &cues)?;
         let p = self.player_mut(id)?;
         p.cues = cues;
+        p.cue_point = None;
         p.standby = p.standby.min(p.cues.len().saturating_sub(1));
         let keep = self.files_in_use();
         self.clips.retain(&keep);
@@ -2042,6 +2055,7 @@ impl Session {
                         fader: p.fader.clone(),
                         active: Vec::new(),
                         pending: Vec::new(),
+                        cue_point: None,
                         timecode: p.timecode.clone(),
                         panning: p.panning,
                         web: p.web.clone(),
@@ -2151,7 +2165,12 @@ impl Session {
             }),
             _ => None,
         };
-        let (voice, length) = self.launch(
+        let start_pos = self
+            .player(id)?
+            .cue_point
+            .filter(|(c, _)| *c == index)
+            .map_or(0, |(_, pos)| pos);
+        let (voice, length) = self.launch_at(
             &def,
             PlayOpts {
                 tc,
@@ -2159,6 +2178,7 @@ impl Session {
                 looping: def.looping,
                 ..PlayOpts::default()
             },
+            start_pos,
         )?;
         // Solo: the cues that run so far stop with a short fade.
         let others: Vec<u64> = if def.solo {
@@ -2193,6 +2213,9 @@ impl Session {
         if def.after == After::Continue && index + 1 < p.cues.len() {
             let due = Instant::now() + Duration::from_millis(u64::from(def.after_wait_ms));
             p.pending.push((index + 1, due));
+        }
+        if advance && p.cue_point.is_some_and(|(c, _)| c == index) {
+            p.cue_point = None;
         }
         p.standby = if advance {
             // at the end of a repeating list the standby goes back to the top
@@ -2336,6 +2359,16 @@ impl Session {
 
     /// Build and start a voice. Returns its id and the length in frames.
     fn launch(&mut self, def: &CueDef, opts: PlayOpts) -> Result<(u64, u64), Error> {
+        self.launch_at(def, opts, 0)
+    }
+
+    /// Like `launch`, starting `start_pos` frames into the cue (below its length).
+    fn launch_at(
+        &mut self,
+        def: &CueDef,
+        opts: PlayOpts,
+        start_pos: u64,
+    ) -> Result<(u64, u64), Error> {
         let (cue, length) = self.build_cue(def)?;
         let running = self
             .engine
@@ -2354,7 +2387,7 @@ impl Session {
         self.send(Command::Play {
             id: voice,
             cue: Box::new(cue),
-            start_pos: 0,
+            start_pos: start_pos.min(length.saturating_sub(1)),
             opts,
         })?;
         Ok((voice, length))
@@ -2691,6 +2724,9 @@ impl Session {
         if index >= p.cues.len() {
             return Err(Error::NotFound(format!("cue {index}")));
         }
+        if p.cue_point.is_some_and(|(c, _)| c != index) {
+            p.cue_point = None;
+        }
         p.standby = index;
         Ok(())
     }
@@ -2699,7 +2735,44 @@ impl Session {
     pub fn step(&mut self, id: &str, delta: i64) -> Result<(), Error> {
         let p = self.player_mut(id)?;
         let last = p.cues.len().saturating_sub(1) as i64;
-        p.standby = (p.standby as i64 + delta).clamp(0, last) as usize;
+        let to = (p.standby as i64 + delta).clamp(0, last) as usize;
+        if p.cue_point.is_some_and(|(c, _)| c != to) {
+            p.cue_point = None;
+        }
+        p.standby = to;
+        Ok(())
+    }
+
+    /// The cue point of the player (cuelist): where Play starts `cue` (the standby cue when `None`) and
+    /// where Stop returns to. `position` in frames of the cue; `None` clears it. Not an edit-mode change.
+    pub fn set_cue_point(
+        &mut self,
+        id: &str,
+        cue: Option<usize>,
+        position: Option<u64>,
+    ) -> Result<(), Error> {
+        let p = self.player(id)?;
+        if p.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
+        let Some(position) = position else {
+            self.player_mut(id)?.cue_point = None;
+            return Ok(());
+        };
+        let index = cue.unwrap_or(p.standby);
+        let def = p
+            .cues
+            .get(index)
+            .ok_or_else(|| Error::NotFound(format!("cue {index}")))?
+            .clone();
+        let (_, length) = self.build_cue(&def)?;
+        if position >= length {
+            return Err(Error::Invalid(format!(
+                "the cue point must be inside the cue (0 to {} frames)",
+                length.saturating_sub(1)
+            )));
+        }
+        self.player_mut(id)?.cue_point = Some((index, position));
         Ok(())
     }
 
@@ -2963,6 +3036,9 @@ impl Session {
                     banks: p.banks.clone(),
                     cues: p.cues.clone(),
                     standby: p.standby,
+                    cue_point: p
+                        .cue_point
+                        .map(|(cue, position)| CuePoint { cue, position }),
                     repeat: p.repeat,
                     panel: p.panel.clone(),
                     fader: p.fader.clone(),
@@ -3592,6 +3668,79 @@ pub(crate) mod tests {
         s.resume("p1").unwrap();
         wait(|| s.snapshot().players[0].active[0].position > 100_000);
         assert_eq!(s.snapshot().players[0].state, Transport::Playing);
+    }
+
+    #[test]
+    fn play_starts_at_the_cue_point_and_stop_keeps_it() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        s.set_cues(
+            "p1",
+            vec![cue("a", "long.wav", "main"), cue("b", "long.wav", "main")],
+        )
+        .unwrap();
+        let point = |s: &Session| {
+            s.snapshot().players[0]
+                .cue_point
+                .map(|c| (c.cue, c.position))
+        };
+        assert_eq!(point(&s), None);
+        // a point inside the cue; the standby cue is the default
+        s.set_cue_point("p1", None, Some(100_000)).unwrap();
+        assert_eq!(point(&s), Some((0, 100_000)));
+        // not inside the cue / no such cue
+        assert!(s.set_cue_point("p1", None, Some(10_000_000)).is_err());
+        assert!(s.set_cue_point("p1", Some(9), Some(10)).is_err());
+        assert_eq!(point(&s), Some((0, 100_000)));
+        // Play starts there
+        s.start("p1", None, false).unwrap();
+        wait(|| {
+            s.snapshot().players[0]
+                .active
+                .first()
+                .is_some_and(|a| a.position >= 100_000)
+        });
+        assert!(s.snapshot().players[0].active[0].position < 200_000);
+        // Stop keeps the point: the next Play starts there again
+        s.stop("p1").unwrap();
+        wait(|| s.snapshot().players[0].active.is_empty());
+        assert_eq!(point(&s), Some((0, 100_000)));
+        s.start("p1", None, false).unwrap();
+        wait(|| {
+            s.snapshot().players[0]
+                .active
+                .first()
+                .is_some_and(|a| a.position >= 100_000)
+        });
+        s.stop("p1").unwrap();
+        wait(|| s.snapshot().players[0].active.is_empty());
+        // another cue clears it; clearing by hand works, so does a change of the cues
+        s.select("p1", 1).unwrap();
+        assert_eq!(point(&s), None);
+        s.set_cue_point("p1", None, Some(5)).unwrap();
+        assert_eq!(point(&s), Some((1, 5)));
+        s.set_cue_point("p1", None, None).unwrap();
+        assert_eq!(point(&s), None);
+        s.set_cue_point("p1", Some(0), Some(7)).unwrap();
+        assert_eq!(point(&s), Some((0, 7)));
+        s.set_cues(
+            "p1",
+            vec![cue("a", "long.wav", "main"), cue("b", "long.wav", "main")],
+        )
+        .unwrap();
+        assert_eq!(point(&s), None);
+        // Go uses the point once and then lets go of it
+        s.select("p1", 0).unwrap();
+        s.set_cue_point("p1", None, Some(100_000)).unwrap();
+        s.start("p1", None, true).unwrap();
+        wait(|| {
+            s.snapshot().players[0]
+                .active
+                .first()
+                .is_some_and(|a| a.position >= 100_000)
+        });
+        assert_eq!(point(&s), None);
     }
 
     #[test]

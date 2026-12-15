@@ -69,6 +69,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/stream/level", put(put_stream_level))
         .route("/players/{id}/panning", put(put_panning))
         .route("/whep/{*path}", post(whep_proxy))
+        .route("/players/{id}/cue-point", put(put_cue_point))
         .route("/players/order", put(put_order))
         .route("/players/{id}/repeat", put(put_repeat))
         .route("/players/{id}/panel", put(put_panel))
@@ -1048,6 +1049,25 @@ async fn put_order(State(app): Shared, Json(b): Json<OrderBody>) -> Reply {
     ok()
 }
 
+#[derive(Deserialize)]
+struct CuePointBody {
+    /// The cue (default: the standby cue).
+    cue: Option<usize>,
+    /// Frames into the cue; `null` clears the cue point.
+    position: Option<u64>,
+}
+
+/// Where Play starts the cue and where Stop returns to (show mode allowed).
+async fn put_cue_point(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<CuePointBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_cue_point(&id, b.cue, b.position))?;
+    app.publish_state();
+    ok()
+}
+
 async fn put_repeat(
     State(app): Shared,
     Path(id): Path<String>,
@@ -1720,6 +1740,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
+            "/api/v1/players/{id}/cue-point": { "put": op("Cue point {cue?, position: frames|null}: where Play starts the cue (default the standby cue) and where Stop returns to; null clears it", true) },
             "/api/v1/players/order": { "put": op("Set the display order of the players {ids:[…]} (every player once, edit mode); stored in the show, the same in the UI, the state and the control surface list", true) },
             "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue ends on its own the first one starts, and Go on the last cue sets the standby back to the first", true), "parameters": id },
             "/api/v1/players/{id}/fader-start": { "put": op("Fader Start of a cue-list player over NMOS IS-07 {enabled, url: ws://…, source_id: uuid, on_open: start | go | none, on_close: stop | pause | none, threshold: number events open above it}; edit mode", true), "parameters": id },
@@ -1861,6 +1882,41 @@ pub(crate) mod tests {
         assert_eq!(st, StatusCode::OK);
         let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
         assert_eq!(state["players"][0]["state"], "stopped");
+        // cue point: set (standby cue by default), seen in the state, refused when outside, cleared
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/cue-point",
+            json!({"cue":0,"position":1000}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(
+            state["players"][0]["cue_point"],
+            json!({"cue":0,"position":1000})
+        );
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/cue-point",
+            json!({"position":99_999_999}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/cue-point",
+            json!({"position":null}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert!(state["players"][0]["cue_point"].is_null());
     }
 
     #[tokio::test]

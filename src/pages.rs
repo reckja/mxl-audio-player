@@ -289,7 +289,7 @@ fn allowed(method: &Method, rest: &str, id: &str) -> bool {
             "go" | "play" | "pause" | "resume" | "stop" | "seek" | "select" | "next" | "prev" => {
                 method == Method::POST
             }
-            "live-mute" => method == Method::PUT,
+            "live-mute" | "cue-point" => method == Method::PUT,
             _ => false,
         },
         ["players", pid, "stream", "level"] if *pid == id => method == Method::PUT,
@@ -565,6 +565,8 @@ mod tests {
                 "{act} of b"
             );
         }
+        assert!(allowed(&Method::PUT, "/players/a/cue-point", "a"));
+        assert!(!allowed(&Method::PUT, "/players/b/cue-point", "a"));
         assert!(allowed(&Method::PUT, "/players/a/stream/level", "a"));
         assert!(!allowed(&Method::PUT, "/players/b/stream/level", "a"));
         assert!(!allowed(&Method::PUT, "/players/a/stream", "a"));
