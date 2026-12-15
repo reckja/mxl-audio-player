@@ -1823,8 +1823,9 @@ impl Session {
         })
     }
 
-    /// «Repeat list» of a cue-list player (edit mode): when the last cue ends on its own the
-    /// first one starts, and Go on the last cue sets the standby back to the first.
+    /// «Repeat list» of a cue-list player (edit mode): the list plays through by itself (every
+    /// cue that ends on its own is followed by the next one) and when the last cue ends the first
+    /// one starts. Go on the last cue sets the standby back to the first.
     pub fn set_repeat(&mut self, id: &str, on: bool) -> Result<(), Error> {
         self.need_edit()?;
         if self.player(id)?.kind != PlayerKind::Cuelist {
@@ -2840,6 +2841,12 @@ impl Session {
                         // the last cue ended on its own: the list starts again at the top
                         let wait = Duration::from_millis(u64::from(def.after_wait_ms));
                         p.pending.push((0, now + wait));
+                    } else if p.repeat && !def.looping && def.after == After::Stop {
+                        // «Repeat list» plays the list through by itself: the next cue starts
+                        // when this one has ended (a cue that started the next one together
+                        // with itself, «Auto-Continue», has done that already)
+                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
+                        p.pending.push((cue + 1, now + wait));
                     }
                 }
             }
@@ -3287,30 +3294,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_repeating_list_starts_again_at_the_top_when_the_last_cue_has_ended() {
+    fn a_repeating_list_plays_through_by_itself_and_starts_again_at_the_top() {
         let (mut s, _d, _r) = session();
         load(&s, &["short.wav"]);
         s.create_player("p1", "P").unwrap();
         s.set_cues(
             "p1",
-            vec![cue("a", "short.wav", "main"), cue("b", "short.wav", "main")],
+            vec![
+                cue("a", "short.wav", "main"),
+                cue("b", "short.wav", "main"),
+                cue("c", "short.wav", "main"),
+            ],
         )
         .unwrap();
         // without the setting the list ends at the last cue
-        s.start("p1", Some(1), true).unwrap();
-        assert_eq!(s.snapshot().players[0].standby, 1);
+        s.start("p1", Some(2), true).unwrap();
+        assert_eq!(s.snapshot().players[0].standby, 2);
         s.stop("p1").unwrap();
         s.set_repeat("p1", true).unwrap();
         assert!(s.snapshot().players[0].repeat);
         // Go on the last cue sets the standby back to the top
-        s.start("p1", Some(1), true).unwrap();
+        s.start("p1", Some(2), true).unwrap();
         assert_eq!(s.snapshot().players[0].standby, 0);
-        // and when the last cue ends on its own, cue 0 starts
+        s.stop("p1").unwrap();
+        // Go on the first cue: the others follow by themselves, then it starts again at the top
+        s.start("p1", Some(0), true).unwrap();
+        let mut seen: Vec<usize> = Vec::new();
         wait(|| {
             s.poll();
-            s.snapshot().players[0].active.iter().any(|a| a.cue == 0)
+            for a in &s.snapshot().players[0].active {
+                if seen.last() != Some(&a.cue) {
+                    seen.push(a.cue);
+                }
+            }
+            seen.len() >= 5
         });
+        assert_eq!(seen[..5], [0, 1, 2, 0, 1], "{seen:?}");
         s.stop("p1").unwrap();
+        // stopped by hand: nothing starts again
+        std::thread::sleep(Duration::from_millis(400));
+        s.poll();
+        assert!(s.snapshot().players[0].active.is_empty());
         // the flag is part of the show and only for cue-list players
         assert!(s.export_show().players[0].repeat);
     }
