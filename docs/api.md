@@ -133,6 +133,7 @@ With `PLAYERS_JSON` or `PLAYERS_FILE` (see the README) a player that starts with
 Preview (PFL) and monitor deliver audio to the browser through WHEP. Both need their own session ID, chosen by the client (random, per browser; the PFL and monitor IDs must differ).
 
 - `GET /preview`, `POST /preview` `{session,file,in_frame?,out_frame?,gain?}`, `GET`/`DELETE /preview/{session}`, `POST /preview/{session}/keepalive|pause|resume|seek`
+- `POST /whep/{stream path}` with the SDP offer (`application/sdp`): passed to the built-in MediaMTX, the answer comes back (`404` while the stream is not there yet, `503` while MediaMTX is not up; `404` with a shared MediaMTX, see `PREVIEW_WHEP_URL`). On an own port it is allowed, too.
 - `GET /monitor`, `PUT /monitor/{session}` `{all?:bool, players?:[id]}`, `DELETE /monitor/{session}`; keepalive through `/preview/{session}/keepalive`
 - Downmix for the monitor: `GET`/`PUT`/`DELETE /downmix`, same format as in the audio mixer
 

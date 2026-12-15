@@ -12,6 +12,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- **Listening (monitor / PFL) behind a reverse proxy or HTTPS**: the browser no longer connects to `<page host>:8609`. It sends the WHEP offer to the player's own web port (`POST /api/v1/whep/<path>`), which passes it on to the built-in MediaMTX. Before, a page served under a host name through a proxy got no audio (the extra port was not reachable, or blocked as mixed content). Only the WebRTC audio (UDP, `MEDIAMTX_ICE_UDP_PORT`, `NMOS_HOST_ADDRESS`) still has to be reachable. If no audio connection comes up within 10 s, the UI now says so and names the UDP port and the address to check, instead of staying silent.
+
 - The theme switch (Auto / Light / Dark) no longer shows overlapping labels in the narrow side bar on very wide screens: icons only there, the labels stay in the phone menu.
 
 - **Repeat list** now plays the whole list through: every cue that ends on its own is followed by the next one (like Auto-Continue), and after the last cue the list starts again at the top. Before, only the last cue restarted the list, so lists whose cues were set to «Stop» seemed to ignore Repeat.

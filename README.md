@@ -106,10 +106,10 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `WIDGET_FRAME_ANCESTORS` | `'self'` | Origins that may embed widgets (V13) | restart |
 | `PREVIEW_PUBLISH_URL` | unset | RTSP base of a shared MediaMTX. Unset: built-in MediaMTX | restart |
 | `PREVIEW_PATH_PREFIX` | `mxl-audio-player` | Path prefix of all preview streams | restart |
-| `PREVIEW_WHEP_URL` | unset | Public WHEP base for the browser; unset with the built-in MediaMTX: the page host and `MEDIAMTX_WHEP_PORT` | restart |
+| `PREVIEW_WHEP_URL` | unset | Public WHEP base for the browser; unset with the built-in MediaMTX: the browser asks the player's own web port (`POST /api/v1/whep/<path>`), which passes it on to MediaMTX | restart |
 | `MEDIAMTX_API_URL` | unset | API of a shared MediaMTX, to count listeners | restart |
 | `MEDIAMTX_RTSP_PORT` | `8964` | RTSP port of the built-in MediaMTX (127.0.0.1 only) | restart |
-| `MEDIAMTX_WHEP_PORT` | `8609` | WHEP port of the built-in MediaMTX | restart |
+| `MEDIAMTX_WHEP_PORT` | `8609` | WHEP port of the built-in MediaMTX (only the player itself talks to it, the browser does not need it) | restart |
 | `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC ICE UDP port of the built-in MediaMTX | restart |
 | `MEDIAMTX_BIN` | `mediamtx` | Program of the built-in MediaMTX | restart |
 | `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |

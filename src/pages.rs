@@ -284,6 +284,7 @@ fn allowed(method: &Method, rest: &str, id: &str) -> bool {
         ["state"] | ["ws"] | ["monitor"] | ["library"] => get,
         ["monitor", _] => method == Method::PUT || method == Method::DELETE,
         ["preview", _, "keepalive"] => method == Method::POST,
+        ["whep", ..] => method == Method::POST,
         ["players", pid, act] if *pid == id => match *act {
             "go" | "play" | "pause" | "resume" | "stop" | "seek" | "select" | "next" | "prev" => {
                 method == Method::POST

@@ -196,6 +196,11 @@ impl Previews {
         }
     }
 
+    /// The WHEP port of the built-in MediaMTX (on this machine).
+    pub fn whep_port(&self) -> u16 {
+        self.whep_port
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Ctl>>> {
         self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
