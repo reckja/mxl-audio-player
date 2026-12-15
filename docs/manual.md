@@ -47,6 +47,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 
 ### Pan, timecode, web page
 
+- **Mono file on a stereo output:** when you drop a mono file on a stereo output, the player asks: «Both channels» plays it on left and right (the layer gets the channels `1,1`), «Left only» plays it on the left only. 5.1 and other outputs are not asked.
 - **Order of the players:** (edit mode, mouse) hold a player card at its top bar and drag it to the new place. Only the order changes: it is stored in the show and is the same for everybody, in the state and on the control surface list. Nothing is processed differently.
 - **Repeat list:** (cue-list player) every cue that ends on its own is followed by the next one, and after the last cue the list starts again at the top (looping cues never end); Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
 - **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters), the position in the console's list and the consoles that see and operate the player (names; empty = all). The console reads the list and the cues of these players through the API (`docs/panel-api.md`).

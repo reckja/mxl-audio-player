@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Mono file on a stereo output**: when a mono file is put on a stereo output (a cue, a layer or a cartwall pad), the web UI asks whether it should play on both channels. «Both channels» sets the layer channels to `1,1` (the server already accepted this); «Left only» keeps the old behaviour. No server change.
+
 - **Order of the players**: hold a player card at its top bar and drag it (edit mode). The order is stored in the show and is the same in the UI, the state, the show file and the control surface list; `PUT /api/v1/players/order`. Display order only, no processing changes.
 
 ### Fixed

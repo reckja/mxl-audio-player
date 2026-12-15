@@ -47,6 +47,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 
 ### Pan, Timecode, Webseite
 
+- **Mono-Datei auf Stereo-Ausgang:** Legst du eine Mono-Datei auf einen Stereo-Ausgang, fragt der Player: «Beide Kanäle» spielt sie links und rechts (der Layer bekommt die Kanäle `1,1`), «Nur links» nur links. Bei 5.1 und anderen Ausgängen wird nicht gefragt.
 - **Reihenfolge der Player:** (Edit-Modus, Maus) Player-Karte oben an der Kopfzeile halten und an die neue Stelle ziehen. Nur die Reihenfolge ändert sich: sie wird in der Show gespeichert und ist für alle gleich, auch im State und in der Liste der Bedienoberfläche. Am Processing ändert sich nichts.
 - **Liste wiederholen:** (Cue-List-Player) jeder Cue, der von selbst endet, wird vom nächsten abgelöst, und nach dem letzten startet die Liste wieder oben (Loop-Cues enden nie); Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
 - **Bedienoberfläche** (Control surface): zeigt den Player auf der Fairlight-Konsole (oder einer anderen Bedienoberfläche): ein oder aus, ein kurzer Anzeigename (bis 24 Zeichen), die Position in der Liste der Konsole und die Konsolen, die den Player sehen und bedienen (Namen; leer = alle). Die Konsole liest die Liste und die Cues dieser Player über die API (`docs/panel-api.md`).
