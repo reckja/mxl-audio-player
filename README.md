@@ -117,7 +117,7 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 
 ## Routing matrix
 
-A layer can route the channels of its file freely: `routing` lists cells «file channel → channel of an output» with a level in dB, across **all outputs of the player** (a 5.1 mix, a stereo backing and a mono output from one layer; a mono file on both sides; L C R put into L R C). It replaces `channels`, `pan` and `balance` of that layer and plays sample-aligned on every output. `POST /api/v1/routing/preset` returns cells for common cases. The web UI follows in a later release; the API is described in `docs/api.md`.
+A layer can route the channels of its file freely: `routing` lists cells «file channel → channel of an output» with a level in dB, across **all outputs of the player** (a 5.1 mix, a stereo backing and a mono output from one layer; a mono file on both sides; L C R put into L R C). It replaces `channels`, `pan` and `balance` of that layer and plays sample-aligned on every output. `POST /api/v1/routing/preset` returns cells for common cases. In the web UI, open the cue popup and use «Routing …» on a layer: a channel list (one row per file channel, several targets, level in dB) and a matrix view with presets. The API is described in `docs/api.md`.
 
 ## Own web page per player
 

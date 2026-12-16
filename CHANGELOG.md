@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Routing in the cue popup** (web UI): a layer gets «Routing …». The channel list shows one row per file channel with its own waveform strip, its targets (output · channel, level in dB) and a «+ Target» menu of all outputs of the player, so a channel can go to several places (e.g. mono to L + R). «Matrix …» opens the expert view: file channels as rows, all outputs of the player as column groups (collapsible), a cell shows its dB; click switches it on or off, double-click or typing and the mouse wheel set the level; presets (1:1, ITU 5.1, Film 5.1, Mono → Stereo, Stereo → Mono) and «1:1» fill the cells of one output; wide matrices scroll sideways. Existing output and channels become equivalent cells when routing is switched on; «Clear routing» returns to the single output. `GET /api/v1/analysis` takes `channel=` (0-based) for the waveform of one file channel.
+
 - **Stop per cue**: in a cue-list player the Play triangle of a running (or paused) cue row turns into a stop square («Stop this cue»); a click fades out only that cue, the other running cues play on. With «continue with the next cue» set, the standby moves on as for Stop. `POST /api/v1/players/{id}/cues/{index}/stop` (show mode and own ports allowed). Panic and the player Stop are unchanged.
 
 - **Stop continues with the next cue** (per cue option «When stopped by hand: continue with the next cue»): when such a cue is stopped by hand (Stop button, console, MIDI, Fader Start closing), the standby moves to the next cue; it does not start by itself. Panic is not affected; at the last cue the standby stays (with Repeat it goes to the first). Optional field `stop_advance` of the cue; old shows load unchanged.
@@ -33,6 +35,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- The cue popup opened with an error for players with timecode in follow mode (a variable was missing); the output list of «Add layer» no longer starts with an empty «(missing)» entry after the file is changed.
 - The label under PANIC («tap twice» / «doppelt tippen») wraps onto two lines in the narrow side bar instead of touching the edges.
 
 - **Listening (monitor / PFL) behind a reverse proxy or HTTPS**: the browser no longer connects to `<page host>:8609`. It sends the WHEP offer to the player's own web port (`POST /api/v1/whep/<path>`), which passes it on to the built-in MediaMTX. Before, a page served under a host name through a proxy got no audio (the extra port was not reachable, or blocked as mixed content). Only the WebRTC audio (UDP, `MEDIAMTX_ICE_UDP_PORT`, `NMOS_HOST_ADDRESS`) still has to be reachable. If no audio connection comes up within 10 s, the UI now says so and names the UDP port and the address to check, instead of staying silent.

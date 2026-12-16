@@ -104,9 +104,9 @@ Solange ein Titel läuft, sind Positionsbalken, grosse Uhr und Cartwall-Kachel g
 
 Die Liste scrollt so, dass der laufende Cue an zweiter Stelle steht und der nächste sichtbar bleibt. Bei wenig Platz steht der laufende Cue oben. Während ein Cue zum Bearbeiten offen ist, scrollt nichts.
 
-## Routing-Matrix (Server)
+## Routing-Matrix
 
-Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Players schicken, jeweils mit eigenem Pegel in dB. Ein Layer kann so mehrere Ausgänge gleichzeitig speisen und bleibt sample-genau synchron. Die Matrix ersetzt die einfache Kanalwahl, das Surround-Panning und die Stereo-Pan-Kurve dieses Layers. Sie wird über die API gesetzt (`routing` eines Layers, Voreinstellungen mit `POST /api/v1/routing/preset`, siehe `docs/api.md`); der Matrix-Editor in der Weboberfläche folgt in einem späteren Schritt.
+Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Players schicken, jeweils mit eigenem Pegel in dB. Ein Layer kann so mehrere Ausgänge gleichzeitig speisen und bleibt sample-genau synchron. Die Matrix ersetzt die einfache Kanalwahl, das Surround-Panning und die Stereo-Pan-Kurve dieses Layers. Im Cue-Popup hat der grosse Layer den Knopf «Routing …». Er macht aus dem aktuellen Ausgang und den Kanälen gleichwertige Zellen und zeigt die **Kanalliste**: eine Zeile pro Dateikanal mit Wellenform, seinen Zielen (Ausgang · Kanal und Pegel in dB, mit dem Kreuz entfernen) und dem Menü «+ Ziel», das alle Ausgänge des Players mit ihren Kanälen auflistet. Ein Kanal kann mehrere Ziele haben (eine Mono-Datei auf L und R oder auf zwei Ausgänge). **Matrix …** öffnet die Expertenansicht: Zeilen sind die Dateikanäle, Spalten alle Ausgänge des Players, nach Ausgang gruppiert (Klick auf den Gruppennamen klappt sie zu). Ein Klick auf eine Zelle schaltet sie ein (0 dB) oder aus; Doppelklick oder eine Zahl tippen und das Mausrad (Shift: gröber) stellen den Pegel ein. Das Vorlagenmenü (1:1, ITU 5.1, Film 5.1 für Dateien in der Reihenfolge L C R Ls Rs LFE, Mono → Stereo, Stereo → Mono) und «1:1» füllen die Zellen des daneben gewählten Ausgangs; «Fertig» speichert. **Routing löschen** geht zurück zu einem Ausgang mit dem Kanalfeld. Ein Layer braucht mindestens eine Zelle. Die API steht in `docs/api.md` (`routing` eines Layers, `POST /api/v1/routing/preset`).
 
 ## Wellenform-Editor
 

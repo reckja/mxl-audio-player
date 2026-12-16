@@ -144,11 +144,22 @@ fn integrated_loudness(clip: &Clip) -> Option<f64> {
 
 /// Min and max per bucket over all channels for the frames `from..to`, for drawing.
 pub fn envelope(clip: &Clip, from: usize, to: usize, buckets: usize) -> Vec<[f32; 2]> {
+    envelope_of(clip, None, from, to, buckets)
+}
+
+/// Like [`envelope`], but only for one channel (`Some(index)`, 0-based; an index beyond the file gives a flat line).
+pub fn envelope_of(
+    clip: &Clip,
+    channel: Option<usize>,
+    from: usize,
+    to: usize,
+    buckets: usize,
+) -> Vec<[f32; 2]> {
     let to = to.min(clip.frames);
     let from = from.min(to);
     let buckets = buckets.clamp(1, 20_000);
     let span = to - from;
-    if span == 0 {
+    if span == 0 || channel.is_some_and(|c| c >= clip.channels) {
         return vec![[0.0, 0.0]; buckets];
     }
     let ch = clip.channels;
@@ -158,9 +169,13 @@ pub fn envelope(clip: &Clip, from: usize, to: usize, buckets: usize) -> Vec<[f32
             let z = (from + span * (b + 1) / buckets).max(a + 1).min(to);
             let mut lo = f32::MAX;
             let mut hi = f32::MIN;
-            for s in &clip.data[a * ch..z * ch] {
-                lo = lo.min(*s);
-                hi = hi.max(*s);
+            let mut take = |x: f32| {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            };
+            match channel {
+                None => clip.data[a * ch..z * ch].iter().for_each(|x| take(*x)),
+                Some(c) => (a..z).for_each(|f| take(clip.data[f * ch + c])),
             }
             if lo > hi {
                 [0.0, 0.0]
@@ -239,5 +254,34 @@ mod tests {
         let zoom = envelope(&clip, 240, 260, 20);
         assert_eq!(zoom.iter().filter(|b| b[1] > 0.7).count(), 1);
         assert_eq!(envelope(&clip, 5000, 6000, 3), vec![[0.0, 0.0]; 3]);
+    }
+
+    #[test]
+    fn envelope_of_one_channel() {
+        // Channel 0 is silent, channel 1 is full scale.
+        let frames = 4800;
+        let mut data = Vec::new();
+        for _ in 0..frames {
+            data.push(0.0);
+            data.push(0.5);
+        }
+        let clip = Clip {
+            channels: 2,
+            frames,
+            data,
+        };
+        assert_eq!(
+            envelope_of(&clip, Some(0), 0, frames, 4),
+            vec![[0.0, 0.0]; 4]
+        );
+        assert_eq!(
+            envelope_of(&clip, Some(1), 0, frames, 4),
+            vec![[0.5, 0.5]; 4]
+        );
+        assert_eq!(
+            envelope_of(&clip, Some(5), 0, frames, 4),
+            vec![[0.0, 0.0]; 4]
+        );
+        assert_eq!(envelope_of(&clip, None, 0, frames, 4), vec![[0.0, 0.5]; 4]);
     }
 }
