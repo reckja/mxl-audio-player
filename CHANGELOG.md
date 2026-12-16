@@ -6,6 +6,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Move markers with the mouse or finger** (waveform editor): drag the marker label sideways (Shift: ten times finer), press Delete or Backspace with the cursor on a marker to delete it. A click without moving still puts the cursor on the marker. Saved when released.
 - **Keyboard for the surround pan ring**: click or tab to the ring, Left/Right change the azimuth, Up/Down the divergence (Shift: steps of 10); focus ring and screen-reader value text.
 - **Touch: reorder players** (web UI, edit mode): press and hold the top bar of a player card for about 0.3 s, then move the finger; moving earlier scrolls as usual.
 - **Monitor over a container network**: the example `deploy/k8s/audio-player.yaml` now lists the UDP port of the monitor audio (8209), and the README says that this port and `NMOS_HOST_ADDRESS` must be reachable by the browser.

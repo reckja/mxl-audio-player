@@ -4424,6 +4424,7 @@ async function openLayerEditor(t) {
   const envDb = y => E.cm === 'pan' ? panV(y) : E.cm === 'sp' ? azV(y) : envDb0(y);
   // set the value of a point (for a surround point also its azimuth)
   const setV = (k, v) => { k.db = v; if (k.key) k.key.azimuth_deg = v; };
+  const mkNear = (x, r) => { let best = null, bd = r; for (const k of E.mk) { const d = Math.abs(xf(k.position) - x); if (d < bd) { bd = d; best = k; } } return best; };
   const hit = (x, y, touch) => {
     const tol = touch ? 24 : 10;
     if (E.envOn) {
@@ -4434,6 +4435,7 @@ async function openLayerEditor(t) {
     const hf = (f) => { const px = xf(f); return Math.abs(x - px) <= tol && Math.abs(y - 15) <= (touch ? 24 : 14); };
     if (hf(E.inF + E.fi * 48) && (E.fi > 0 || y < 30)) return 'fi';
     if (hf(E.outF - E.fo * 48) && (E.fo > 0 || y < 30)) return 'fo';
+    if (!E.envOn && y >= 18 && y <= 38 && mkNear(x, touch ? 14 : 7)) return 'mk';
     const di = Math.abs(x - xf(E.inF)), dO = Math.abs(x - xf(E.outF));
     if (di <= tol || dO <= tol) {
       if (di === dO) return x < xf(E.inF) ? 'in' : 'out';
@@ -4457,12 +4459,13 @@ async function openLayerEditor(t) {
     const what = hit(p.x, p.y, e.pointerType !== 'mouse');
     drag = { what, id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false };
     if (what) normMsg = '';
+    if (what === 'mk') { drag.mk = mkNear(p.x, 30); drag.f0 = drag.mk.position; drag.fx0 = fx(p.x); }
     if (what && what.startsWith('ep:')) { envSel = +what.slice(3); sync(); }
   });
   wave.addEventListener('pointermove', e => {
     const p = posOf(e);
     if (!ptrs.has(e.pointerId)) {
-      if (e.pointerType === 'mouse') { const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' ? 'grab' : 'ew-resize') : 'crosshair'; }
+      if (e.pointerType === 'mouse') { const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' || w === 'mk' ? 'grab' : 'ew-resize') : 'crosshair'; }
       return;
     }
     ptrs.set(e.pointerId, p);
@@ -4480,6 +4483,14 @@ async function openLayerEditor(t) {
     switch (drag.what) {
       case 'in': setIn(f); sync(); break;
       case 'out': setOut(f); sync(); break;
+      case 'mk': {
+        if (!drag.pmoved || !drag.mk) break;
+        const d = (fx(p.x) - drag.fx0) * (e.shiftKey ? 0.1 : 1);
+        let np = Math.round(clamp(drag.f0 + d, 0, frames));
+        while (E.mk.some(o => o !== drag.mk && o.position === np)) np += np < frames ? 1 : -1;
+        drag.mk.position = np; drag.mkMoved = true; redraw();
+        break;
+      }
       case 'fi': E.fi = clamp(Math.round((f - E.inF) / 48 / 10) * 10, 0, 10000); sync(); break;
       case 'fo': E.fo = clamp(Math.round((E.outF - f) / 48 / 10) * 10, 0, 10000); sync(); break;
       default:
@@ -4503,6 +4514,10 @@ async function openLayerEditor(t) {
     if (!ptrs.has(e.pointerId)) return;
     const p = posOf(e);
     if (drag && drag.id === e.pointerId && drag.what && drag.what.startsWith('ep:') && !drag.pmoved && E.cm === 'sp' && e.type === 'pointerup') editSp(+drag.what.slice(3));
+    if (drag && drag.id === e.pointerId && drag.what === 'mk' && e.type === 'pointerup') {
+      if (drag.mkMoved) { E.mk.sort((a, b) => a.position - b.position); renderMk(); mkSave(); }
+      else if (drag.mk) { E.cursor = drag.mk.position; sync(); }
+    } else if (drag && drag.id === e.pointerId && drag.what === 'mk' && drag.mkMoved) { drag.mk.position = drag.f0; redraw(); }
     if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
       const f = clamp(Math.round(fx(p.x)), 0, frames);
       const mh = !E.envOn && p.y >= 18 && p.y <= 38 ? E.mk.find(k => Math.abs(xf(k.position) - p.x) < 7) : null;
@@ -4571,6 +4586,13 @@ async function openLayerEditor(t) {
     if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkKey); return; }
     if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && E.cursor != null) { e.preventDefault(); addMk(Math.round(E.cursor)); }
   };
+  const onMkDel = e => {
+    if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkDel); return; }
+    if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || E.cursor == null || E.envOn) return;
+    const i = E.mk.findIndex(k => k.position === Math.round(E.cursor));
+    if (i >= 0) { e.preventDefault(); E.mk.splice(i, 1); renderMk(); mkSave(); }
+  };
+  document.addEventListener('keydown', onMkDel);
   document.addEventListener('keydown', onMkKey);
   Mk.drop(L0.file);
   Mk.get(L0.file).then(list => { E.mk = list.map(k => ({ ...k })); renderMk(); });
