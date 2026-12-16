@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Stop per cue**: in a cue-list player the Play triangle of a running (or paused) cue row turns into a stop square («Stop this cue»); a click fades out only that cue, the other running cues play on. With «continue with the next cue» set, the standby moves on as for Stop. `POST /api/v1/players/{id}/cues/{index}/stop` (show mode and own ports allowed). Panic and the player Stop are unchanged.
+
 - **Stop continues with the next cue** (per cue option «When stopped by hand: continue with the next cue»): when such a cue is stopped by hand (Stop button, console, MIDI, Fader Start closing), the standby moves to the next cue; it does not start by itself. Panic is not affected; at the last cue the standby stays (with Repeat it goes to the first). Optional field `stop_advance` of the cue; old shows load unchanged.
 
 - **Routing matrix** (server part): a layer can carry `routing`, sparse cells «file channel → channel of an output of the player» with a level in dB (−120 to +24). One layer can feed several outputs (e.g. 5.1 mix, stereo backing and a mono output); the cue plays them in the same render block, so they are sample-aligned, and the layer fader, meters, monitor, PFL and Panic act on all of them. Not together with `channels`, `pan` or `balance`; cells are checked (output belongs to the player, channels exist, at most 4096, no duplicates, no LTC output). Optional field of the show file (version stays 1, old shows load unchanged). `POST /api/v1/routing/preset` gives cells for 1:1, 5.1 (ITU and film order), mono to stereo and stereo to mono. The web UI follows in a later step. See D15.

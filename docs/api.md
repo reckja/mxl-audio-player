@@ -89,6 +89,7 @@ All `POST /players/{id}/…`, without a body unless noted. They work in edit and
 | `next`, `prev` | move the standby cue |
 | `select` | `{"cue":n}` choose the standby cue (from 0) |
 | `seek` | `{"position":frames}` |
+| `POST /players/{id}/cues/{index}/stop` | stop only this cue (short fade); the other running cues play on. A cue with `stop_advance` moves the standby on. Allowed in show mode and on own ports |
 | `PUT /players/{id}/cue-point` | `{"cue"?:index,"position":frames\|null}`: where Play starts the cue (default: the standby cue) and where Stop returns to; `null` clears it. Shown as `cue_point:{cue,position}` in the state. Allowed in show mode and on own ports |
 | `pads/{bank}/{index}/press` | press a cartwall pad (bank and index from 0, index = position in the grid, row by row) |
 | `pads/{bank}/{index}/release` | release the pad (needed for gate and hold pads) |
