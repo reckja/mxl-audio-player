@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+
+- **Fewer fields at first sight**: rarely used fields sit in a collapsible «Advanced» section: Solo, «When stopped by hand», Start and Timecode start in the cue; Group, fades and Timecode start in the pad settings; the number threshold and the TSL details in Fader Start. A section is open when one of its fields is not at its default, otherwise the browser remembers whether it was left open.
+
 ### Added
 
 - **Beat grid on a file** (waveform editor): tempo (typed, tapped, or estimated by «Detect» from the first 150 s), first beat and beats per bar; shown as lines in the waveform, with «Snap to grid» for the cursor, In, Out and moved markers. Stored in the hidden sidecar next to the markers (an optional `grid`, older sidecars load unchanged): `PUT /api/v1/grid`, `POST /api/v1/analysis/bpm` (an estimate for steady recorded music only, not for live music), `grid` in `GET`/`PUT /api/v1/markers`. See D19.
