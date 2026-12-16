@@ -288,6 +288,8 @@ mod tests {
                 (0.0, 0.0, 0.0),
                 (60.0, 0.0, 0.0),
                 (0.0, 50.0, 0.0),
+                (0.0, 100.0, 0.0),
+                (40.0, 100.0, 0.0),
                 (30.0, 30.0, 45.0),
             ] {
                 for az in (-180..180).step_by(7) {
@@ -319,6 +321,23 @@ mod tests {
         // without height speakers the elevation changes nothing
         let g = pan(6, vec![k]).gains(0, false)[0];
         assert!((power(&g) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn full_divergence_gives_every_speaker_of_a_ring_the_same_power_for_any_layout() {
+        for ch in [3, 6, 8, 10, 12] {
+            for az in [-170.0, -90.0, 0.0, 33.0, 120.0] {
+                let mut k = key(az);
+                k.divergence = 100.0;
+                let g = pan(ch, vec![k]).gains(0, false)[0];
+                let lay = layout(ch).expect("layout");
+                let first = g[lay.ear[0].0];
+                for (c, _) in lay.ear.iter() {
+                    assert!((g[*c] - first).abs() < 1e-5, "{ch} ch az {az}");
+                }
+                assert!((power(&g) - 1.0).abs() < 1e-3);
+            }
+        }
     }
 
     #[test]

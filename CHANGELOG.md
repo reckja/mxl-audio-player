@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+
+- **Surround pan puck moves inside the ring** (layer dialog and point popup of the waveform editor): the distance from the centre is the divergence (ring = 0 %, centre = 100 %, equal level on all speakers), the angle stays the azimuth, in the exact centre the azimuth is kept. The Divergence slider and the puck follow each other. Before, the puck could only be dragged around the ring. No change in the show format (`divergence_pct`).
+
 ## [0.7.0] - 2026-12-16
 
 ### Added
