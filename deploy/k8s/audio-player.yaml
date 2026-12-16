@@ -66,6 +66,12 @@ spec:
           ports:
             - {name: web, containerPort: 8200}
             - {name: nmos, containerPort: 3352}
+            # Monitor (headphones) in the browser: WebRTC audio travels over this UDP port
+            # (MEDIAMTX_ICE_UDP_PORT, default 8209). The browser must reach it at the address in
+            # NMOS_HOST_ADDRESS. A pod network usually does not expose it: publish it with a
+            # hostPort (as below, one pod per node), hostNetwork, or a UDP Service of your own.
+            # Without it the monitor stays silent (the offer itself goes over the web port).
+            - {name: monitor-ice, containerPort: 8209, protocol: UDP}   # add `hostPort: 8209` if the node address is reachable
           env:
             - {name: HOST_ID, value: audio-player}
             - {name: STATE_DIR, value: /config}
@@ -73,6 +79,8 @@ spec:
             - {name: MXL_DOMAIN_SCAN_PATH, value: /Volumes/mxl}
             - {name: MXL_OUTPUT_DOMAIN_DIR, value: /Volumes/mxl/audio-player}
             - {name: NMOS_HOST_ADDRESS, value: "192.0.2.20"}
+            # NMOS_HOST_ADDRESS is also the address the monitor offers to the browser (ICE host candidate):
+            # it must be an address the browser can reach on UDP 8209, not a pod-internal one.
             - {name: NMOS_REGISTRY_ADDRESS, value: "192.0.2.10"}
             - {name: NMOS_REGISTRY_PORT, value: "3210"}
             - {name: PLAYER_RT_PRIORITY, value: "49"}     # below the kernel IRQ threads (50)

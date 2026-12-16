@@ -86,7 +86,7 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `NMOS_SEED` | `<HOST_ID>-player` | Base of all NMOS and flow IDs (UUIDv5) | restart |
 | `NMOS_LABEL` | `<HOST_ID>` | Label of the NMOS node | restart |
 | `NMOS_TAGS` | `{}` | JSON object tag name → list of strings, on node and device | restart |
-| `NMOS_HOST_ADDRESS` | first non-loopback IPv4 | IP literal that is announced (V5) | restart |
+| `NMOS_HOST_ADDRESS` | first non-loopback IPv4 | IP literal that is announced (V5). It is also the address offered to the browser for the monitor audio (UDP, see `MEDIAMTX_ICE_UDP_PORT`) | restart |
 | `NMOS_REGISTRY_ADDRESS` | unset | Address of the registration API; unset: no registration | restart |
 | `NMOS_REGISTRY_PORT` | unset | Port of the registration API | restart |
 | `NMOS_QUERY_ADDRESS` | registry address | Address of the Query API | restart |
@@ -110,7 +110,7 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `MEDIAMTX_API_URL` | unset | API of a shared MediaMTX, to count listeners | restart |
 | `MEDIAMTX_RTSP_PORT` | `8964` | RTSP port of the built-in MediaMTX (127.0.0.1 only) | restart |
 | `MEDIAMTX_WHEP_PORT` | `8609` | WHEP port of the built-in MediaMTX (only the player itself talks to it, the browser does not need it) | restart |
-| `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC ICE UDP port of the built-in MediaMTX | restart |
+| `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC ICE UDP port of the built-in MediaMTX. The monitor audio travels over it, so it must be reachable by the browser (container: publish it, for example a `hostPort`, see `deploy/k8s/audio-player.yaml`) and `NMOS_HOST_ADDRESS` must be an address the browser can reach. Only the offer goes through the web port; without this UDP path the monitor stays silent | restart |
 | `MEDIAMTX_BIN` | `mediamtx` | Program of the built-in MediaMTX | restart |
 | `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |
 | `RTPMIDI_ENABLED` | `false` | Listen for RTP-MIDI (AppleMIDI session protocol) as input for the Learn mappings, see «RTP-MIDI and OSC input» | restart |
