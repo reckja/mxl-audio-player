@@ -2982,6 +2982,49 @@ impl Session {
         self.set_intent(id, &voices, Transport::Playing)
     }
 
+    /// Stop one cue of a cue-list player with the normal fade; the other running cues play on.
+    /// Like Stop, a cue with `stop_advance` moves the standby on when it is stopped by hand.
+    pub fn stop_cue(&mut self, id: &str, index: usize) -> Result<(), Error> {
+        let p = self.player(id)?;
+        if p.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("only a cue list has cues to stop".into()));
+        }
+        let voices: Vec<u64> = p
+            .active
+            .iter()
+            .filter(|a| a.pad.is_none() && a.cue == index)
+            .map(|a| a.voice)
+            .collect();
+        if voices.is_empty() {
+            return Ok(());
+        }
+        for v in &voices {
+            self.send(Command::FadeOut {
+                id: *v,
+                samples: STOP_FADE_SAMPLES,
+            })?;
+        }
+        let p = self.player_mut(id)?;
+        p.active.retain(|a| a.pad.is_some() || a.cue != index);
+        // a «continue» chain of this cue does not start the next one any more
+        if p.cues
+            .get(index)
+            .is_some_and(|d| d.after == After::Continue)
+        {
+            p.pending.retain(|&(cue, _)| cue != index + 1);
+        }
+        if p.cues.get(index).is_some_and(|d| d.stop_advance) {
+            p.standby = if index + 1 < p.cues.len() {
+                index + 1
+            } else if p.repeat {
+                0
+            } else {
+                index
+            };
+        }
+        Ok(())
+    }
+
     pub fn stop(&mut self, id: &str) -> Result<(), Error> {
         self.stop_stream(id)?;
         let voices: Vec<u64> = self.player(id)?.active.iter().map(|a| a.voice).collect();
@@ -3965,6 +4008,28 @@ pub(crate) mod tests {
         s.set_cue_point("p1", None, Some(100_000)).unwrap();
         s.start("p1", Some(1), false).unwrap();
         assert_eq!(point(&s), None);
+    }
+
+    #[test]
+    fn stopping_one_of_two_running_cues_keeps_the_other_playing() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let mut cues = vec![cue("a", "long.wav", "main"), cue("b", "long.wav", "main")];
+        cues[0].stop_advance = true;
+        s.set_cues("p1", cues).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.start("p1", Some(1), false).unwrap();
+        assert_eq!(s.snapshot().players[0].active.len(), 2);
+        s.stop_cue("p1", 0).unwrap();
+        let st = s.snapshot();
+        let act = &st.players[0].active;
+        assert_eq!(act.len(), 1);
+        assert_eq!(act[0].cue, 1);
+        assert_eq!(st.players[0].standby, 1, "stop_advance of the stopped cue");
+        // a cue that does not run: nothing happens
+        s.stop_cue("p1", 0).unwrap();
+        assert_eq!(s.snapshot().players[0].active.len(), 1);
     }
 
     #[test]

@@ -1924,6 +1924,13 @@ function paintPlayer(c, p, full) {
     const fill = $('.fill', cue);
     if (fill._w !== w) { fill._w = w; fill.style.width = w; }
     if (act && act.state === 'paused') { cue.classList.add('paused'); cue.classList.remove('running'); fill.style.display = 'block'; } else fill.style.display = '';
+    // the Play button of a running (or paused) cue is a Stop button for that cue
+    const pb = $('.cacts button:first-child', cue), on = !!act;
+    if (pb && pb._stop !== on) {
+      pb._stop = on; pb.dataset.act = on ? 'stopcue' : 'playcue';
+      pb.title = tr(on ? 'Stop this cue' : 'Play this cue');
+      pb.innerHTML = ic(on ? 'stop' : 'play');
+    }
     if (full) paintLayers(row, p.cues[i], p.id, i);
   });
   followRunning(c, p);
@@ -1983,6 +1990,7 @@ async function onPlayerClick(e) {
     case 'stop': return done(call('POST', base + '/stop'));
     case 'prev': return done(call('POST', base + '/prev'));
     case 'next': return done(call('POST', base + '/next'));
+    case 'stopcue': e.stopPropagation(); return done(call('POST', `${base}/cues/${i}/stop`));
     case 'playcue': e.stopPropagation(); return done(call('POST', base + '/play', { cue: i }));
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
     case 'expand': e.stopPropagation(); return openPop(p.id, i, 0);
@@ -5431,6 +5439,7 @@ const DE = {
   "Peak (dBFS)": "Spitze (dBFS)",
   "Play the standby cue": "Standby-Cue abspielen",
   "Play this cue": "Diesen Cue abspielen",
+  "Stop this cue": "Diesen Cue stoppen",
   "Player type": "Art des Players",
   "Please enter a name.": "Bitte einen Namen eingeben.",
   "Please enter a target value.": "Bitte einen Zielwert eingeben.",
