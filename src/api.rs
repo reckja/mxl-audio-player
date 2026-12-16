@@ -98,6 +98,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/preload", get(get_preload))
         .route("/outputs", get(get_outputs).put(put_outputs))
         .route("/routing", get(get_routing))
+        .route("/routing/preset", post(post_route_preset))
         .route("/players", get(get_players).post(create_player))
         .route("/players/{id}", put(rename_player).delete(delete_player))
         .route("/players/{id}/cues", put(put_cues))
@@ -252,6 +253,30 @@ async fn get_routing(State(app): Shared) -> Json<Value> {
 async fn get_outputs(State(app): Shared) -> Json<Value> {
     let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
     Json(json!({ "outputs": s.outputs() }))
+}
+
+#[derive(Deserialize)]
+struct RoutePresetBody {
+    preset: String,
+    file_channels: usize,
+    output: String,
+}
+
+/// Cells of a routing-matrix preset for a file with `file_channels` channels onto `output`; the
+/// caller puts them into `routing` of a layer.
+async fn post_route_preset(State(app): Shared, Json(b): Json<RoutePresetBody>) -> Reply {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    let out = s
+        .outputs()
+        .into_iter()
+        .find(|d| d.key == b.output)
+        .ok_or_else(|| Error::Invalid(format!("output {} does not exist", b.output)))?;
+    if out.ltc.is_some() {
+        return Err(Error::Invalid(format!("output {} carries timecode", out.key)).into());
+    }
+    let routing = crate::route_presets::cells(&b.preset, b.file_channels, &out.key, out.channels)
+        .map_err(Error::Invalid)?;
+    Ok(Json(json!({ "preset": b.preset, "routing": routing })))
 }
 
 #[derive(Deserialize)]
@@ -1811,6 +1836,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
+            "/api/v1/routing/preset": { "post": op("Cells of a routing-matrix preset {preset: one_to_one | itu_5_1 | film_5_1 | mono_to_stereo | stereo_to_mono, file_channels, output} -> {preset, routing:[{file_ch, output, out_ch, gain_db}]}; put them into `routing` of a layer", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
             "/api/v1/panic": { "post": op("Panic: stop everything with a short fade, keep the cue lists", false) },
@@ -1819,7 +1845,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
             "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall|stream}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
-            "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
             "/api/v1/players/{id}/stream/level": { "put": op("Stream player: level {gain} 0 to 4, also while it plays and in show mode", true), "parameters": id },
@@ -1908,6 +1934,65 @@ pub(crate) mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn a_routing_matrix_goes_through_the_api_and_the_presets_give_cells() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"Player 1"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main",
+            "routing":[
+                {"file_ch":0,"output":"main","out_ch":1,"gain_db":-3.0},
+                {"file_ch":1,"output":"aux","out_ch":0}]}]}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        let r = &show["players"][0]["cues"][0]["layers"][0]["routing"];
+        assert_eq!(r[0]["out_ch"], 1);
+        assert_eq!(r[1]["gain_db"], 0.0);
+        // a cell on a channel that is not there, and a routing together with channels: 400
+        for bad in [
+            json!({"file_ch":0,"output":"aux","out_ch":1}),
+            json!({"file_ch":5,"output":"main","out_ch":0}),
+        ] {
+            let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main",
+                "routing":[bad]}]}]});
+            let (st, _) = call(&app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
+        let cues = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main",
+            "channels":[0],"routing":[{"file_ch":0,"output":"main","out_ch":0}]}]}]});
+        let (st, _) = call(&app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // presets: cells for a file onto an output
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/routing/preset",
+            json!({"preset":"mono_to_stereo","file_channels":1,"output":"main"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["routing"].as_array().unwrap().len(), 2);
+        assert_eq!(b["routing"][1]["out_ch"], 1);
+        assert_eq!(b["routing"][1]["gain_db"], -3.0);
+        for bad in [
+            json!({"preset":"film_5_1","file_channels":6,"output":"main"}),
+            json!({"preset":"one_to_one","file_channels":2,"output":"nope"}),
+            json!({"preset":"nope","file_channels":2,"output":"main"}),
+        ] {
+            let (st, _) = call(&app, "POST", "/api/v1/routing/preset", bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
     }
 
     #[tokio::test]

@@ -102,6 +102,10 @@ While a track runs, the position bar, the big clock and the cartwall tile are gr
 
 The list scrolls so that the running cue is in the second place and the next cue stays in view. With little room the running cue is on top. It does not scroll while a cue is open for editing.
 
+## Routing matrix (server)
+
+A layer can send every channel of its file to any channel of any output of the player, each with its own level in dB. One layer can feed several outputs at once and stays sample-aligned. This replaces the simple channel choice, the surround pan and the stereo pan curve of that layer. The matrix is set through the API (`routing` of a layer, presets with `POST /api/v1/routing/preset`, see `docs/api.md`); the matrix editor in the web UI follows in a later step.
+
 ## Waveform editor
 
 Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform / Edit**. The file itself is never changed.

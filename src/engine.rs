@@ -982,6 +982,30 @@ impl Core {
                     let mon_at = group.map_or(0, |g| g * 2 * commit);
                     let (mon_l, mon_r) =
                         self.mon_buf[mon_at..mon_at + 2 * commit].split_at_mut(commit);
+                    if let Some(matrix) = &layer.matrix {
+                        // routing matrix: every cell adds one file channel to one output channel
+                        for &(s, c, w) in matrix {
+                            let (src, c) = (usize::from(s), usize::from(c));
+                            if src >= clip_ch || c >= out.channels || w == 0.0 {
+                                continue;
+                            }
+                            let dst = &mut out.buf[c * commit..(c + 1) * commit];
+                            for k in k0..k1 {
+                                let off = pos + k - done - lstart;
+                                let frame = layer.in_frame + off as usize;
+                                let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                                let v = layer.clip.data[frame * clip_ch + src] * g * w;
+                                if !live_muted {
+                                    dst[k as usize] += v;
+                                }
+                                if monitored {
+                                    mon_l[k as usize] += v * dml[c];
+                                    mon_r[k as usize] += v * dmr[c];
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if !layer.bal.is_empty() && out.channels == 2 {
                         // pan curve on a stereo output: a mono layer is panned (constant power,
                         // -3 dB in the middle), a stereo layer gets a balance (the far side is
@@ -1814,6 +1838,108 @@ mod tests {
         let (l, r) = blocks[0].1.split_at(COMMIT);
         assert!((l[0] - 1.0).abs() < 1e-5 && (r[0] - 1.0).abs() < 1e-5);
         assert_eq!(l, r);
+    }
+
+    /// A clip with one constant value per channel.
+    fn levels(values: &[f32], frames: usize) -> Arc<Clip> {
+        let mut data = Vec::new();
+        for _ in 0..frames {
+            data.extend_from_slice(values);
+        }
+        Arc::new(Clip::new(values.len(), data).unwrap())
+    }
+
+    fn play_layers(core: &mut Core, layers: Vec<LayerSpec>) {
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue { layers }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+    }
+
+    #[test]
+    fn a_routing_matrix_doubles_a_mono_file_onto_both_sides() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(levels(&[0.5], COMMIT), 0);
+        layer.matrix = Some(vec![(0, 0, 1.0), (0, 1, 1.0)]);
+        play_layers(&mut core, vec![layer]);
+        let blocks = out.lock().unwrap();
+        let (l, r) = blocks[0].1.split_at(COMMIT);
+        assert!((l[0] - 0.5).abs() < 1e-6 && (r[0] - 0.5).abs() < 1e-6);
+        assert_eq!(l, r);
+    }
+
+    #[test]
+    fn a_routing_matrix_crosses_channels_lcr_to_lrc() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 3);
+        // file L C R = 1 2 3; output order L R C
+        let mut layer = LayerSpec::new(levels(&[1.0, 2.0, 3.0], COMMIT), 0);
+        layer.matrix = Some(vec![(0, 0, 1.0), (1, 2, 1.0), (2, 1, 1.0)]);
+        play_layers(&mut core, vec![layer]);
+        let blocks = out.lock().unwrap();
+        let b = &blocks[0].1;
+        assert_eq!((b[0], b[COMMIT], b[2 * COMMIT]), (1.0, 3.0, 2.0));
+    }
+
+    #[test]
+    fn one_file_channel_to_two_outputs_is_sample_aligned() {
+        let (mut core, _g) = core();
+        let a = output(&mut core, 0, 2);
+        let b = output(&mut core, 1, 1);
+        let clip = click(1, COMMIT, 5);
+        let mut la = LayerSpec::new(clip.clone(), 0);
+        la.matrix = Some(vec![(0, 1, 1.0)]);
+        let mut lb = LayerSpec::new(clip, 1);
+        lb.matrix = Some(vec![(0, 0, 1.0)]);
+        play_layers(&mut core, vec![la, lb]);
+        assert_eq!(hits(&a, 2, 1), vec![5]);
+        assert!(hits(&a, 2, 0).is_empty());
+        assert_eq!(hits(&b, 1, 0), vec![5]);
+    }
+
+    #[test]
+    fn a_routing_cell_has_its_own_level() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(levels(&[1.0], COMMIT), 0);
+        layer.gain = 0.5;
+        layer.matrix = Some(vec![(0, 0, 1.0), (0, 1, 10f32.powf(-6.0 / 20.0))]);
+        play_layers(&mut core, vec![layer]);
+        let blocks = out.lock().unwrap();
+        let (l, r) = blocks[0].1.split_at(COMMIT);
+        assert!((l[0] - 0.5).abs() < 1e-6);
+        assert!((r[0] - 0.5 * 0.501_187).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_empty_or_out_of_range_matrix_is_silent_and_the_cue_still_runs() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut empty = LayerSpec::new(levels(&[1.0], 4 * COMMIT), 0);
+        empty.matrix = Some(Vec::new());
+        let mut wild = LayerSpec::new(levels(&[1.0], 4 * COMMIT), 0);
+        wild.matrix = Some(vec![(3, 0, 1.0), (0, 7, 1.0)]);
+        play_layers(&mut core, vec![empty, wild]);
+        assert!(hits(&out, 2, 0).is_empty() && hits(&out, 2, 1).is_empty());
+        assert_eq!(core.voices.iter().flatten().count(), 1);
+    }
+
+    #[test]
+    fn a_muted_routing_layer_writes_nothing() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(levels(&[1.0], COMMIT), 0);
+        layer.mute = true;
+        layer.matrix = Some(vec![(0, 0, 1.0), (0, 1, 1.0)]);
+        play_layers(&mut core, vec![layer]);
+        assert!(hits(&out, 2, 0).is_empty() && hits(&out, 2, 1).is_empty());
     }
 
     #[test]

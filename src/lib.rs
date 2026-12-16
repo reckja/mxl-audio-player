@@ -20,6 +20,7 @@ pub mod panner;
 pub mod preload;
 pub mod preview;
 pub mod resample;
+pub mod route_presets;
 pub mod routing;
 pub mod rt;
 pub mod seed;

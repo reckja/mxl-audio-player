@@ -272,6 +272,60 @@ pub struct LayerDef {
     /// Not together with `pan` (the surround panner).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub balance: Vec<BalKey>,
+    /// Routing matrix: which channel of the file goes to which channel of which output of the
+    /// player, with what level (sparse: only the cells that sound). A layer can feed several
+    /// outputs this way. Not together with `channels`, `pan` or `balance`. `output` stays the
+    /// layer's main output (a routed one is best).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<Vec<RouteCell>>,
+}
+
+/// One cell of a routing matrix: file channel `file_ch` (from 0) to channel `out_ch` (from 0) of
+/// the output `output`, `gain_db` dB (−120 and below: off).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteCell {
+    pub file_ch: u8,
+    pub output: String,
+    pub out_ch: u8,
+    #[serde(default)]
+    pub gain_db: f32,
+}
+
+/// Most cells of the routing matrix of one layer.
+pub const MAX_ROUTE_CELLS: usize = 4096;
+/// Range of a routing cell in dB (the lower end is «off»).
+pub const ROUTE_MIN_DB: f32 = -120.0;
+pub const ROUTE_MAX_DB: f32 = 24.0;
+
+impl LayerDef {
+    /// Every output key the layer uses: its own output and those of its routing cells.
+    pub fn output_keys(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.output.as_str())
+            .chain(self.routing.iter().flatten().map(|c| c.output.as_str()))
+    }
+
+    /// The audible cells of a routing layer by output, in the order the outputs first appear.
+    /// A routing layer always yields at least one group (an empty one: silence), so a cue keeps
+    /// its length.
+    pub fn route_groups(&self) -> Option<Vec<(&str, Vec<&RouteCell>)>> {
+        let cells = self.routing.as_ref()?;
+        let mut groups: Vec<(&str, Vec<&RouteCell>)> = Vec::new();
+        for c in cells.iter().filter(|c| c.gain_db > ROUTE_MIN_DB) {
+            match groups.iter_mut().find(|(k, _)| *k == c.output) {
+                Some((_, v)) => v.push(c),
+                None => groups.push((c.output.as_str(), vec![c])),
+            }
+        }
+        if groups.is_empty() {
+            groups.push((self.output.as_str(), Vec::new()));
+        }
+        Some(groups)
+    }
+
+    /// How many layers of the engine this layer becomes (one per output of a routing).
+    pub fn engine_layers(&self) -> usize {
+        self.route_groups().map_or(1, |g| g.len())
+    }
 }
 
 fn one() -> f32 {
@@ -1128,11 +1182,13 @@ impl Session {
         for p in self.players.values() {
             for cue in p.all_cues() {
                 for l in &cue.layers {
-                    if !wanted.iter().any(|d| d.key == l.output) {
-                        return Err(Error::Conflict(format!(
-                            "output {} is used by a layer of cue {:?}",
-                            l.output, cue.name
-                        )));
+                    for key in l.output_keys() {
+                        if !wanted.iter().any(|d| d.key == key) {
+                            return Err(Error::Conflict(format!(
+                                "output {key} is used by a layer of cue {:?}",
+                                cue.name
+                            )));
+                        }
                     }
                 }
             }
@@ -1199,7 +1255,11 @@ impl Session {
     fn player_refs(&self, _id: &str, p: &Player) -> Vec<String> {
         let mut v: Vec<String> = p
             .all_cues()
-            .flat_map(|c| c.layers.iter().map(|l| l.output.clone()))
+            .flat_map(|c| {
+                c.layers
+                    .iter()
+                    .flat_map(|l| l.output_keys().map(str::to_string).collect::<Vec<_>>())
+            })
             .collect();
         if !p.stream.output.is_empty() {
             v.push(p.stream.output.clone());
@@ -1529,7 +1589,11 @@ impl Session {
                         out.key
                     )));
                 }
+                if l.routing.is_some() {
+                    Self::check_routing(l, clip.channels, outputs)?;
+                }
                 let width = match &l.channels {
+                    _ if l.routing.is_some() => 0,
                     None => clip.channels,
                     Some(m) => {
                         if m.is_empty() || m.len() > crate::model::MAX_CHANNELS {
@@ -1579,6 +1643,79 @@ impl Session {
                         MAX_LAYER_OFFSET_MS / 1000
                     )));
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// A routing matrix: exclusive with `channels`, `pan` and `balance`; every cell names an
+    /// existing audio output of the player, existing channels and a level in range.
+    fn check_routing(
+        l: &LayerDef,
+        file_channels: usize,
+        outputs: &[OutputDef],
+    ) -> Result<(), Error> {
+        let cells = l.routing.as_deref().unwrap_or_default();
+        if l.channels.is_some() || l.pan.is_some() || !l.balance.is_empty() {
+            return Err(Error::Invalid(format!(
+                "{}: a routing matrix replaces channels, pan and balance, use only one of them",
+                l.file
+            )));
+        }
+        if cells.is_empty() {
+            return Err(Error::Invalid(format!(
+                "{}: the routing has no cell (leave it out for the normal routing)",
+                l.file
+            )));
+        }
+        if cells.len() > MAX_ROUTE_CELLS {
+            return Err(Error::Invalid(format!(
+                "a routing has at most {MAX_ROUTE_CELLS} cells"
+            )));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for c in cells {
+            let out = outputs
+                .iter()
+                .find(|d| d.key == c.output)
+                .ok_or_else(|| Error::Invalid(format!("output {} does not exist", c.output)))?;
+            if !valid_key(&c.output) {
+                return Err(Error::Invalid(format!("output key {}", c.output)));
+            }
+            if out.ltc.is_some() {
+                return Err(Error::Invalid(format!(
+                    "output {} carries timecode, not audio",
+                    out.key
+                )));
+            }
+            if usize::from(c.out_ch) >= out.channels {
+                return Err(Error::Invalid(format!(
+                    "output {} has {} channels, there is no channel {}",
+                    out.key,
+                    out.channels,
+                    u32::from(c.out_ch) + 1
+                )));
+            }
+            if usize::from(c.file_ch) >= file_channels {
+                return Err(Error::Invalid(format!(
+                    "{} has {} channels, there is no channel {}",
+                    l.file,
+                    file_channels,
+                    u32::from(c.file_ch) + 1
+                )));
+            }
+            if !c.gain_db.is_finite() || !(ROUTE_MIN_DB..=ROUTE_MAX_DB).contains(&c.gain_db) {
+                return Err(Error::Invalid(format!(
+                    "a routing level is {ROUTE_MIN_DB} to {ROUTE_MAX_DB} dB"
+                )));
+            }
+            if !seen.insert((c.file_ch, c.output.as_str(), c.out_ch)) {
+                return Err(Error::Invalid(format!(
+                    "the routing has channel {} to {} channel {} twice",
+                    u32::from(c.file_ch) + 1,
+                    c.output,
+                    u32::from(c.out_ch) + 1
+                )));
             }
         }
         Ok(())
@@ -1908,7 +2045,7 @@ impl Session {
         self.check_owned(
             id,
             cues.iter()
-                .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
+                .flat_map(|c| c.layers.iter().flat_map(LayerDef::output_keys)),
         )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         Self::check_cue_starts(self.player(id)?.timecode.as_ref(), &cues)?;
@@ -1970,6 +2107,16 @@ impl Session {
             }
             if p.cues.len() > MAX_CUES {
                 return Err(Error::Invalid(format!("more than {MAX_CUES} cues")));
+            }
+            for l in p.cues.iter().flat_map(|c| &c.layers) {
+                if l.routing
+                    .as_ref()
+                    .is_some_and(|r| r.len() > MAX_ROUTE_CELLS)
+                {
+                    return Err(Error::Invalid(format!(
+                        "a routing has at most {MAX_ROUTE_CELLS} cells"
+                    )));
+                }
             }
         }
         Self::check_timecodes(
@@ -2078,62 +2225,95 @@ impl Session {
                 .clips
                 .get(&l.file)
                 .ok_or_else(|| Error::Invalid(format!("{} is not loaded", l.file)))?;
-            let slot = self
-                .backend
-                .slot(&l.output)
-                .ok_or_else(|| Error::Invalid(format!("output {} does not exist", l.output)))?;
             let (clip_frames, clip_channels) = (clip.frames, clip.channels);
-            let mut spec = LayerSpec::new(clip, slot);
-            spec.gain = l.gain;
-            spec.mute = l.mute;
-            spec.in_frame = l.in_frame.unwrap_or(0);
-            spec.out_frame = l.out_frame.unwrap_or(spec.out_frame);
-            spec.fade_in = l.fade_in_ms.saturating_mul(48);
-            spec.fade_out = l.fade_out_ms.saturating_mul(48);
-            spec.curve = l.curve;
-            spec.channels = l.channels.clone();
-            spec.env = l.env.iter().map(|k| (k.frame, k.db)).collect();
-            spec.start = l.offset_ms as usize * 48;
-            spec.bal = l.balance.iter().map(|k| (k.frame, k.pos)).collect();
-            // The file may have been replaced since the cue was made.
-            if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
-                return Err(Error::Invalid(format!(
-                    "{}: the range {}..{} is outside the file ({} frames)",
-                    l.file, spec.in_frame, spec.out_frame, clip_frames
-                )));
-            }
-            if let Some(c) = &spec.channels {
-                if c.is_empty() || c.iter().any(|&i| usize::from(i) >= clip_channels) {
+            // A routing matrix becomes one layer per output, all in the same cue: they start
+            // in the same render block, so they stay sample-aligned.
+            let groups: Vec<(&str, Option<crate::model::Matrix>)> = match l.route_groups() {
+                None => vec![(l.output.as_str(), None)],
+                Some(g) => g
+                    .into_iter()
+                    .map(|(key, cells)| {
+                        let m = cells
+                            .iter()
+                            .map(|c| (c.file_ch, c.out_ch, 10f32.powf(c.gain_db / 20.0)))
+                            .collect();
+                        (key, Some(m))
+                    })
+                    .collect(),
+            };
+            if l.routing.is_some() {
+                if let Some(bad) = l
+                    .routing
+                    .iter()
+                    .flatten()
+                    .find(|c| usize::from(c.file_ch) >= clip_channels)
+                {
                     return Err(Error::Invalid(format!(
-                        "{}: channels {:?} do not exist in the file ({} channels)",
-                        l.file, c, clip_channels
+                        "{}: the file has {} channels, there is no channel {}",
+                        l.file,
+                        clip_channels,
+                        u32::from(bad.file_ch) + 1
                     )));
                 }
             }
-            if let Some(keys) = &l.pan {
-                let channels = self
+            for (key, matrix) in groups {
+                let slot = self
                     .backend
-                    .defs()
-                    .iter()
-                    .find(|d| d.key == l.output)
-                    .map_or(0, |d| d.channels);
-                spec.pan = crate::panner::layout(channels).map(|layout| crate::panner::Pan {
-                    layout,
-                    keys: keys
+                    .slot(key)
+                    .ok_or_else(|| Error::Invalid(format!("output {key} does not exist")))?;
+                let mut spec = LayerSpec::new(clip.clone(), slot);
+                spec.matrix = matrix;
+                spec.gain = l.gain;
+                spec.mute = l.mute;
+                spec.in_frame = l.in_frame.unwrap_or(0);
+                spec.out_frame = l.out_frame.unwrap_or(spec.out_frame);
+                spec.fade_in = l.fade_in_ms.saturating_mul(48);
+                spec.fade_out = l.fade_out_ms.saturating_mul(48);
+                spec.curve = l.curve;
+                spec.channels = l.channels.clone();
+                spec.env = l.env.iter().map(|k| (k.frame, k.db)).collect();
+                spec.start = l.offset_ms as usize * 48;
+                spec.bal = l.balance.iter().map(|k| (k.frame, k.pos)).collect();
+                // The file may have been replaced since the cue was made.
+                if spec.in_frame > spec.out_frame || spec.out_frame > clip_frames {
+                    return Err(Error::Invalid(format!(
+                        "{}: the range {}..{} is outside the file ({} frames)",
+                        l.file, spec.in_frame, spec.out_frame, clip_frames
+                    )));
+                }
+                if let Some(c) = &spec.channels {
+                    if c.is_empty() || c.iter().any(|&i| usize::from(i) >= clip_channels) {
+                        return Err(Error::Invalid(format!(
+                            "{}: channels {:?} do not exist in the file ({} channels)",
+                            l.file, c, clip_channels
+                        )));
+                    }
+                }
+                if let Some(keys) = &l.pan {
+                    let channels = self
+                        .backend
+                        .defs()
                         .iter()
-                        .map(|k| crate::panner::PanKey {
-                            frame: k.frame,
-                            azimuth: k.azimuth_deg,
-                            elevation: k.elevation_deg,
-                            spread: k.spread_pct,
-                            divergence: k.divergence_pct,
-                            lfe_db: k.lfe_db,
-                            lfe_only: k.lfe_only,
-                        })
-                        .collect(),
-                });
+                        .find(|d| d.key == l.output)
+                        .map_or(0, |d| d.channels);
+                    spec.pan = crate::panner::layout(channels).map(|layout| crate::panner::Pan {
+                        layout,
+                        keys: keys
+                            .iter()
+                            .map(|k| crate::panner::PanKey {
+                                frame: k.frame,
+                                azimuth: k.azimuth_deg,
+                                elevation: k.elevation_deg,
+                                spread: k.spread_pct,
+                                divergence: k.divergence_pct,
+                                lfe_db: k.lfe_db,
+                                lfe_only: k.lfe_only,
+                            })
+                            .collect(),
+                    });
+                }
+                layers.push(spec);
             }
-            layers.push(spec);
         }
         let cue = Cue { layers };
         let len = cue.len() as u64;
@@ -2602,7 +2782,7 @@ impl Session {
         self.check_owned(
             id,
             cues.iter()
-                .flat_map(|c| c.layers.iter().map(|l| l.output.as_str())),
+                .flat_map(|c| c.layers.iter().flat_map(LayerDef::output_keys)),
         )?;
         self.validate_cues(&cues, &self.backend.defs(), self.player(id)?.panning)?;
         Self::check_cue_starts(self.player(id)?.timecode.as_ref(), &cues)?;
@@ -2884,11 +3064,22 @@ impl Session {
             return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()));
         }
         let p = self.player_mut(id)?;
-        let l = p
+        let c = p
             .cues
             .get_mut(cue)
-            .and_then(|c| c.layers.get_mut(layer))
             .ok_or_else(|| Error::NotFound(format!("cue {cue} layer {layer}")))?;
+        // a layer with a routing is several layers of the engine, one per output
+        let base: usize = c
+            .layers
+            .iter()
+            .take(layer)
+            .map(LayerDef::engine_layers)
+            .sum();
+        let l = c
+            .layers
+            .get_mut(layer)
+            .ok_or_else(|| Error::NotFound(format!("cue {cue} layer {layer}")))?;
+        let count = l.engine_layers();
         l.gain = gain;
         l.mute = mute;
         let voices: Vec<u64> = p
@@ -2898,12 +3089,14 @@ impl Session {
             .map(|a| a.voice)
             .collect();
         for v in voices {
-            self.send(Command::SetLayer {
-                id: v,
-                layer,
-                gain,
-                mute,
-            })?;
+            for sub in base..base + count {
+                self.send(Command::SetLayer {
+                    id: v,
+                    layer: sub,
+                    gain,
+                    mute,
+                })?;
+            }
         }
         Ok(())
     }
@@ -3283,6 +3476,7 @@ pub(crate) mod tests {
                 env: Vec::new(),
                 offset_ms: 0,
                 balance: Vec::new(),
+                routing: None,
             }],
             ..Default::default()
         }
@@ -5224,5 +5418,298 @@ mod platform_tests {
         s.provision(&seeds()).unwrap();
         assert_eq!(s.snapshot().mode, Mode::Show);
         assert_eq!(keys(&s).len(), 4);
+    }
+}
+
+#[cfg(test)]
+mod routing_matrix_tests {
+    use super::tests::*;
+    use super::*;
+    use serde_json::json;
+
+    /// Eight channels, channel n is the constant 0.1 * (n + 1), `secs` seconds long.
+    fn poly(dir: &std::path::Path, secs: usize) {
+        let spec = hound::WavSpec {
+            channels: 8,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut w = hound::WavWriter::create(dir.join("poly.wav"), spec).unwrap();
+        for _ in 0..48_000 * secs {
+            for c in 0..8 {
+                w.write_sample(0.1 * (c + 1) as f32).unwrap();
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    fn cell(file_ch: u8, output: &str, out_ch: u8, gain_db: f32) -> RouteCell {
+        RouteCell {
+            file_ch,
+            output: output.into(),
+            out_ch,
+            gain_db,
+        }
+    }
+
+    fn routed(cells: Vec<RouteCell>) -> CueDef {
+        let mut c = cue("r", "poly.wav", "main");
+        c.layers[0].routing = Some(cells);
+        c
+    }
+
+    fn setup() -> (Session, tempfile::TempDir, Recorder) {
+        let (s, d, rec) = session();
+        poly(d.path(), 10);
+        s.clips().load("poly.wav").unwrap();
+        let mut s = s;
+        s.create_player("p1", "P").unwrap();
+        (s, d, rec)
+    }
+
+    fn invalid(s: &mut Session, c: CueDef) -> String {
+        match s.set_cues("p1", vec![c]) {
+            Err(Error::Invalid(m)) => m,
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+    }
+
+    fn wait_for(rec: &Recorder, f: impl Fn(&[f32]) -> bool) {
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            if f(&rec.0.lock().unwrap()) {
+                return;
+            }
+            assert!(Instant::now() < until, "no audio");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn has(v: &[f32], x: f32) -> bool {
+        v.iter().any(|s| (s - x).abs() < 1e-4)
+    }
+
+    #[test]
+    fn a_routing_is_checked_cell_by_cell() {
+        let (mut s, _d, _r) = setup();
+        let ok = vec![cell(0, "main", 0, 0.0)];
+        s.set_cues("p1", vec![routed(ok.clone())]).unwrap();
+        for (bad, what) in [
+            (vec![], "no cell"),
+            (vec![cell(0, "nope", 0, 0.0)], "does not exist"),
+            (vec![cell(0, "main", 2, 0.0)], "no channel 3"),
+            (vec![cell(8, "main", 0, 0.0)], "no channel 9"),
+            (vec![cell(0, "main", 0, 24.5)], "dB"),
+            (vec![cell(0, "main", 0, -121.0)], "dB"),
+            (vec![cell(0, "main", 0, f32::NAN)], "dB"),
+            (
+                vec![cell(0, "main", 0, 0.0), cell(0, "main", 0, -6.0)],
+                "twice",
+            ),
+        ] {
+            let m = invalid(&mut s, routed(bad));
+            assert!(m.contains(what), "{m:?} should mention {what:?}");
+        }
+        // -120 dB is the lower end and means off
+        s.set_cues("p1", vec![routed(vec![cell(0, "main", 0, -120.0)])])
+            .unwrap();
+        // the limit of cells
+        let many: Vec<RouteCell> = (0..=MAX_ROUTE_CELLS)
+            .map(|i| cell((i % 8) as u8, "main", ((i / 8) % 2) as u8, 0.0))
+            .collect();
+        assert!(many.len() > MAX_ROUTE_CELLS);
+        assert!(invalid(&mut s, routed(many)).contains("at most"));
+    }
+
+    #[test]
+    fn a_routing_excludes_channels_pan_and_balance() {
+        let (mut s, _d, _r) = setup();
+        let one = vec![cell(0, "main", 0, 0.0)];
+        let mut c = routed(one.clone());
+        c.layers[0].channels = Some(vec![0]);
+        assert!(invalid(&mut s, c).contains("routing matrix"));
+        let mut c = routed(one.clone());
+        c.layers[0].balance = vec![BalKey { frame: 0, pos: 0.0 }];
+        assert!(invalid(&mut s, c).contains("routing matrix"));
+        let mut c = routed(one);
+        c.layers[0].pan = Some(Vec::new());
+        assert!(invalid(&mut s, c).contains("routing matrix"));
+    }
+
+    #[test]
+    fn a_routing_cannot_use_a_timecode_output() {
+        let (mut s, _d, _r) = setup();
+        let mut ltc = out("tc", 1);
+        ltc.ltc = Some(3);
+        s.apply_outputs(&[out("main", 2), out("aux", 1), ltc])
+            .unwrap();
+        let m = invalid(&mut s, routed(vec![cell(0, "tc", 0, 0.0)]));
+        assert!(m.contains("timecode"));
+    }
+
+    #[test]
+    fn the_file_channels_are_checked_again_when_the_cue_starts() {
+        let (mut s, d, _r) = setup();
+        s.set_cues("p1", vec![routed(vec![cell(7, "main", 0, 0.0)])])
+            .unwrap();
+        // the file is replaced by a stereo one
+        wav(d.path(), "poly.wav", 2, 48_000 * 10, 0.5);
+        s.clips().forget("poly.wav");
+        s.clips().load("poly.wav").unwrap();
+        let e = s.start("p1", None, false);
+        assert!(
+            matches!(&e, Err(Error::Invalid(m)) if m.contains("no channel 8")),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn a_routing_layer_becomes_one_engine_layer_per_output_in_one_cue() {
+        let (mut s, _d, _r) = setup();
+        let def = routed(vec![
+            cell(2, "main", 0, 0.0),
+            cell(2, "main", 1, -6.0),
+            cell(5, "aux", 0, 0.0),
+            cell(1, "aux", 0, -120.0),
+        ]);
+        s.set_cues("p1", vec![def.clone()]).unwrap();
+        let (cue, len) = s.build_cue(&def).unwrap();
+        assert_eq!(cue.layers.len(), 2);
+        assert_eq!(len, 480_000);
+        let (a, b) = (&cue.layers[0], &cue.layers[1]);
+        assert_eq!(a.matrix.as_ref().unwrap().len(), 2);
+        assert_eq!(b.matrix.as_ref().unwrap().len(), 1, "-120 dB is off");
+        assert_ne!(a.output, b.output);
+        assert!((a.matrix.as_ref().unwrap()[1].2 - 0.501_187).abs() < 1e-4);
+        assert_eq!(def.layers[0].engine_layers(), 2);
+        // nothing audible: one silent layer, the length stays
+        let quiet = routed(vec![cell(2, "main", 0, -120.0)]);
+        let (cue, len) = s.build_cue(&quiet).unwrap();
+        assert_eq!((cue.layers.len(), len), (1, 480_000));
+        assert_eq!(cue.layers[0].matrix, Some(Vec::new()));
+        // a layer without routing is as before
+        let plain = cue_plain();
+        let (cue, _) = s.build_cue(&plain).unwrap();
+        assert_eq!(cue.layers.len(), 1);
+        assert!(cue.layers[0].matrix.is_none());
+    }
+
+    fn cue_plain() -> CueDef {
+        let mut c = cue("p", "poly.wav", "main");
+        c.layers[0].channels = Some(vec![0, 1]);
+        c
+    }
+
+    #[test]
+    fn one_cue_with_a_routing_counts_once_and_plays_every_output() {
+        let (mut s, _d, rec) = setup();
+        // file channel 3 (0.3) to main, channel 6 (0.6) to aux
+        s.set_cues(
+            "p1",
+            vec![routed(vec![
+                cell(2, "main", 0, 0.0),
+                cell(5, "aux", 0, 0.0),
+            ])],
+        )
+        .unwrap();
+        s.start("p1", None, false).unwrap();
+        wait_for(&rec, |v| has(v, 0.3) && has(v, 0.6));
+        let snap = s.snapshot();
+        assert_eq!(snap.players[0].active.len(), 1);
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn the_live_fader_of_a_later_layer_finds_its_engine_layer() {
+        let (mut s, _d, rec) = setup();
+        let mut c = routed(vec![cell(2, "main", 0, 0.0), cell(5, "aux", 0, 0.0)]);
+        // second layer: file channel 1 (0.1) on aux
+        let mut second = c.layers[0].clone();
+        second.routing = None;
+        second.output = "aux".into();
+        second.channels = Some(vec![0]);
+        c.layers.push(second);
+        s.set_cues("p1", vec![c]).unwrap();
+        s.start("p1", None, false).unwrap();
+        wait_for(&rec, |v| has(v, 0.7));
+        // layer 1 is engine layer 2: only the plain channel goes quiet
+        s.set_layer("p1", 0, 1, 1.0, true).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        rec.0.lock().unwrap().clear();
+        wait_for(&rec, |v| has(v, 0.6) && has(v, 0.3));
+        let got = rec.0.lock().unwrap().clone();
+        assert!(!has(&got, 0.7) && !has(&got, 0.1), "layer 1 is muted");
+        // and layer 0 mutes both of its outputs
+        s.set_layer("p1", 0, 0, 1.0, true).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        rec.0.lock().unwrap().clear();
+        std::thread::sleep(Duration::from_millis(300));
+        let got = rec.0.lock().unwrap().clone();
+        assert!(!has(&got, 0.6) && !has(&got, 0.3));
+        s.stop("p1").unwrap();
+    }
+
+    #[test]
+    fn the_show_keeps_the_routing_and_an_old_show_has_none() {
+        let (mut s, _d, _r) = setup();
+        let cells = vec![cell(0, "main", 1, -3.0), cell(1, "aux", 0, 0.0)];
+        s.set_cues("p1", vec![routed(cells.clone())]).unwrap();
+        let show = s.export_show();
+        let json = serde_json::to_string(&show).unwrap();
+        assert_eq!(show.version, SHOW_VERSION);
+        let back: ShowFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, show);
+        assert_eq!(back.players[0].cues[0].layers[0].routing, Some(cells));
+        s.load_show(back).unwrap();
+        // a layer without routing does not write the field, and a show from before loads
+        let plain = serde_json::to_value(&cue("x", "short.wav", "main").layers[0]).unwrap();
+        assert!(plain.get("routing").is_none());
+        let old = json!({"file": "short.wav", "output": "main"});
+        let l: LayerDef = serde_json::from_value(old).unwrap();
+        assert_eq!(l.routing, None);
+        let with = json!({"file": "poly.wav", "output": "main",
+            "routing": [{"file_ch": 1, "output": "aux", "out_ch": 0}]});
+        let l: LayerDef = serde_json::from_value(with).unwrap();
+        assert_eq!(l.routing.unwrap()[0].gain_db, 0.0, "0 dB when left out");
+    }
+
+    #[test]
+    fn a_show_with_too_many_cells_is_refused_before_anything_changes() {
+        let (mut s, _d, _r) = setup();
+        let mut show = s.export_show();
+        let mut c = routed(vec![cell(0, "main", 0, 0.0)]);
+        c.layers[0].routing = Some(vec![cell(0, "main", 0, 0.0); MAX_ROUTE_CELLS + 1]);
+        show.players[0].cues = vec![c];
+        assert!(matches!(s.load_show(show), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn the_outputs_of_a_routing_belong_to_the_player() {
+        let (mut s, d, _r) = setup();
+        s.apply_outputs(&[]).unwrap();
+        s.create_player("radio", "Radio").unwrap();
+        let owned = |p: &str| -> OutputDef {
+            serde_json::from_value(json!({"player": p, "kind": "stereo"})).unwrap()
+        };
+        s.apply_player_outputs(vec![owned("p1"), owned("p1"), owned("radio")])
+            .unwrap();
+        let _ = d;
+        let keys: Vec<String> = s.outputs().into_iter().map(|o| o.key).collect();
+        let (a, b, r) = (&keys[0], &keys[1], &keys[2]);
+        let mut c = cue("r", "poly.wav", a);
+        c.layers[0].routing = Some(vec![cell(0, a, 0, 0.0), cell(1, b, 0, 0.0)]);
+        s.set_cues("p1", vec![c.clone()]).unwrap();
+        // an output of another player is refused, also in a cell that is not the main output
+        c.layers[0].routing = Some(vec![cell(0, a, 0, 0.0), cell(1, r, 0, 0.0)]);
+        assert!(matches!(
+            s.set_cues("p1", vec![c.clone()]),
+            Err(Error::Conflict(m)) if m.contains("another player")
+        ));
+        // an output that a routing uses cannot be removed
+        c.layers[0].routing = Some(vec![cell(0, a, 0, 0.0), cell(1, b, 0, 0.0)]);
+        s.set_cues("p1", vec![c]).unwrap();
+        let wanted: Vec<OutputDef> = s.outputs().into_iter().filter(|o| &o.key != b).collect();
+        assert!(s.apply_player_outputs(wanted).is_err());
     }
 }
