@@ -16,6 +16,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Collapsible side bar** (screens 901 px and wider): a round arrow button under the name widens the bar so every button shows its label, and narrows it back to icons only. Remembered in the browser; phones are unchanged.
 - **Settings rows on one line**: in the dialogs, the text of an on/off setting sits on the left and a switch on the right (controls dialog, own web page, Fader Start, control surface, LFE only), like the language row.
 - **Cue point follows the last click**: a click in the position bar of a running or paused cue now also sets the cue point (besides jumping there), so Stop returns to the place clicked last. Shift + click still sets it without jumping.
 

@@ -4,7 +4,7 @@ This page explains the symbols and colours of the web UI. Every symbol also has 
 
 ## Header (left bar on wide screens)
 
-On screens 901 px wide or more the header is a slim bar on the left: the name aPlay (the full name MXL Audio Player is its tooltip), Edit/Show, Panic, the Monitor and LTC mute buttons, then the icon buttons one below the other. Narrow screens use the menu button.
+On screens 901 px wide or more the header is a slim bar on the left: the name aPlay (the full name MXL Audio Player is its tooltip), Edit/Show, Panic, the Monitor and LTC mute buttons, then the icon buttons one below the other. Narrow screens use the menu button. The round arrow button below the name widens the bar so that every button shows its label (and narrows it again); the browser remembers the choice. On phones and small tablets the bar stays as it is.
 
 | Symbol | Name | What it does |
 | --- | --- | --- |

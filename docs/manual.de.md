@@ -4,7 +4,7 @@ Diese Seite erklärt die Symbole und Farben der Weboberfläche. Jedes Symbol hat
 
 ## Kopfzeile (linke Leiste auf breiten Bildschirmen)
 
-Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name aPlay (der volle Name MXL Audio Player steht im Tooltip), Edit/Show, Panic, die Knöpfe Monitor und LTC mute, danach die Icon-Knöpfe untereinander. Schmale Bildschirme nutzen den Menü-Knopf.
+Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name aPlay (der volle Name MXL Audio Player steht im Tooltip), Edit/Show, Panic, die Knöpfe Monitor und LTC mute, danach die Icon-Knöpfe untereinander. Schmale Bildschirme nutzen den Menü-Knopf. Der runde Pfeil-Knopf unter dem Namen macht die Leiste breiter, sodass jeder Knopf seine Beschriftung zeigt (und wieder schmal); der Browser merkt sich die Wahl. Auf Handys und kleinen Tablets bleibt die Leiste, wie sie ist.
 
 | Symbol | Name | Was es macht |
 | --- | --- | --- |
