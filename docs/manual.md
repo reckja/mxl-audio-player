@@ -92,6 +92,8 @@ The symbols stand at the end of the grey line of the cue. They are set in the op
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Two arrows in a loop | Loop | The cue plays again and again until it is stopped. A looping cue cannot have Auto-Follow |
 | <img src="icons/c-solo.svg" width="16" height="16" alt=""> Circle with a dot | Solo | When this cue starts, the cues that run stop with a 50 ms fade |
 
+The open cue also has **When stopped by hand: continue with the next cue**: after a Stop by hand (button, console, Fader Start closing; not Panic) the standby moves to the next cue, which does not start by itself.
+
 Automatic starts are timed about every 100 ms, not on the sample. A stop, a panic or a solo cancels cues that are waiting to start. A paused player starts nothing by itself.
 
 ### Colours of the time display

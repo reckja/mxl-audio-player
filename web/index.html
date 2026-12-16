@@ -1546,7 +1546,7 @@ if (PAGE) {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, c.tc_start || '', c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
+  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, !!c.stop_advance, c.tc_start || '', c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
     S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, p.timecode ? [p.timecode.mode, p.timecode.start, p.timecode.duplicate_starts || []] : null, lib.files.length, lib.loaded]);
 }
 
@@ -1735,6 +1735,7 @@ function renderPop() {
       <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
+      <label title="When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself."><input type="checkbox" class="lock" data-f="stopadv"${cue.stop_advance ? ' checked' : ''}> When stopped by hand: continue with the next cue</label>
       ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
     </div>
   </div>
@@ -2078,6 +2079,7 @@ function onFieldChange(e) {
   else if (f === 'after-wait') editCues(p.id, cues => { cues[i].after_wait_ms = Math.max(0, Math.min(600000, Math.round((parseFloat(v) || 0) * 1000))); });
   else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'stop'; });
   else if (f === 'solo') editCues(p.id, cues => { cues[i].solo = e.target.checked; });
+  else if (f === 'stopadv') editCues(p.id, cues => { cues[i].stop_advance = e.target.checked; });
   else if (f === 'tcstart') {
     const t = v.trim();
     if (t && !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(t)) { toast('Timecode start: HH:MM:SS:FF', 'err'); e.target.value = p.cues[i].tc_start || ''; return; }
@@ -2127,7 +2129,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
-const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
+const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.balance && l.balance.length ? { balance: l.balance } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
@@ -5371,6 +5373,8 @@ const DE = {
   "Wait": "Warten",
   "Loop": "Loop",
   "Solo": "Solo",
+  "When stopped by hand: continue with the next cue": "Bei Stopp von Hand: weiter mit dem nächsten Cue",
+  "When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself.": "Wird dieser Cue von Hand gestoppt (Stopp, Pult, Fader Start schliesst), rückt die Bereitschaft zum nächsten Cue vor. Er startet nicht von selbst.",
   "When this cue starts, the cues that run stop with a short fade": "Wenn dieser Cue startet, werden die laufenden Cues mit kurzem Fade gestoppt",
   "Loop: plays until stopped": "Loop: spielt, bis gestoppt",
   "Loudness (LUFS)": "Lautheit (LUFS)",
