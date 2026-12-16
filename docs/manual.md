@@ -142,7 +142,7 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 | **Missing** | The file of the pad is not in the library |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle on the tile | Test play in the pad settings |
 | <img src="icons/c-gear.svg" width="16" height="16" alt=""> Gear | Pad settings: file, output, level, mode, fades, group |
-| <img src="icons/c-full.svg" width="16" height="16" alt=""> Corners | Fullscreen view of the cartwall |
+| <img src="icons/c-more.svg" width="16" height="16" alt=""> Three dots | Cartwall menu: **+ Bank**, **Rename bank**, **Grid size…** (rows and columns), **Delete bank** (edit mode), **Fullscreen** (view of the cartwall), then Rename, Outputs, Timecode, Web page, Control surface, Delete player |
 | <img src="icons/pad-gate.svg" width="16" height="16" alt=""> Arrow into a line | Mode **Gate**: plays only while the tile is held |
 | <img src="icons/pad-toggle.svg" width="16" height="16" alt=""> Switch | Mode **Toggle**: press to start, press again to stop |
 | <img src="icons/pad-loop.svg" width="16" height="16" alt=""> Two arrows in a loop | Mode **Loop**: plays until stopped |
