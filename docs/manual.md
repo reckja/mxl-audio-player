@@ -72,7 +72,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 | <img src="icons/c-grip.svg" width="16" height="16" alt=""> Six dots | Drag to change the order (Edit mode) |
 | Number | Position of the cue in the list |
 | Second grey line | Number of layers and the outputs they play to |
-| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle | Play this cue now (without moving the standby) |
+| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle | Play this cue now (without moving the standby). While the cue runs or is paused it is a <img src="icons/c-stop.svg" width="16" height="16" alt=""> stop square: a click stops only this cue, the others play on |
 | <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Triangles up and down | Move the cue up or down (Edit mode) |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Open the cue popup: the cue fields at the top, below them all layers. The layer you edit is big (large waveform, range, level, channels, button «Waveform / Edit»), the others are slim rows (click the number or the strip to edit one). Drag a layer by its six dots to reorder; «+ Layer» adds one. Changes are saved at once, «Done» or Esc closes. The popup fills the browser window and scrolls inside |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Waveform / Edit | Open the waveform editor of the layer: range, fades, level, level curve, normalize |
@@ -91,6 +91,8 @@ The symbols stand at the end of the grey line of the cue. They are set in the op
 | <img src="icons/c-follow.svg" width="16" height="16" alt=""> Arrow that turns to the right | Auto-Follow | The next cue starts when this one has ended, after the wait if one is set |
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Two arrows in a loop | Loop | The cue plays again and again until it is stopped. A looping cue cannot have Auto-Follow |
 | <img src="icons/c-solo.svg" width="16" height="16" alt=""> Circle with a dot | Solo | When this cue starts, the cues that run stop with a 50 ms fade |
+
+The open cue also has **When stopped by hand: continue with the next cue**: after a Stop by hand (button, console, Fader Start closing; not Panic) the standby moves to the next cue, which does not start by itself.
 
 Automatic starts are timed about every 100 ms, not on the sample. A stop, a panic or a solo cancels cues that are waiting to start. A paused player starts nothing by itself.
 

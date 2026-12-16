@@ -119,6 +119,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/pause", post(pause))
         .route("/players/{id}/resume", post(resume))
         .route("/players/{id}/stop", post(stop))
+        .route("/players/{id}/cues/{index}/stop", post(stop_cue))
         .route("/players/{id}/seek", post(seek))
         .route("/players/{id}/select", post(select))
         .route("/players/{id}/next", post(next))
@@ -552,6 +553,13 @@ async fn pause(State(app): Shared, Path(id): Path<String>) -> Reply {
 
 async fn resume(State(app): Shared, Path(id): Path<String>) -> Reply {
     with_session(&app, |s| s.resume(&id))?;
+    ok()
+}
+
+/// Stop one cue; the other running cues play on (show mode allowed).
+async fn stop_cue(State(app): Shared, Path((id, index)): Path<(String, usize)>) -> Reply {
+    with_session(&app, |s| s.stop_cue(&id, index))?;
+    app.publish_state();
     ok()
 }
 
@@ -1858,6 +1866,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/pause": { "post": op("Pause", false), "parameters": id },
             "/api/v1/players/{id}/resume": { "post": op("Resume", false), "parameters": id },
             "/api/v1/players/{id}/stop": { "post": op("Stop", false), "parameters": id },
+            "/api/v1/players/{id}/cues/{index}/stop": { "post": op("Stop only this cue (short fade); the other running cues play on. A cue with stop_advance moves the standby on", false) },
             "/api/v1/ltc-mute": { "put": op("«LTC stumm»: silence the main LTC output {on}; also in show mode; 409 without a main LTC", false) },
             "/api/v1/players/{id}/timecode": { "put": op("Set the timecode {generator, output, fps (24, 25, 29.97, 29.97df, 30), start, mode (follow, free), on_panic (stop, run), delay_ms (0-600000, follow only)}; DELETE removes it", true), "parameters": id },
             "/api/v1/players/{id}/timecode/start": { "post": op("Start a free-run timecode {from?: HH:MM:SS:FF}", true), "parameters": id },
@@ -2059,6 +2068,31 @@ pub(crate) mod tests {
         assert_eq!(st, StatusCode::OK);
         let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
         assert!(state["players"][0]["cue_point"].is_null());
+        // stop one cue: the other keeps playing
+        for i in 0..2 {
+            let (st, b) = call(
+                &app,
+                "POST",
+                "/api/v1/players/p1/play",
+                json!({"cue":i}),
+                None,
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK, "{b}");
+        }
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/cues/0/stop",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        let act = state["players"][0]["active"].as_array().unwrap();
+        assert_eq!(act.len(), 1);
+        assert_eq!(act[0]["cue"], 1);
     }
 
     #[tokio::test]

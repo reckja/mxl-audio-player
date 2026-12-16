@@ -72,7 +72,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 | <img src="icons/c-grip.svg" width="16" height="16" alt=""> Sechs Punkte | Ziehen, um die Reihenfolge zu ändern (Edit-Mode) |
 | Zahl | Position des Cues in der Liste |
 | Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
-| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben) |
+| <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben). Läuft der Cue oder ist er pausiert, ist es ein <img src="icons/c-stop.svg" width="16" height="16" alt=""> Stopp-Quadrat: ein Klick stoppt nur diesen Cue, die anderen laufen weiter |
 | <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Dreiecke hoch und runter | Cue nach oben oder unten schieben (Edit-Mode) |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (grosse Wellenform, Bereich, Pegel, Kanäle, Knopf «Wellenform / Bearbeiten»), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
@@ -91,6 +91,8 @@ Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im 
 | <img src="icons/c-follow.svg" width="16" height="16" alt=""> Pfeil, der nach rechts abbiegt | Auto-Follow | Der nächste Cue startet, wenn dieser zu Ende ist, nach der Wartezeit, falls eine gesetzt ist |
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Loop | Der Cue spielt immer wieder, bis er gestoppt wird. Ein Loop-Cue kann kein Auto-Follow haben |
 | <img src="icons/c-solo.svg" width="16" height="16" alt=""> Kreis mit Punkt | Solo | Wenn dieser Cue startet, stoppen die laufenden Cues mit einem 50-ms-Fade |
+
+Im offenen Cue gibt es zudem **Bei Stopp von Hand: weiter mit dem nächsten Cue**: nach einem Stopp von Hand (Taste, Pult, Fader Start schliesst; nicht Panic) rückt die Bereitschaft zum nächsten Cue vor, der nicht von selbst startet.
 
 Automatische Starts werden etwa alle 100 ms getaktet, nicht auf das Sample genau. Ein Stop, ein Panic oder ein Solo bricht wartende Cues ab. Ein pausierter Player startet nichts von selbst.
 
