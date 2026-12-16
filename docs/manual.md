@@ -74,7 +74,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 | Second grey line | Number of layers and the outputs they play to |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle | Play this cue now (without moving the standby) |
 | <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Triangles up and down | Move the cue up or down (Edit mode) |
-| <img src="icons/c-chev.svg" width="16" height="16" alt=""> Chevron | Open or close the layers of the cue |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Open the cue popup: the cue fields at the top, below them all layers. The layer you edit is big (large waveform, range, level, channels, button «Waveform / Edit»), the others are slim rows (click the number or the strip to edit one). Drag a layer by its six dots to reorder; «+ Layer» adds one. Changes are saved at once, «Done» or Esc closes. The popup fills the browser window and scrolls inside |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Waveform / Edit | Open the waveform editor of the layer: range, fades, level, level curve, normalize |
 | **Standby** (blue) | The cue that starts with the next Go |
 | **Running** (green) | The cue plays now. The fill shows the position |

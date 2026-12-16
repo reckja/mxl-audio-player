@@ -74,7 +74,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 | Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben) |
 | <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Dreiecke hoch und runter | Cue nach oben oder unten schieben (Edit-Mode) |
-| <img src="icons/c-chev.svg" width="16" height="16" alt=""> Winkel | Die Layer des Cues öffnen oder schliessen |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (grosse Wellenform, Bereich, Pegel, Kanäle, Knopf «Wellenform / Bearbeiten»), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
 | **Standby** (blau) | Der Cue, der mit dem nächsten Go startet |
 | **Läuft** (grün) | Der Cue spielt gerade. Die Füllung zeigt die Position |
