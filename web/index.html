@@ -298,6 +298,15 @@ body.learning #learnBar{display:flex}
 .mlist{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto;margin:8px 0}
 .mrow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:13px}
 .chk{flex-direction:row!important;display:flex;gap:8px;align-items:center}
+.setrow{display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:16px;padding:8px 0;margin:0;color:var(--text)!important;font-size:15px!important;line-height:1.35;cursor:pointer}
+.setrow > span,.setrow > .t{flex:1;min-width:0}
+.setrow input[type=checkbox]{flex:none;order:2;appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:var(--raised2);border:1px solid var(--line2);position:relative;margin:0;cursor:pointer;transition:background .15s}
+.setrow input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--dim);transition:transform .15s,background .15s}
+.setrow input[type=checkbox]:checked{background:color-mix(in srgb,var(--edit) 40%,var(--raised2));border-color:var(--edit)}
+.setrow input[type=checkbox]:checked::after{transform:translateX(18px);background:var(--edit)}
+.setrow input[type=checkbox]:focus-visible{outline:2px solid var(--edit);outline-offset:2px}
+.langrow + .setrow,.setrow + .setrow{border-top:1px solid var(--line)}
+@media (max-width:900px){.setrow{min-height:44px}.setrow input[type=checkbox]{width:48px;height:28px;border-radius:14px}.setrow input[type=checkbox]::after{width:22px;height:22px}.setrow input[type=checkbox]:checked::after{transform:translateX(20px)}}
 .tcbig{font:600 clamp(26px,6.6vw,110px) var(--mono);text-align:center;white-space:nowrap;padding:.1em 0}
 .dialog.tcdlg{width:min(96vw,1200px);max-width:none}
 .tcbig.run{color:var(--run)}
@@ -1415,14 +1424,14 @@ function webDialog(p) {
   const host = location.hostname;
   const m = modal({ title: 'Own web page', cls: 'wide',
     html: `<p><b translate="no">${esc(p.name)}</b></p>
-      <label class="chk"><input type="checkbox" id="wbOn"${w.enabled ? ' checked' : ''}> <span>Own web page for this player</span></label>
+      <label class="setrow"><span>Own web page for this player</span><input type="checkbox" id="wbOn"${w.enabled ? ' checked' : ''}></label>
       <p class="small"><a href="${path}" target="_blank" rel="noopener" class="mono">${esc(path)}</a></p>
       <p class="small">The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.</p>
       <label>Own port (1024 to 65535, empty: none)<input type="number" id="wbPort" min="1024" max="65535" step="1" value="${w.port || ''}" placeholder="for example 8201"></label>
       <p class="small" id="wbUrl"></p>
       ${w.port_error ? `<p class="derr">${esc(w.port_error)}</p>` : ''}
       <label>Password (empty: the page is open)<input type="password" id="wbPw" autocomplete="new-password" placeholder="${w.password_set ? 'set; enter a new one to change it' : 'no password'}"></label>
-      ${w.password_set ? '<label class="chk"><input type="checkbox" id="wbClear"> <span>Remove the password</span></label>' : ''}
+      ${w.password_set ? '<label class="setrow"><span>Remove the password</span><input type="checkbox" id="wbClear"></label>' : ''}
       <p class="small">The password protects the page and, on an own port, everything that port lets through.</p>
       <p class="small">The open API on the main port is not affected: protect it with API_TOKEN or keep its port closed.</p>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', onclick: async mm => {
@@ -2840,7 +2849,7 @@ async function faderDialog(p) {
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const m = modal({ title: `Fader Start: ${p.name}`,
     html: `<p>The player follows a mixer fader, for example «fader open» of a channel: an NMOS IS-07 event source, or a TSL UMD tally lamp (3.1 or 5.0, sent to this player). When it opens, the player starts; when it closes, it stops or pauses. The first state that arrives is only the starting point: nothing starts or stops by itself at that moment.</p>
-      <div class="form"><label class="chk"><input type="checkbox" id="fsOn"> Fader Start for this player</label>
+      <div class="form"><label class="setrow"><span>Fader Start for this player</span><input type="checkbox" id="fsOn"></label>
       <label>Source ${sel('fsKind', [['is07', 'NMOS IS-07 event source'], ['tsl', 'TSL UMD tally (3.1 / 5.0)']], c.source || 'is07')}</label>
       <div id="fsIs07" class="form"><label>IS-07 address (WebSocket)<input type="text" id="fsUrl" class="mono" spellcheck="false" autocomplete="off" placeholder="ws://192.0.2.10:3002/x-nmos/events/v1.0/"></label>
       <label>Event source id (UUID)<input type="text" id="fsSrc" class="mono" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
@@ -2878,7 +2887,7 @@ async function panelDialog(p) {
   const c = p.panel || {};
   const m = modal({ title: `Control surface: ${p.name}`,
     html: `<p>Players shown on a control surface (the Fairlight console) appear in <span class="mono">GET /api/v1/panel/players</span> with their cues and state. The console starts, stops and steps them through the normal player API.</p>
-      <div class="form"><label class="chk"><input type="checkbox" id="pnOn"> Show this player on the control surface</label>
+      <div class="form"><label class="setrow"><span>Show this player on the control surface</span><input type="checkbox" id="pnOn"></label>
       <label>Display name (up to 24 characters, empty: the player name)<input type="text" id="pnLabel" maxlength="24"></label>
       <label>Position in the list (1 = first, empty: after the numbered ones)<input type="number" id="pnOrder" min="1" max="999" step="1"></label>
       <label>Consoles that see and operate this player (names separated by commas, empty: all consoles)<input type="text" id="pnSurf" list="pnSurfList" placeholder="for example Fairlight 1, Fairlight 2" autocomplete="off"></label>
@@ -2920,7 +2929,7 @@ function panPadHtml(hasH) {
           <label>Spread <span id="panSpv" class="mono"></span><input type="range" id="panSp" min="0" max="100" step="1"></label>
           <label>Divergence <span id="panDvv" class="mono"></span><input type="range" id="panDv" min="0" max="100" step="1"></label>
           <label>LFE <span id="panLfv" class="mono"></span><input type="range" id="panLf" min="-100" max="10" step="1"></label>
-          <label class="chk"><input type="checkbox" id="panLo"> LFE only</label>
+          <label class="setrow"><span>LFE only</span><input type="checkbox" id="panLo"></label>
           <div class="small" id="panAz"></div>
         </div></div>`;
 }
@@ -4833,7 +4842,7 @@ const Controls = (() => {
         <button data-lang="en" aria-pressed="${lang === 'en'}" title="English">EN</button>
         <button data-lang="de" aria-pressed="${lang === 'de'}" title="Deutsch">DE</button></div></div>
         <p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>
-        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ctlSeekPlay"> <span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span></label>`,
+        <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
         { label: 'Delete all', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Locked in Show mode', 'err'); if (mappings.length && await ask('Delete all mappings?', `${mappings.length} mapping(s) will be removed.`, 'Delete', 'danger')) { mappings = []; save(); render(); } } },
