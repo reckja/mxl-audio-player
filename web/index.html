@@ -128,7 +128,7 @@ button{white-space:nowrap;background:var(--raised2);border:1px solid var(--line2
 button:hover{background:var(--hover)}
 button:active{background:var(--active)}
 button:disabled{opacity:.4;cursor:default}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--edit);outline-offset:1px}
+button:focus-visible,input:focus-visible,select:focus-visible,#panRing:focus-visible{outline:2px solid var(--edit);outline-offset:1px}
 button.primary{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
 button.danger{color:var(--danger-text)}
 button.icon{padding:0;width:var(--hit)}
@@ -236,7 +236,7 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 /* ---------- player card ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card.playing{border-color:var(--run-line);border-top-color:var(--pc,var(--run-line))}   /* the top bar keeps the player colour (it is the key to the meter frames) */
-.chead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.chead{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .edit .chead{cursor:grab}
 .card.pdrag{opacity:.45}
 .card.pdrop-before{box-shadow:-4px 0 0 0 var(--accent,#4c8dff)}
@@ -2503,14 +2503,24 @@ host.addEventListener('dragstart', e => {
   e.dataTransfer.setData('application/x-mxl-player', card.dataset.pid);
   e.dataTransfer.effectAllowed = 'move';
 });
-const dropSpot = e => {
-  const t = e.target.closest && e.target.closest('#players > .card');
+const dropSpotAt = (el, x, y) => {
+  const t = el && el.closest && el.closest('#players > .card');
   if (!dragCard || !t || t === dragCard) return null;
   const r = t.getBoundingClientRect();
   const wide = r.width > host.clientWidth * 0.8;
-  const after = wide ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+  const after = wide ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
   return { t, after };
 };
+const dropSpot = e => dropSpotAt(e.target, e.clientX, e.clientY);
+async function dropCard(d) {
+  if (!d || !dragCard) return;
+  const moved = dragCard.dataset.pid;
+  const ids = S.players.map(p => p.id).filter(i => i !== moved);
+  const at = ids.indexOf(d.t.dataset.pid) + (d.after ? 1 : 0);
+  ids.splice(at, 0, moved);
+  try { await api('PUT', '/players/order', { ids }); }
+  catch (err) { toast(err.message, 'err'); }
+}
 host.addEventListener('dragover', e => {
   if (!dragCard) return;
   e.preventDefault(); e.dataTransfer.dropEffect = 'move';
@@ -2521,15 +2531,49 @@ host.addEventListener('dragover', e => {
 host.addEventListener('drop', async e => {
   if (!dragCard) return;
   e.preventDefault();
-  const d = dropSpot(e);
-  const moved = dragCard.dataset.pid;
-  if (!d) return;
-  const ids = S.players.map(p => p.id).filter(i => i !== moved);
-  const at = ids.indexOf(d.t.dataset.pid) + (d.after ? 1 : 0);
-  ids.splice(at, 0, moved);
-  try { await api('PUT', '/players/order', { ids }); }
-  catch (err) { toast(err.message, 'err'); }
+  await dropCard(dropSpot(e));
 });
+/* Touch: press and hold the top bar of a card (about 0.3 s), then move the finger. Moving earlier scrolls the page as usual. */
+let touchDrag = null;
+const touchDragEnd = () => {
+  if (!touchDrag) return;
+  clearTimeout(touchDrag.timer);
+  if (touchDrag.on && dragCard) { dragCard.classList.remove('pdrag'); dragCard = null; }
+  cardMarks(); touchDrag = null;
+};
+host.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || !isEdit() || touchDrag) return;
+  const head = e.target.closest && e.target.closest('.chead');
+  if (!head || e.target.closest('button,input,select,textarea,a,.pmenu')) return;
+  const card = head.closest('.card');
+  if (!card || card.parentElement !== host) return;
+  const td = touchDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, card, on: false, timer: 0 };
+  td.timer = setTimeout(() => {
+    td.on = true; dragCard = card; card.classList.add('pdrag');
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) { /* not allowed */ } }
+  }, 300);
+});
+document.addEventListener('pointermove', e => {
+  const td = touchDrag;
+  if (!td || e.pointerId !== td.id) return;
+  if (!td.on) { if (Math.hypot(e.clientX - td.x, e.clientY - td.y) > 8) touchDragEnd(); return; }
+  cardMarks();
+  const d = dropSpotAt(document.elementFromPoint(e.clientX, e.clientY), e.clientX, e.clientY);
+  if (d) d.t.classList.add(d.after ? 'pdrop-after' : 'pdrop-before');
+  if (e.clientY < 70) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+});
+document.addEventListener('pointerup', async e => {
+  const td = touchDrag;
+  if (!td || e.pointerId !== td.id) return;
+  const d = td.on ? dropSpotAt(document.elementFromPoint(e.clientX, e.clientY), e.clientX, e.clientY) : null;
+  const was = td.on;
+  await dropCard(d);
+  touchDragEnd();
+  if (was) e.preventDefault();
+});
+document.addEventListener('pointercancel', e => { if (touchDrag && e.pointerId === touchDrag.id) touchDragEnd(); });
+document.addEventListener('touchmove', e => { if (touchDrag && touchDrag.on && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (touchDrag && touchDrag.on) e.preventDefault(); });
 host.addEventListener('dragend', () => {
   if (dragCard) { dragCard.classList.remove('pdrag'); dragCard.draggable = false; }
   dragCard = null; cardMarks();
@@ -3170,6 +3214,7 @@ host.addEventListener('click', async e => {
     if (await tryBanks(p.id, banks => { banks.push({ name, rows: 2, cols: 4, pads: [] }); })) { cwUi.bank[p.id] = at; syncCw(c, player(p.id), true); }
     return;
   }
+  if (!p.banks[bi]) { toast('This cartwall has no bank yet: create one with + Bank', 'err'); return; }   // rename, grid size and delete need one
   if (what === 'renbank') {
     const name = await askText({ title: 'Rename bank', label: 'Name', value: p.banks[bi].name, okLabel: 'Rename' });
     if (name) tryBanks(p.id, banks => { banks[bi].name = name; });
@@ -3358,7 +3403,7 @@ async function panModeDialog(pid) {
  *  point popup of the waveform editor. `cur()` returns the key being edited; `others()` the azimuths of other points. */
 function panPadHtml(hasH) {
   return `<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
-        <svg id="panRing" title="Around the ring: azimuth. Towards the centre: divergence." width="300" height="260" viewBox="0 0 300 260" style="touch-action:none;user-select:none;-webkit-user-select:none;flex:none;max-width:100%;height:auto"></svg>
+        <svg id="panRing" tabindex="0" role="slider" aria-label="Pan position" aria-valuemin="-180" aria-valuemax="180" title="Around the ring: azimuth. Towards the centre: divergence. Keys: left/right azimuth, up/down divergence (Shift: bigger steps)." width="300" height="260" viewBox="0 0 300 260" style="touch-action:none;user-select:none;-webkit-user-select:none;flex:none;max-width:100%;height:auto"></svg>
         ${hasH ? '<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">Height<input type="range" id="panEl" min="0" max="90" step="1" orient="vertical" style="writing-mode:vertical-lr;direction:rtl;height:150px"><span id="panElv" class="mono"></span></label>' : ''}
         <div style="flex:1;min-width:220px;display:grid;gap:10px">
           <label>Spread <span id="panSpv" class="mono"></span><input type="range" id="panSp" min="0" max="100" step="1"></label>
@@ -3369,7 +3414,7 @@ function panPadHtml(hasH) {
         </div></div>`;
 }
 function panPad(root, lay, cur, { others = () => [], onChange = () => {} } = {}) {
-  const R = 100, CX = 150, CY = 130, NS = 'http://www.w3.org/2000/svg', $r = id => $(id, root), hasH = lay.height.length > 0;
+  const R = 100, CX = 150, CY = 130, NS = 'http://www.w3.org/2000/svg', $r = id => $(id, root), hasH = lay.height.length > 0, ring = $r('#panRing');
   const pt = (az, r) => [CX + r * Math.sin(az * Math.PI / 180), CY - r * Math.cos(az * Math.PI / 180)];
   function mk(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
   function drawRing() {
@@ -3389,10 +3434,11 @@ function panPad(root, lay, cur, { others = () => [], onChange = () => {} } = {})
     txt($r('#panSpv'), Math.round(k.spread_pct) + ' %'); txt($r('#panDvv'), Math.round(k.divergence_pct) + ' %');
     txt($r('#panLfv'), k.lfe_db <= -100 ? 'off' : k.lfe_db + ' dB');
     txt($r('#panAz'), `Azimuth ${Math.round(k.azimuth_deg)}° (center 0°, right positive)`);
+    ring.setAttribute('aria-valuenow', Math.round(k.azimuth_deg));
+    ring.setAttribute('aria-valuetext', lang === 'de' ? `Azimut ${Math.round(k.azimuth_deg)}°, Divergenz ${Math.round(k.divergence_pct)} %` : `Azimuth ${Math.round(k.azimuth_deg)}°, divergence ${Math.round(k.divergence_pct)} %`);
     if (hasH) { $r('#panEl').value = k.elevation_deg; txt($r('#panElv'), Math.round(k.elevation_deg) + '°'); }
   }
   const redraw = () => { drawRing(); paintVals(); };
-  const ring = $r('#panRing');
   const move = e => {
     const b = ring.getBoundingClientRect(), x = e.clientX - b.left - CX * b.width / 300, y = e.clientY - b.top - CY * b.height / 260;
     const rad = Math.hypot(x, y) / (R * b.width / 300), k = cur();
@@ -3406,6 +3452,16 @@ function panPad(root, lay, cur, { others = () => [], onChange = () => {} } = {})
   ring.addEventListener('pointermove', e => { if (drag) move(e); });
   ring.addEventListener('pointerup', () => { drag = false; });
   ring.addEventListener('pointercancel', () => { drag = false; });
+  ring.addEventListener('keydown', e => {
+    const st = e.shiftKey ? 10 : 1, k = cur();
+    let h = true;
+    if (e.key === 'ArrowLeft') k.azimuth_deg = ((Math.round(k.azimuth_deg) - st + 540) % 360) - 180;
+    else if (e.key === 'ArrowRight') k.azimuth_deg = ((Math.round(k.azimuth_deg) + st + 540) % 360) - 180;
+    else if (e.key === 'ArrowUp') k.divergence_pct = Math.min(100, Math.round(k.divergence_pct) + st);
+    else if (e.key === 'ArrowDown') k.divergence_pct = Math.max(0, Math.round(k.divergence_pct) - st);
+    else h = false;
+    if (h) { e.preventDefault(); redraw(); onChange(); }
+  });
   root.addEventListener('input', e => {
     const k = cur(), id = e.target.id, v = +e.target.value;
     if (id === 'panSp') k.spread_pct = v; else if (id === 'panDv') k.divergence_pct = v; else if (id === 'panLf') k.lfe_db = v;
@@ -5525,6 +5581,7 @@ const DE = {
   "Apply level": "Anwenden",
   "Applying …": "Apply läuft …",
   "At most 16 banks": "Höchstens 16 Bänke",
+  "This cartwall has no bank yet: create one with + Bank": "Diese Cartwall hat noch keine Bank: mit + Bank eine anlegen",
   "Back": "Zurück",
   "Back to Edit mode?": "Zurück in den Edit-Mode?",
   "Back to reference": "Zurück auf Referenz",
@@ -5667,7 +5724,15 @@ const DE = {
   "Group (pads in a group exclude each other)": "Gruppe (Kacheln einer Gruppe schliessen sich aus)",
   "Header bar": "Kopfleiste",
   "Height": "Höhe",
-  "Around the ring: azimuth. Towards the centre: divergence.": "Um den Ring: Azimut. Zur Mitte: Divergenz.",
+  "Around the ring: azimuth. Towards the centre: divergence. Keys: left/right azimuth, up/down divergence (Shift: bigger steps).": "Um den Ring: Azimut. Zur Mitte: Divergenz. Tasten: links/rechts Azimut, auf/ab Divergenz (Umschalt: grössere Schritte).",
+  "Pan position": "Pan-Position",
+  "Apply": "Anwenden",
+  "for example Fairlight 1, Fairlight 2": "zum Beispiel Fairlight 1, Fairlight 2",
+  "Players shown on a control surface (the Fairlight console) appear in": "Player, die auf einer Bedienoberfläche (der Fairlight-Konsole) erscheinen, stehen in",
+  "with their cues and state. The console starts, stops and steps them through the normal player API.": "mit ihren Cues und ihrem Zustand. Die Konsole startet, stoppt und schaltet sie über die normale Player-API.",
+  "Display name (up to 24 characters, empty: the player name)": "Anzeigename (bis 24 Zeichen, leer: der Name des Players)",
+  "Position in the list (1 = first, empty: after the numbered ones)": "Position in der Liste (1 = erste, leer: nach den nummerierten)",
+  "A console asks for its list with its name:": "Eine Konsole fragt ihre Liste mit ihrem Namen ab:",
   "Ignore": "Ignorieren",
   "Import": "Importieren",
   "Import is locked in Show mode": "Import ist im Show-Mode gesperrt",
@@ -5888,6 +5953,8 @@ const DE = {
   "IS-07 address (WebSocket)": "IS-07-Adresse (WebSocket)",
   "Event source id (UUID)": "Event-Source-ID (UUID)",
   "Do nothing": "Nichts tun",
+  "When the fader opens": "Wenn der Fader öffnet",
+  "When the fader closes": "Wenn der Fader schliesst",
   "Go: start the standby cue and move on": "Go: den Standby-Cue starten und weiterrücken",
   "Play the standby cue (continue when paused)": "Standby-Cue abspielen (bei Pause weiter)",
   "Number events: open above (for a level in dB, for example -60)": "Zahlen-Events: offen oberhalb von (bei einem Pegel in dB zum Beispiel -60)",
@@ -5982,6 +6049,8 @@ const DE = {
   "▶ Preview": "▶ Vorhören",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^Fader Start: (.*)$", "Fader-Start: $1", ""],
+  ["^Control surface: (.*)$", "Bedienoberfläche: $1", ""],
   ["^«(.*?)»: click a cell to switch it on or off, mouse wheel or typing sets the level in dB\\. A file channel can feed several output channels\\.$", "«$1»: Klick auf eine Zelle schaltet sie ein oder aus, Mausrad oder Tippen stellt den Pegel in dB ein. Ein Dateikanal kann mehrere Ausgangskanäle speisen.", ""],
   ["^Routing → (.*)$", "Routing → $1", ""],
   ["^«(.*?)» has one channel, the output «(.*?)» has two\\. Play it on both channels \\(left and right\\)\\?$", "«$1» hat einen Kanal, der Ausgang «$2» hat zwei. Auf beiden Kanälen (links und rechts) abspielen?", ""],
