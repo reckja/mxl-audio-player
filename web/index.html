@@ -4076,6 +4076,7 @@ async function openLayerEditor(t) {
       <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
       <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
+      <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
@@ -4127,6 +4128,61 @@ async function openLayerEditor(t) {
     R('edPrev').textContent = st.active ? '■ Stop' : '▶ Preview';
     R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'verbindet …' : '';
     R('edPrevSt').style.color = st.error ? 'var(--danger-text)' : '';
+  };
+  // export: the range as it plays (fades, level curve, level) to a WAV file; the original stays
+  R('edExp').onclick = async () => {
+    if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
+    m.error('');
+    const stem = L0.file.replace(/\.[^./]+$/, '');
+    const upd = collectUpd();
+    const body = { file: L0.file, in_frame: upd.in_frame || 0, out_frame: upd.out_frame == null ? frames : upd.out_frame,
+      fade_in_ms: upd.fade_in_ms, fade_out_ms: upd.fade_out_ms, curve: upd.curve, env: upd.env, gain: dbToGain(E.db) };
+    if (L0.channels && L0.channels.length) body.channels = L0.channels;
+    const x = modal({ title: 'Export range as WAV', html: `
+      <p class="small">The range with its fades, level curve and level, as it plays. No routing or pan. 48 kHz. The original file stays unchanged.</p>
+      <label>File name<input type="text" id="exName" class="mono" autocomplete="off" value="${esc(stem + '-edit')}"></label>
+      <label>Format<select id="exFmt"><option value="pcm24">24-bit</option><option value="f32">32-bit float</option></select></label>
+      <p class="small" id="exMsg" aria-live="polite"></p>`,
+      buttons: [{ label: 'Close', value: false },
+        { label: 'Download', onclick: async (xm, btn) => run(xm, btn, 'download') },
+        { label: 'Save to library', cls: 'primary', onclick: async (xm, btn) => run(xm, btn, 'library') }] });
+    const XR = id => $('#' + id, x.root);
+    const run = async (xm, btn, target) => {
+      const name = XR('exName').value.trim();
+      if (!name) { xm.error('Enter a file name.'); return; }
+      xm.error(''); XR('exMsg').textContent = ''; const btns = $$('.dbtns button', xm.root); btns.forEach(b => b.disabled = true);
+      const req = { ...body, name, format: XR('exFmt').value, target };
+      try {
+        if (target === 'download') {
+          const headers = { 'Content-Type': 'application/json' };
+          if (token) headers.Authorization = 'Bearer ' + token;
+          const res = await fetch('/api/v1/export', { method: 'POST', headers, body: JSON.stringify(req) });
+          if (!res.ok) { let msg = 'Export failed'; try { msg = (await res.json()).error || msg; } catch (e) { /* no body */ } throw new Error(msg); }
+          const url = URL.createObjectURL(await res.blob());
+          downloadUrl(url, name.replace(/^.*\//, '').replace(/\.wav$/i, '') + '.wav');
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          XR('exMsg').textContent = 'Downloaded.';
+        } else {
+          if (!isEdit()) throw new Error('Locked in Show mode');
+          let r;
+          try { r = await api('POST', '/export', req); }
+          catch (e) {
+            if (!/exists already/.test(e.message)) throw e;
+            if (!await ask('File exists', (/\.wav$/i.test(name) ? name : name + '.wav') + ' exists already. Replace it?', 'Replace', 'danger')) { btns.forEach(b => b.disabled = false); return; }
+            r = await api('POST', '/export', { ...req, overwrite: true });
+          }
+          await refreshLibrary();
+          XR('exMsg').innerHTML = `${esc(tr('Saved in the library:'))} <b class="mono">${esc(r.name)}</b> <button id="exUse">Use this file in the layer</button>`;
+          XR('exUse').onclick = async () => {
+            // the cut is baked in: the layer plays the whole new file, the rest of its settings stay
+            const u = { ...collectUpd(), file: r.name, in_frame: null, out_frame: null, fade_in_ms: 0, fade_out_ms: 0, env: [], gain: 1, channels: null };
+            try { if (await saveLayerEdit(t, L0.file, u)) { clearTimeout(fetchT); x.close(true); m.close(true); } }
+            catch (e) { xm.error(e.message); }
+          };
+        }
+      } catch (e) { xm.error(e.message); }
+      btns.forEach(b => b.disabled = false);
+    };
   };
   R('edPrev').onclick = () => {
     if (PFL.active) { PFL.stop(); return; }
@@ -5849,6 +5905,21 @@ const DE = {
   "Repeat the list: cues that end on their own are followed by the next one, and after the last one the list starts again at the top": "Liste wiederholen: Cues, die von selbst enden, werden vom nächsten abgelöst; nach dem letzten startet die Liste wieder oben",
   "Start delay (ms)": "Startverzögerung (ms)",
   "Split at cursor": "Am Cursor teilen",
+  "Export …": "Exportieren …",
+  "Download": "Herunterladen",
+  "Save to library": "In Bibliothek speichern",
+  "Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.": "Den Bereich mit Fades, Pegelkurve und Pegel als WAV-Datei rendern: herunterladen oder in der Bibliothek speichern. Das Original bleibt unverändert.",
+  "Export range as WAV": "Bereich als WAV exportieren",
+  "The range with its fades, level curve and level, as it plays. No routing or pan. 48 kHz. The original file stays unchanged.": "Der Bereich mit Fades, Pegelkurve und Pegel, wie er abgespielt wird. Ohne Routing und Pan. 48 kHz. Die Originaldatei bleibt unverändert.",
+  "File name": "Dateiname",
+  "Format": "Format",
+  "24-bit": "24 Bit",
+  "32-bit float": "32 Bit Float",
+  "Enter a file name.": "Bitte einen Dateinamen eingeben.",
+  "Downloaded.": "Heruntergeladen.",
+  "Saved in the library:": "In der Bibliothek gespeichert:",
+  "Use this file in the layer": "Diese Datei im Layer verwenden",
+  "File exists": "Datei existiert",
   "The layer starts this long after the start of the cue (silence in front of it)": "Der Layer startet so lange nach dem Cue-Start (davor ist Stille)",
   "Cut the layer at the cursor into two cues": "Den Layer am Cursor in zwei Cues schneiden",
   "Only for cue-list players": "Nur für Cue-List-Player",

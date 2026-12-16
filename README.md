@@ -2,7 +2,7 @@
 
 Open-source multi-track audio player for the MXL platform. Working, not yet released (see the acceptance table in `IMPLEMENTATION_PLAN.md`).
 
-Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC (start value per cue and tile), non-destructive waveform editing with level and pan curves (stereo and surround), main LTC with delay and mute, repeat list, control surface API for a Fairlight console (`docs/panel-api.md`), Fader Start over NMOS IS-07 or TSL tally, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI (Web MIDI, RTP-MIDI), OSC and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
+Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC (start value per cue and tile), non-destructive waveform editing with level and pan curves (stereo and surround) and export of the edited range as WAV, main LTC with delay and mute, repeat list, control surface API for a Fairlight console (`docs/panel-api.md`), Fader Start over NMOS IS-07 or TSL tally, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI (Web MIDI, RTP-MIDI), OSC and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
 
 The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German, normative). The plan and the platform contract table are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
