@@ -94,6 +94,8 @@ Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im 
 
 Im offenen Cue gibt es zudem **Start**: «Sofort» (Standard), oder «Auf dem nächsten Schlag / Takt / Marker des laufenden Cues». Läuft ein anderer Cue des Players und hat die erste Datei dieses Cues ein Beat-Raster (oder Marker), startet dieser Cue genau auf dessen nächstem Schlag, Takt oder Marker, samplegenau. Ohne laufenden Cue, ohne Raster oder Marker, bei einem Cue, der in einer Schleife läuft oder pausiert, oder bei einer Stelle mehr als 30 s entfernt startet er sofort. Nicht für Livemusik.
 
+**Erweitert**-Bereiche: selten gebrauchte Felder sind eingeklappt, damit die Dialoge kurz bleiben. Es gibt sie im Cue (Solo, «Bei Stopp von Hand», Start, Timecode-Start), in den Pad-Einstellungen (Gruppe, Fades, Timecode-Start) und bei Fader Start (Schwellwert der IS-07-Zahlen, TSL-Screen, Display-Index, Lampe und Farbe). Ein Bereich öffnet sich von selbst, wenn eines seiner Felder einen anderen Wert als den Standard hat; sonst merkt sich der Browser, ob du ihn offen gelassen hast.
+
 Im offenen Cue gibt es zudem **Bei Stopp von Hand: weiter mit dem nächsten Cue**: nach einem Stopp von Hand (Taste, Pult, Fader Start schliesst; nicht Panic) rückt die Bereitschaft zum nächsten Cue vor, der nicht von selbst startet.
 
 Automatische Starts werden etwa alle 100 ms getaktet, nicht auf das Sample genau. Ein Stop, ein Panic oder ein Solo bricht wartende Cues ab. Ein pausierter Player startet nichts von selbst.

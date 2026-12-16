@@ -348,6 +348,11 @@ body.learning #learnBar{display:flex}
 .cue .cflags{display:flex;gap:6px;color:var(--dim);align-items:center;flex:none}
 .cue .cflags .i{width:17px;height:17px}
 .cue .cflags .fl{display:inline-flex;align-items:center;gap:2px;font:11px var(--mono)}
+.adv{flex:1 1 100%;min-width:0}
+.adv>summary{cursor:pointer;color:var(--dim);font-size:12px;padding:4px 0;user-select:none}
+.adv>summary:hover{color:var(--text)}
+.advbody{display:grid;gap:10px;padding-top:6px}
+.panel .pafter .advbody{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .panel .pafter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 2px 10px}
 .panel .pafter label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
 .panel .pafter input[type=number]{width:72px}
@@ -1808,6 +1813,7 @@ function renderPop() {
         <option value="follow"${cue.after === 'follow' ? ' selected' : ''}>Auto-Follow: next starts at the end</option></select></label>
       <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
+      ${advHtml('cue', `
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
       <label title="When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself."><input type="checkbox" class="lock" data-f="stopadv"${cue.stop_advance ? ' checked' : ''}> When stopped by hand: continue with the next cue</label>
       <label title="While another cue of this player plays, this cue can start exactly on its next beat or bar (the file needs a beat grid in the editor) or on its next marker. Without a running cue, a grid or markers it starts at once. Not for live music.">Start<select class="lock" data-f="startq">
@@ -1816,6 +1822,7 @@ function renderPop() {
         <option value="bar"${cue.start_quant === 'bar' ? ' selected' : ''}>On the next bar of the running cue</option>
         <option value="marker"${cue.start_quant === 'marker' ? ' selected' : ''}>On the next marker of the running cue</option></select></label>
       ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, u.i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
+      `, !!(cue.solo || cue.stop_advance || (cue.start_quant && cue.start_quant !== 'immediate') || cue.tc_start))}
     </div>
   </div>
   <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j)).join('')}</div>`;
@@ -1826,6 +1833,18 @@ function renderPop() {
   paintLayers(body, cue, p.id, u.i);
   applyLocks(el);
 }
+
+/** A collapsible «Advanced» section for rarely used fields. Open when `force` (a field has a value that is not
+ *  the default) or when the user left it open (remembered per `key` in this browser). */
+function advHtml(key, inner, force) {
+  let stored = false;
+  try { stored = localStorage.getItem('mxl-adv-' + key) === '1'; } catch (e) { /* ignore */ }
+  return `<details class="adv" data-adv="${key}"${force || stored ? ' open' : ''}><summary>Advanced</summary><div class="advbody">${inner}</div></details>`;
+}
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (d && d.matches && d.matches('details.adv')) { try { localStorage.setItem('mxl-adv-' + d.dataset.adv, d.open ? '1' : '0'); } catch (x) { /* ignore */ } }
+}, true);
 
 function lpLayerHtml(p, l, j, big) {
   const f = lib.map[l.file], files = lib.files.filter(x => x.playable).map(x => x.name);
@@ -3094,13 +3113,15 @@ async function padDialog(pid, bi, idx) {
       <label>File<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (missing)'}</option>`; }).join('')}</select></label>
       <label>Output<select id="pdOut"></select></label>
       <label>Level<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
-      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when the pad plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start<input type="text" id="pdTc" class="mono" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(pad.cue.tc_start || '')}" autocomplete="off"></label>` : ''}
       <div class="frow"><label>Start mode${sel('pdMode', MODE_NAME, pad.mode)}</label><label>On repeated press${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
-      <label>Group (pads in a group exclude each other)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="none" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
       <div><button type="button" id="pdWave" title="Range, fades on the range, level and normalize">${ic('wave')} Waveform / Edit</button></div>
+      ${advHtml('pad', `
+      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when the pad plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start<input type="text" id="pdTc" class="mono" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(pad.cue.tc_start || '')}" autocomplete="off"></label>` : ''}
+      <label>Group (pads in a group exclude each other)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="none" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
       <div class="frow"><label>Fade-in (ms)<input type="number" id="pdFi" min="0" max="10000" step="10" value="${pad.fade_in_ms | 0}"></label>
         <label>Fade-out (ms)<input type="number" id="pdFo" min="0" max="10000" step="10" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"></label></div>
       <p>These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.</p>
+      `, !!(pad.group || pad.fade_in_ms > 0 || (pad.fade_out_ms != null && pad.fade_out_ms !== 10) || pad.cue.tc_start))}
       ${pad.cue.layers.length > 1 ? `<p>This pad has ${pad.cue.layers.length} layers. Only the first is edited here, the others stay unchanged.</p>` : ''}`,
     buttons: [{ label: 'Clear pad', cls: 'danger', onclick: async m => {
         if (!await ask('Clear pad?', `«${pad.label}» will be removed from this pad.`, 'Clear', 'danger')) return;
@@ -3345,12 +3366,12 @@ async function faderDialog(p) {
       <label>Source ${sel('fsKind', [['is07', 'NMOS IS-07 event source'], ['tsl', 'TSL UMD tally (3.1 / 5.0)']], c.source || 'is07')}</label>
       <div id="fsIs07" class="form"><label>IS-07 address (WebSocket)<input type="text" id="fsUrl" class="mono" spellcheck="false" autocomplete="off" placeholder="ws://192.0.2.10:3002/x-nmos/events/v1.0/"></label>
       <label>Event source id (UUID)<input type="text" id="fsSrc" class="mono" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
-      <label>Number events: open above (for a level in dB, for example -60)<input type="number" id="fsThr" step="any"></label></div>
+      ${advHtml('fader', `<label>Number events: open above (for a level in dB, for example -60)<input type="number" id="fsThr" step="any"></label>`, !!c.threshold)}</div>
       <div id="fsTsl" class="form"><label>Listen on port (UDP and TCP)<input type="number" id="fsPort" min="1" max="65535" step="1"></label>
-      <label>Screen (5.0 only)<input type="number" id="fsScr" min="0" max="65534" step="1"></label>
+      ${advHtml('fader-tsl', `<label>Screen (5.0 only)<input type="number" id="fsScr" min="0" max="65534" step="1"></label>
       <label>Display index (3.1: address)<input type="number" id="fsIdx" min="0" max="65534" step="1"></label>
       <label>Lamp that means «open» ${sel('fsLamp', [['0', 'Any lamp'], ['1', 'Tally 1 (5.0: right hand)'], ['2', 'Tally 2 (5.0: left hand)'], ['3', 'Tally 3 (5.0: text)'], ['4', 'Tally 4 (3.1 only)']], String(c.tsl_lamp || 0))}</label>
-      <label>Colour that counts (5.0) ${sel('fsCol', [['any', 'Any colour'], ['red', 'Red'], ['green', 'Green'], ['amber', 'Amber']], c.tsl_colour || 'any')}</label></div>
+      <label>Colour that counts (5.0) ${sel('fsCol', [['any', 'Any colour'], ['red', 'Red'], ['green', 'Green'], ['amber', 'Amber']], c.tsl_colour || 'any')}</label>`, !!(c.tsl_screen || c.tsl_index || c.tsl_lamp || (c.tsl_colour && c.tsl_colour !== 'any')))}</div>
       <label>When the fader opens ${sel('fsOpen', [['start', 'Play the standby cue (continue when paused)'], ['go', 'Go: start the standby cue and move on'], ['none', 'Do nothing']], c.on_open || 'start')}</label>
       <label>When the fader closes ${sel('fsClose', [['stop', 'Stop'], ['pause', 'Pause'], ['none', 'Do nothing']], c.on_close || 'stop')}</label>
       </div>
@@ -5612,6 +5633,7 @@ const DE = {
   "Beat grid (for steady recorded music, not live music)": "Beat-Raster (für gleichmässige Studioaufnahmen, nicht für Livemusik)",
   "Tempo (bpm)": "Tempo (bpm)",
   "Other candidates:": "Weitere Kandidaten:",
+  "Advanced": "Erweitert",
   "This file has a beat grid. Cues can start on its next beat or bar.": "Diese Datei hat ein Beat-Raster. Cues können auf dem nächsten Schlag oder Takt starten.",
   "Tempo in beats per minute": "Tempo in Schlägen pro Minute",
   "Tap": "Tap",
