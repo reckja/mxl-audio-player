@@ -1225,6 +1225,7 @@ function connect() {
       if (m.type === 'state') applyState(m.state);
       else if (m.type === 'tick') applyTick(m);
       else if (m.type === 'routing') { ROUTE = m.routing; paintRouting(); }
+      else if (m.type === 'control') Controls.remote(m);
     } catch (e) { console.error('message handling failed', e); }
   };
   ws.onerror = () => { try { ws.close(); } catch (e) { /* ignore */ } };
@@ -5004,10 +5005,19 @@ const Controls = (() => {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mappings)); } catch (e) { toast('Mappings could not be saved in the browser', 'err'); } };
 
   /* ---- controls ---- */
-  const ctlKey = c => c.type === 'key' ? `key:${c.code}:${c.ctrl ? 'c' : ''}${c.alt ? 'a' : ''}${c.shift ? 's' : ''}${c.meta ? 'm' : ''}` : `${c.type}:${c.channel}:${c.type === 'pb' ? 0 : c.number}`;
+  const ctlKey = c => c.type === 'key' ? `key:${c.code}:${c.ctrl ? 'c' : ''}${c.alt ? 'a' : ''}${c.shift ? 's' : ''}${c.meta ? 'm' : ''}` : c.type === 'osc' ? `osc:${c.address}` : `${c.type}:${c.channel}:${c.type === 'pb' ? 0 : c.number}`;
+  /** An OSC address of a mapping may use * and ? (any characters, one character) like OSC patterns. */
+  const oscRe = new Map();
+  const oscSame = (pattern, address) => {
+    if (!/[*?]/.test(pattern)) return pattern === address;
+    let re = oscRe.get(pattern);
+    if (!re) { re = new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]') + '$'); oscRe.set(pattern, re); }
+    return re.test(address);
+  };
+  const sameControl = (m, c) => m.type === 'osc' && c.type === 'osc' ? oscSame(m.address, c.address) : ctlKey(m) === ctlKey(c);
   const KEYNAMES = { Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Backspace: '⌫', Tab: 'Tab', Escape: 'Esc' };
   const keyLabel = code => KEYNAMES[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
-  const ctlText = c => c.type === 'key'
+  const ctlText = c => c.type === 'osc' ? `OSC ${c.address}` : c.type === 'key'
     ? `Key ${c.ctrl ? 'Ctrl+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Shift+' : ''}${c.meta ? 'Cmd+' : ''}${keyLabel(c.code)}`
     : `${{ cc: 'CC', note: 'Note', pb: 'Pitch Bend' }[c.type]}${c.type === 'pb' ? '' : ' ' + c.number} · Channel ${c.channel + 1}`;
   function parseMidi(d) {
@@ -5085,11 +5095,10 @@ const Controls = (() => {
 
   /* ---- input arrives (MIDI or key) ---- */
   function input(device, control, v) {
-    const k = ctlKey(control);
     if (learn && pending) { if (v.press) bind(device, control); return; }
     if (learn) return;
     for (const m of mappings) {
-      if (ctlKey(m.control) !== k) continue;
+      if (!sameControl(m.control, control)) continue;
       if (isLevel(m.target) && control.type === 'note') continue;
       // a CC button (127 on, 0 off) works as press and release for pads
       run(m.target, control.type === 'cc' && m.target.kind === 'pad' ? { press: v.value >= 0.5, value: v.value } : v);
@@ -5098,7 +5107,6 @@ const Controls = (() => {
 
   function bind(device, control) {
     const k = ctlKey(control);
-    const same = mappings.findIndex(m => ctlKey(m.control) === k && (m.device || '') === (control.type === 'key' ? '' : device));
     const clash = mappings.filter(m => ctlKey(m.control) === k && JSON.stringify(m.target) !== JSON.stringify(pending.target));
     if (isLevel(pending.target) && control.type === 'note') { say('A level needs a knob or fader (CC or Pitch Bend), not a key.'); return; }
     const t = pending.target;
@@ -5112,7 +5120,6 @@ const Controls = (() => {
       // "Duplicate assignments are reported": say what the control did and ask
       ask('Already assigned', `${ctlText(control)} currently controls «${targetText(clash[0].target)}». The new mapping replaces it.`, 'Replace', 'primary').then(ok => ok && apply());
     } else apply();
-    void same;
   }
 
   /* ---- learn mode ---- */
@@ -5166,6 +5173,20 @@ const Controls = (() => {
     for (const h of [...held]) { held.delete(h); const m = mappings.find(x => ctlKey(x.control) === h); if (m) input('', m.control, { press: false, value: 0 }); }
   });
 
+  /* ---- RTP-MIDI and OSC: the server relays what it receives (WebSocket message "control") ---- */
+  function remote(m) {
+    if (m.source === 'rtpmidi') {
+      const p = parseMidi([m.status, m.data1, m.data2]);
+      if (p) input(m.device || 'RTP-MIDI', p.control, p);
+    } else if (m.source === 'osc' && typeof m.address === 'string') {
+      const control = { type: 'osc', address: m.address }, num = typeof m.value === 'number';
+      const value = num ? Math.max(0, Math.min(1, m.value)) : 1;
+      input('OSC', control, { press: !num || m.value > 0, value });
+      // a message without a number is a trigger: let go again a moment later (pads that are held)
+      if (!num && !learn) setTimeout(() => input('OSC', control, { press: false, value: 0 }), 80);
+    }
+  }
+
   /* ---- Web MIDI ---- */
   function wire(port) {
     if (port.type === 'input') port.onmidimessage = e => { const m = parseMidi(e.data); if (m) input(port.name, m.control, m); };
@@ -5214,14 +5235,14 @@ const Controls = (() => {
     const ok = [], dropped = [], int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
     (Array.isArray(list) ? list : []).forEach((m, i) => {
       const c = m && m.control, t = m && m.target;
-      const cOk = c && (c.type === 'key' ? typeof c.code === 'string' && c.code : ['cc', 'note', 'pb'].includes(c.type) && int(c.channel, 0, 15) && (c.type === 'pb' || int(c.number, 0, 127)));
+      const cOk = c && (c.type === 'osc' ? typeof c.address === 'string' && /^\/.{0,199}$/.test(c.address) : c.type === 'key' ? typeof c.code === 'string' && c.code : ['cc', 'note', 'pb'].includes(c.type) && int(c.channel, 0, 15) && (c.type === 'pb' || int(c.number, 0, 127)));
       const tOk = t && ({ panic: () => true, mode: () => ['show', 'edit', 'toggle'].includes(t.value), player: () => typeof t.player === 'string' && !!ACTS[t.act],
         cue: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && ['play', 'select'].includes(t.act), pad: () => typeof t.player === 'string' && int(t.bank, 0, 99) && int(t.pad, 0, 999),
         layer: () => typeof t.player === 'string' && int(t.cue, 0, 9999) && int(t.layer, 0, 99) && ['level', 'mute'].includes(t.param) }[t.kind] || (() => false))();
       if (!cOk) dropped.push(`Mapping ${i + 1}: control invalid`);
       else if (!tOk) dropped.push(`Mapping ${i + 1}: target invalid`);
       else ok.push({ device: typeof m.device === 'string' ? m.device : '',
-        control: c.type === 'key' ? { type: 'key', code: c.code, ctrl: !!c.ctrl, alt: !!c.alt, shift: !!c.shift, meta: !!c.meta } : { type: c.type, channel: c.channel, number: c.type === 'pb' ? 0 : c.number },
+        control: c.type === 'osc' ? { type: 'osc', address: c.address } : c.type === 'key' ? { type: 'key', code: c.code, ctrl: !!c.ctrl, alt: !!c.alt, shift: !!c.shift, meta: !!c.meta } : { type: c.type, channel: c.channel, number: c.type === 'pb' ? 0 : c.number },
         target: t });
     });
     return { ok, dropped };
@@ -5235,13 +5256,17 @@ const Controls = (() => {
       : '<p class="small">No mappings yet. Use «Learn» to click a control, then press a key or move a fader.</p>';
     applyLocks(list);
   }
+  function inputState(k) {
+    const p = S && S.control_inputs && S.control_inputs[k];
+    return p ? (k === 'rtpmidi' ? `UDP ${p} / ${p + 1}` : `UDP ${p}`) : 'off';
+  }
   function dialog() {
     startMidi();
     const m = modal({ title: 'Controls: language, MIDI and keyboard', cls: 'wide',
       html: `<div class="langrow"><span>Language / Sprache</span><div class="seg" id="langSwitch" role="group" aria-label="Language / Sprache" translate="no">
         <button data-lang="en" aria-pressed="${lang === 'en'}" title="English">EN</button>
         <button data-lang="de" aria-pressed="${lang === 'de'}" title="Deutsch">DE</button></div></div>
-        <p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><div class="mlist" id="ctlList"></div>
+        <p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><p class="small"><span>RTP-MIDI</span>: <b>${esc(inputState('rtpmidi'))}</b> · <span>OSC</span>: <b>${esc(inputState('osc'))}</b>. The server passes them to this page, so they work while a page is open. Learn picks them up like a key.</p><div class="mlist" id="ctlList"></div>
         <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
@@ -5281,7 +5306,7 @@ const Controls = (() => {
 
   load();
   if (mappings.some(m => m.control.type !== 'key')) startMidi();
-  return { input, parseMidi, check, get mappings() { return mappings; }, get learning() { return learn; }, syncMode, setLearn };
+  return { input, remote, parseMidi, check, get mappings() { return mappings; }, get learning() { return learn; }, syncMode, setLearn };
 })();
 window.mxlControls = Controls;      // for tests and the console
 
@@ -5385,6 +5410,7 @@ const DE = {
   "(permanent)": "(dauerhaft)",
   "(spec: MIDI and keyboard shortcuts)": "(spec: \"MIDI und Tastaturkürzel\")",
   "+ File": "+ Datei",
+  ". The server passes them to this page, so they work while a page is open. Learn picks them up like a key.": ". Der Server gibt sie an diese Seite weiter, sie wirken also, solange eine Seite offen ist. Learn übernimmt sie wie eine Taste.",
   "+ Point": "+ Punkt",
   "+ Row": "+ Zeile",
   ". The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.": ". Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Mode funktionieren sie, nur Lernen und Ändern sind gesperrt.",

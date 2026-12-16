@@ -30,6 +30,12 @@ pub struct Config {
     pub nmos_label: String,
     pub nmos_tags: BTreeMap<String, Vec<String>>,
     pub nmos_host: Option<Ipv4Addr>,
+    /// RTP-MIDI control port (data port is +1); `None`: off (`RTPMIDI_ENABLED`, `RTPMIDI_PORT`).
+    pub rtpmidi_port: Option<u16>,
+    /// OSC UDP port; `None`: off (`OSC_ENABLED`, `OSC_PORT`).
+    pub osc_port: Option<u16>,
+    /// Address the RTP-MIDI and OSC inputs listen on (`CONTROL_INPUT_BIND`).
+    pub control_input_bind: Ipv4Addr,
     pub nmos_registry: Option<String>,
     pub nmos_query: Option<String>,
     pub nmos_dns_sd: bool,
@@ -280,6 +286,27 @@ impl Config {
             nmos_label,
             nmos_tags: nmos.tags.clone(),
             nmos_host: nmos.host,
+            rtpmidi_port: if boolean("RTPMIDI_ENABLED", false)? {
+                let p = port("RTPMIDI_PORT", 5004)?;
+                if p == u16::MAX {
+                    return Err("RTPMIDI_PORT: the data port (port + 1) must exist".into());
+                }
+                Some(p)
+            } else {
+                None
+            },
+            osc_port: if boolean("OSC_ENABLED", false)? {
+                Some(port("OSC_PORT", 8000)?)
+            } else {
+                None
+            },
+            control_input_bind: match get("CONTROL_INPUT_BIND") {
+                None => Ipv4Addr::UNSPECIFIED,
+                Some(v) => v
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("CONTROL_INPUT_BIND: {v:?} is not an IPv4 address"))?,
+            },
             nmos_registry: nmos.registry.clone(),
             nmos_query: nmos.query.clone(),
             nmos_dns_sd: nmos.dns_sd,
@@ -348,6 +375,28 @@ mod tests {
             .to_string();
         assert!(name.starts_with("player-") && name.len() == "player-".len() + 8);
         assert_eq!(c.output_domain_dir.parent().unwrap(), c.scan_path);
+    }
+
+    #[test]
+    fn the_control_inputs_are_off_by_default_and_configurable() {
+        let c = cfg(&[]).unwrap();
+        assert_eq!((c.rtpmidi_port, c.osc_port), (None, None));
+        assert_eq!(c.control_input_bind, Ipv4Addr::UNSPECIFIED);
+        let c = cfg(&[("RTPMIDI_ENABLED", "true"), ("OSC_ENABLED", "1")]).unwrap();
+        assert_eq!((c.rtpmidi_port, c.osc_port), (Some(5004), Some(8000)));
+        let c = cfg(&[
+            ("RTPMIDI_ENABLED", "yes"),
+            ("RTPMIDI_PORT", "6000"),
+            ("OSC_PORT", "9000"),
+            ("CONTROL_INPUT_BIND", "192.0.2.10"),
+        ])
+        .unwrap();
+        // a port alone does not switch the input on
+        assert_eq!((c.rtpmidi_port, c.osc_port), (Some(6000), None));
+        assert_eq!(c.control_input_bind, Ipv4Addr::new(192, 0, 2, 10));
+        assert!(cfg(&[("CONTROL_INPUT_BIND", "nonsense")]).is_err());
+        assert!(cfg(&[("RTPMIDI_ENABLED", "true"), ("RTPMIDI_PORT", "65535")]).is_err());
+        assert!(cfg(&[("OSC_ENABLED", "maybe")]).is_err());
     }
 
     #[test]

@@ -15,8 +15,8 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 | 🟢 Green dot | Connection | The browser is connected to the server (red or grey: not connected) |
 | <img src="icons/library.svg" width="20" height="20" alt=""> Books | Library | The media library: upload, search, drag files onto cues and pads |
 | <img src="icons/downmix.svg" width="20" height="20" alt=""> Merge arrows | Downmix | Stereo downmix for the monitor, import or export a preset from the mixer |
-| <img src="icons/learn.svg" width="20" height="20" alt=""> Piano keyboard | Learn | Assign MIDI notes, faders and computer keys: click a control in the UI, then press a key or move a fader (Edit mode) |
-| <img src="icons/controls.svg" width="20" height="20" alt=""> Gear | Controls | Language (EN or DE), the list of MIDI and keyboard assignments, import, export |
+| <img src="icons/learn.svg" width="20" height="20" alt=""> Piano keyboard | Learn | Assign MIDI notes, faders, RTP-MIDI, OSC messages and computer keys: click a control in the UI, then press a key or move a fader (Edit mode) |
+| <img src="icons/controls.svg" width="20" height="20" alt=""> Gear | Controls | Language (EN or DE), the list of MIDI, OSC and keyboard assignments, which network inputs (RTP-MIDI, OSC) the server listens on, import, export |
 | <img src="icons/waveform.svg" width="20" height="20" alt=""> Waveform | Waveform | Show or hide the waveforms in the open cues (Show mode) |
 | <img src="icons/export.svg" width="20" height="20" alt=""> Document with down arrow | Export show | Save the show as a JSON file or as a ZIP package with the audio |
 | <img src="icons/import.svg" width="20" height="20" alt=""> Document with up arrow | Load show | Load a show from a JSON file or a ZIP package (Edit mode, nothing may play) |

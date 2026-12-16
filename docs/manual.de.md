@@ -15,8 +15,8 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 | 🟢 Grüner Punkt | Verbindung | Der Browser ist mit dem Server verbunden (rot oder grau: nicht verbunden) |
 | <img src="icons/library.svg" width="20" height="20" alt=""> Bücher | Mediathek | Die Mediathek: hochladen, suchen, Dateien auf Cues und Pads ziehen |
 | <img src="icons/downmix.svg" width="20" height="20" alt=""> Zusammenlaufende Pfeile | Downmix | Stereo-Downmix für den Monitor, Preset vom Mixer importieren oder exportieren |
-| <img src="icons/learn.svg" width="20" height="20" alt=""> Klaviatur | Learn | MIDI-Noten, Fader und Computertasten zuweisen: ein Bedienelement in der Oberfläche anklicken, dann eine Taste drücken oder einen Fader bewegen (Edit-Mode) |
-| <img src="icons/controls.svg" width="20" height="20" alt=""> Zahnrad | Steuerung | Sprache (EN oder DE), Liste der MIDI- und Tastenzuweisungen, Import, Export |
+| <img src="icons/learn.svg" width="20" height="20" alt=""> Klaviatur | Learn | MIDI-Noten, Fader, RTP-MIDI, OSC-Nachrichten und Computertasten zuweisen: ein Bedienelement in der Oberfläche anklicken, dann eine Taste drücken oder einen Fader bewegen (Edit-Mode) |
+| <img src="icons/controls.svg" width="20" height="20" alt=""> Zahnrad | Steuerung | Sprache (EN oder DE), Liste der MIDI-, OSC- und Tastenzuweisungen, Anzeige der Netzwerk-Eingänge (RTP-MIDI, OSC), Import, Export |
 | <img src="icons/waveform.svg" width="20" height="20" alt=""> Wellenform | Wellenform | Wellenformen in den offenen Cues ein- oder ausblenden (Show-Mode) |
 | <img src="icons/export.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach unten | Show exportieren | Die Show als JSON-Datei oder als ZIP-Paket mit Audio speichern |
 | <img src="icons/import.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach oben | Show laden | Eine Show aus einer JSON-Datei oder einem ZIP-Paket laden (Edit-Mode, nichts darf spielen) |
