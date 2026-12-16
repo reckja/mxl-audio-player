@@ -4,6 +4,14 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Export from the waveform editor** («Export …»): the played range of a layer, rendered as it plays (fades with their curve, level curve, level, chosen channels) to a WAV file (24-bit or 32-bit float, 48 kHz, no routing or pan). Download it, or save it in the library (Edit mode, replacing only after a question and never a file that cues use), and optionally use the new file in the layer. `POST /api/v1/export`. The same gain function as the audio thread, rendered in a worker thread; results over 4 GiB are refused. The original file is never changed. See D17.
+
+### Tests
+
+- The pan curve is covered for a mono file doubled to both sides («Both channels»): engine and validation tests (it worked already).
+
 ## [0.7.1] - 2026-12-16
 
 ### Changed

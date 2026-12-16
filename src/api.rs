@@ -52,6 +52,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/show", get(get_show).put(put_show))
         .route("/analysis", get(get_analysis))
         .route("/markers", get(get_markers).put(put_markers))
+        .route("/export", post(post_export))
         .route("/preview", get(preview_info).post(preview_start))
         .route(
             "/preview/{session}",
@@ -1335,6 +1336,204 @@ struct MarkersBody {
     markers: Vec<crate::markers::Marker>,
 }
 
+/// Body of `POST /export`: one layer as the editor shows it (see `LayerDef`), without output,
+/// routing and pan, plus what to do with the result.
+#[derive(Deserialize)]
+struct ExportBody {
+    file: String,
+    #[serde(default)]
+    in_frame: Option<usize>,
+    #[serde(default)]
+    out_frame: Option<usize>,
+    #[serde(default)]
+    fade_in_ms: u32,
+    #[serde(default)]
+    fade_out_ms: u32,
+    #[serde(default)]
+    curve: crate::model::Curve,
+    #[serde(default)]
+    channels: Option<Vec<u8>>,
+    #[serde(default)]
+    env: Vec<crate::session::EnvKey>,
+    /// Layer level, linear (default 1).
+    #[serde(default = "export_one")]
+    gain: f32,
+    #[serde(default)]
+    format: crate::export::Format,
+    /// `download` (the WAV file as the answer) or `library` (stored in the library).
+    target: String,
+    /// File name of the result (`.wav` is added); default: the source name plus `-edit`.
+    #[serde(default)]
+    name: Option<String>,
+    /// Replace an existing library file of that name (not one that cues use).
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn export_one() -> f32 {
+    1.0
+}
+
+/// A file name of the result: a relative path in the library, ending in `.wav`, no hidden parts.
+fn export_name(body: &ExportBody) -> Result<String, Error> {
+    let raw = match &body.name {
+        Some(n) if !n.trim().is_empty() => n.trim().to_string(),
+        _ => {
+            let stem = std::path::Path::new(&body.file)
+                .with_extension("")
+                .to_string_lossy()
+                .into_owned();
+            format!("{stem}-edit")
+        }
+    };
+    let name = if raw.to_ascii_lowercase().ends_with(".wav") {
+        raw
+    } else {
+        format!("{raw}.wav")
+    };
+    crate::session::ClipCache::check_name(&name)?;
+    if name.split('/').any(|p| p.starts_with('.')) || name.contains('\\') {
+        return Err(Error::Invalid(format!("file name {name:?} is not allowed")));
+    }
+    Ok(name)
+}
+
+/// Render one layer to a WAV file: `target: download` answers with the file, `target: library`
+/// stores it in the library (edit mode, never over a file that cues use). The original is not
+/// changed.
+async fn post_export(State(app): Shared, Json(b): Json<ExportBody>) -> Result<Response, ApiError> {
+    use crate::session::{ClipCache, MAX_ENV_KEYS, MAX_FADE_MS};
+    let to_library = match b.target.as_str() {
+        "library" => true,
+        "download" => false,
+        _ => return Err(Error::Invalid("target: download or library".into()).into()),
+    };
+    if to_library {
+        need_edit(&app)?;
+    }
+    ClipCache::check_name(&b.file)?;
+    let name = export_name(&b)?;
+    if b.fade_in_ms > MAX_FADE_MS || b.fade_out_ms > MAX_FADE_MS {
+        return Err(Error::Invalid(format!("fades are at most {MAX_FADE_MS} ms")).into());
+    }
+    if !b.gain.is_finite() || !(0.0..=16.0).contains(&b.gain) {
+        return Err(Error::Invalid("gain: 0 to 16 (linear)".into()).into());
+    }
+    if b.env.len() > MAX_ENV_KEYS {
+        return Err(Error::Invalid(format!(
+            "the gain envelope takes at most {MAX_ENV_KEYS} points"
+        ))
+        .into());
+    }
+    let (clips, library) = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        (s.clips().clone(), s.clips().dir().to_path_buf())
+    };
+    let target = library.join(&name);
+    let _guard = if to_library {
+        let g = UploadGuard::take(&name)?;
+        if tokio::fs::try_exists(&target).await.unwrap_or(false) {
+            if !b.overwrite {
+                return Err(Error::Conflict(format!(
+                    "{name} exists already: choose another name or allow replacing it"
+                ))
+                .into());
+            }
+            refuse_replacing_a_used_file(&app, &name, &target).await?;
+        }
+        Some(g)
+    } else {
+        None
+    };
+    let scratch = crate::config_io::uploads_dir(&library)
+        .map_err(|e| Error::Engine(e.to_string()))?
+        .join(format!("export-{}.wav", uuid::Uuid::new_v4()));
+    let out = scratch.clone();
+    let format = b.format;
+    let res = tokio::task::spawn_blocking(move || -> Result<(), Error> {
+        let clip = clips.load(&b.file)?;
+        let mut l = crate::export::layer(clip.clone());
+        l.in_frame = b.in_frame.unwrap_or(0);
+        l.out_frame = b.out_frame.unwrap_or(clip.frames);
+        if l.in_frame > l.out_frame || l.out_frame > clip.frames {
+            return Err(Error::Invalid(format!(
+                "{}: the range {}..{} is outside the file ({} frames)",
+                b.file, l.in_frame, l.out_frame, clip.frames
+            )));
+        }
+        if let Some(c) = &b.channels {
+            if c.is_empty() || c.iter().any(|&i| usize::from(i) >= clip.channels) {
+                return Err(Error::Invalid(format!(
+                    "{}: channels {:?} do not exist in the file ({} channels)",
+                    b.file, c, clip.channels
+                )));
+            }
+        }
+        crate::session::Session::check_env(&b.env, l.len())?;
+        l.channels = b.channels;
+        l.gain = b.gain;
+        l.fade_in = b.fade_in_ms.saturating_mul(48);
+        l.fade_out = b.fade_out_ms.saturating_mul(48);
+        l.curve = b.curve;
+        l.env = b.env.iter().map(|k| (k.frame, k.db)).collect();
+        crate::export::write_wav(&l, format, &out).map_err(Error::Invalid)
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))?;
+    if let Err(e) = res {
+        let _ = tokio::fs::remove_file(&scratch).await;
+        return Err(e.into());
+    }
+    if to_library {
+        if let Err(e) = refuse_replacing_a_used_file(&app, &name, &target).await {
+            let _ = tokio::fs::remove_file(&scratch).await;
+            return Err(e);
+        }
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| Error::Engine(e.to_string()))?;
+        }
+        tokio::fs::rename(&scratch, &target)
+            .await
+            .map_err(|e| Error::Engine(e.to_string()))?;
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().forget(&name);
+        return Ok(Json(json!({ "ok": true, "name": name })).into_response());
+    }
+    let file = tokio::fs::File::open(&scratch)
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let _ = tokio::fs::remove_file(&scratch).await; // the open handle keeps the data
+    let base: String = name
+        .rsplit('/')
+        .next()
+        .unwrap_or("export.wav")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stream = tokio_util::io::ReaderStream::with_capacity(file, 1 << 20);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "audio/wav".to_string()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{base}\""),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
 /// Frames (48 kHz) of a library file without decoding it.
 fn file_frames(dir: &std::path::Path, name: &str) -> Result<u64, Error> {
     crate::session::ClipCache::check_name(name)?;
@@ -1852,6 +2051,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
+            "/api/v1/export": { "post": op("Render one layer to a WAV file (24-bit or 32-bit float, 48 kHz): {file, in_frame?, out_frame?, fade_in_ms?, fade_out_ms?, curve?, channels?, env?, gain?, format: pcm24|f32, target: download|library, name?, overwrite?}. download answers with the file; library stores it (edit mode; not over a file that cues use). No routing or pan; the original is not changed", true) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/routing/preset": { "post": op("Cells of a routing-matrix preset {preset: one_to_one | itu_5_1 | film_5_1 | mono_to_stereo | stereo_to_mono, file_channels, output} -> {preset, routing:[{file_ch, output, out_ch, gain_db}]}; put them into `routing` of a layer", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
@@ -3457,6 +3657,99 @@ mod show_api_tests {
         assert_eq!(st, StatusCode::CONFLICT);
         let (st, _) = call(&app, "POST", "/api/v1/config/import", doc, None).await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn export_renders_a_layer_to_a_download_or_the_library() {
+        let (app, dir) = app(None);
+        let post = |v: Value| {
+            (
+                v.to_string().into_bytes(),
+                [("content-type", "application/json")],
+            )
+        };
+        let (body, h) = post(json!({
+            "file":"long.wav","in_frame":1000,"out_frame":3000,"fade_in_ms":10,
+            "channels":[0,0],"format":"pcm24","target":"download","name":"cut"
+        }));
+        let (st, hd, data) = raw(&app, "POST", "/api/v1/export", &h, body).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(hd["content-type"], "audio/wav");
+        assert!(hd["content-disposition"]
+            .to_str()
+            .unwrap()
+            .contains("filename=\"cut.wav\""));
+        let r = hound::WavReader::new(std::io::Cursor::new(data)).unwrap();
+        assert_eq!(
+            (r.spec().channels, r.spec().bits_per_sample, r.duration()),
+            (2, 24, 2000)
+        );
+        // nothing is left in the hidden directory
+        let left = std::fs::read_dir(dir.path().join(".uploads"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0);
+        // library: stored, not over an existing file unless allowed, only in edit mode
+        let lib = |extra: Value| {
+            let mut v = json!({"file":"long.wav","out_frame":480,"format":"f32","target":"library","name":"sub/new"});
+            for (k, x) in extra.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            post(v)
+        };
+        let (b, h) = lib(json!({}));
+        let (st, _, out) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+        assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&out));
+        let (n, _) = crate::decode::decode(&dir.path().join("sub/new.wav"))
+            .map(|(c, d)| (d.len() / c, c))
+            .unwrap();
+        assert_eq!(n, 480);
+        let (b, h) = lib(json!({}));
+        let (st, _, _) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+        assert_eq!(st, StatusCode::CONFLICT, "no overwrite by default");
+        let (b, h) = lib(json!({"overwrite":true,"out_frame":240}));
+        let (st, _, _) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+        assert_eq!(st, StatusCode::OK);
+        // bad names, ranges, channels, target
+        for bad in [
+            json!({"name":"../evil"}),
+            json!({"name":"/abs"}),
+            json!({"name":".hidden"}),
+            json!({"name":"a\\b"}),
+            json!({"file":"../x.wav"}),
+            json!({"in_frame":10,"out_frame":5}),
+            json!({"out_frame":999_999_999}),
+            json!({"channels":[9]}),
+            json!({"fade_in_ms":99_999}),
+            json!({"target":"mail"}),
+        ] {
+            let mut v = json!({"name":"fresh"});
+            for (k, x) in bad.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            let (b, h) = lib(v);
+            let (st, _, _) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert!(!dir.path().join("evil.wav").exists());
+        // show mode: the library write is refused, the download still works
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (b, h) = lib(json!({"name":"later"}));
+        let (st, _, _) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert!(!dir.path().join("later.wav").exists());
+        let (b, h) = lib(json!({"target":"download"}));
+        let (st, _, _) = raw(&app, "POST", "/api/v1/export", &h, b).await;
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn export_never_replaces_a_file_that_cues_use() {
+        let (app, _dir) = app(None);
+        with_cue(&app).await;
+        let body = json!({"file":"long.wav","out_frame":480,"target":"library","name":"long.wav","overwrite":true});
+        let (st, b) = call(&app, "POST", "/api/v1/export", body, None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
     }
 
     #[tokio::test]

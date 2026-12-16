@@ -1763,7 +1763,7 @@ impl Session {
         Ok(())
     }
 
-    fn check_env(keys: &[EnvKey], len: usize) -> Result<(), Error> {
+    pub(crate) fn check_env(keys: &[EnvKey], len: usize) -> Result<(), Error> {
         let bad = |m: String| Err(Error::Invalid(m));
         if keys.len() > MAX_ENV_KEYS {
             return bad(format!(
@@ -5010,6 +5010,10 @@ mod timecode_tests {
         let bad = |s: &mut Session, bal, out: &str| {
             matches!(s.set_cues("p1", with(bal, out)), Err(Error::Invalid(_)))
         };
+        // a mono channel doubled to both sides («Both channels») takes a pan curve as well
+        let mut doubled = with(vec![k(0, -1.0), k(4800, 1.0)], "main");
+        doubled[0].layers[0].channels = Some(vec![0, 0]);
+        s.set_cues("p1", doubled).unwrap();
         assert!(bad(&mut s, vec![k(0, 1.5)], "main"), "out of range");
         assert!(bad(&mut s, vec![k(5, 0.0), k(5, 0.0)], "main"), "order");
         assert!(

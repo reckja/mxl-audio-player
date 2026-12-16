@@ -1192,6 +1192,17 @@ fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, a
     if let Some(f) = voice.fade {
         g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
     }
+    g *= shape_gain(layer, len, off);
+    if let Some(f) = voice.fade_in {
+        g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
+    }
+    g
+}
+
+/// Gain of the layer's own fades and gain envelope at the position `off` of its played range of
+/// `len` frames (1.0 where there are none). The export renders with the same function.
+pub fn shape_gain(layer: &LayerSpec, len: i64, off: i64) -> f32 {
+    let mut g = 1.0;
     if layer.fade_in > 0 || layer.fade_out > 0 {
         let off = off as f32;
         if layer.fade_in > 0 && off < layer.fade_in as f32 {
@@ -1204,9 +1215,6 @@ fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, a
     }
     if !layer.env.is_empty() {
         g *= env_gain(&layer.env, off);
-    }
-    if let Some(f) = voice.fade_in {
-        g *= ((at - f.start + 1) as f32 / f.len as f32).min(1.0);
     }
     g
 }
@@ -1980,6 +1988,56 @@ mod tests {
                 assert!(l[k] < l[k - 1] && r[k] > r[k - 1], "it moves");
             }
         }
+    }
+
+    #[test]
+    fn a_pan_curve_works_on_a_mono_file_doubled_to_both_sides() {
+        // «Both channels» of the mono dialog: channels [0, 0]; the layer is two wide, so the pan
+        // curve acts as a balance: left at -1, both sides at the middle, right at +1
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 2);
+        let mut layer = LayerSpec::new(steady(COMMIT), 0);
+        layer.channels = Some(vec![0, 0]);
+        layer.bal = vec![(0, -1.0), (COMMIT as u32 - 1, 1.0)];
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![layer],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+            },
+            0,
+        );
+        core.render(0);
+        let blocks = out.lock().unwrap();
+        let (l, r) = blocks[0].1.split_at(COMMIT);
+        assert!(
+            (l[0] - 1.0).abs() < 1e-5 && r[0].abs() < 1e-5,
+            "starts on the left"
+        );
+        assert!(
+            l[COMMIT - 1].abs() < 1e-5 && (r[COMMIT - 1] - 1.0).abs() < 1e-5,
+            "ends on the right"
+        );
+        let mid = COMMIT / 2;
+        assert!(
+            l[mid] > 0.8 && r[mid] > 0.8,
+            "both sides sound in the middle: {} {} (COMMIT {COMMIT})",
+            l[mid],
+            r[mid]
+        );
+        for k in 1..COMMIT {
+            assert!(
+                l[k] <= l[k - 1] + 1e-6 && r[k] >= r[k - 1] - 1e-6,
+                "it moves"
+            );
+        }
+        assert!(
+            l[COMMIT - 1] < l[mid] && r[0] < r[mid],
+            "and really leaves the middle"
+        );
     }
 
     #[test]

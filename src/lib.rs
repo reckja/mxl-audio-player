@@ -10,6 +10,7 @@ pub mod decode;
 pub mod downmix;
 pub mod engine;
 pub mod events;
+pub mod export;
 pub mod ltc;
 pub mod markers;
 pub mod model;
