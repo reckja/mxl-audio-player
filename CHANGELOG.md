@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
 ### Added
 
 - **RTP-MIDI and OSC as input for Learn**: the server can listen for RTP-MIDI (AppleMIDI session protocol, control port and data port + 1) and OSC 1.0 (UDP, messages and bundles) and pass each event to the open web pages, where Learn and the mappings treat it like Web MIDI or a key («RTP-MIDI <peer>», «OSC /address»). Off by default: `RTPMIDI_ENABLED`, `RTPMIDI_PORT` (5004), `OSC_ENABLED`, `OSC_PORT` (8000), `CONTROL_INPUT_BIND`. New WebSocket message `control`, `control_inputs` in the state, the Controls dialog shows what listens. The mappings stay in the browser and work while a page is open. Unauthenticated inputs: control network only; 2000 events per second at most. No LED feedback and no Bonjour announcement. See D16.
