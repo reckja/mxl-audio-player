@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # MXL pin: dmf-mxl/mxl release/v1.1 218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7, fabrics off.
 
-FROM ubuntu:24.04 AS mxl
+FROM ubuntu:26.04 AS mxl
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build git curl ca-certificates zip unzip tar pkg-config uuid-dev python3 \
     && rm -rf /var/lib/apt/lists/*
@@ -9,7 +9,7 @@ COPY scripts/build-mxl.sh /usr/local/bin/build-mxl.sh
 RUN VCPKG_ROOT=/opt/vcpkg MXL_BUILD_DIR=/tmp/mxl /usr/local/bin/build-mxl.sh /opt/mxl \
     && rm -rf /tmp/mxl /opt/vcpkg/buildtrees /opt/vcpkg/downloads
 
-FROM ubuntu:24.04 AS mediamtx
+FROM ubuntu:26.04 AS mediamtx
 ARG TARGETARCH=amd64
 ARG MEDIAMTX_VERSION=v1.20.1
 ARG MEDIAMTX_SHA256_AMD64=81b143f55a5d23d4a8c028d52869c14ea4a59919900528698fcc97a747fd69c6
@@ -22,7 +22,7 @@ RUN set -eu; \
     echo "$sum  /tmp/m.tgz" | sha256sum -c; \
     mkdir /opt/mediamtx && tar xzf /tmp/m.tgz -C /opt/mediamtx mediamtx LICENSE && rm /tmp/m.tgz
 
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential cmake curl ca-certificates git pkg-config clang libclang-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -37,7 +37,7 @@ RUN cargo build --release --locked --bins \
     && install -D -m 0644 "$(ls -d /opt/cargo/registry/src/*/opusic-sys-*/opus | head -1)/COPYING" \
         /usr/local/share/doc/libopus/COPYING
 
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 ARG VERSION=0.0.1
 ARG REVISION=unknown
 ARG MXL_REVISION=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
