@@ -1335,7 +1335,7 @@ function createCard(p) {
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue">${ic('play')}<span class="lbl">Play</span></button>
@@ -1839,7 +1839,7 @@ host.addEventListener('click', async e => {
   }
 });
 
-// Click on the position bar jumps inside the running or paused cue.
+// Click on the position bar jumps inside the running or paused cue and sets the cue point there (Stop returns to the last click).
 host.addEventListener('click', e => {
   const bar = e.target.closest('.pos');
   if (!bar) return;
@@ -1858,7 +1858,10 @@ host.addEventListener('click', e => {
   // A paused cue stays paused after the jump (Play continues), unless the setting "seek-play" asks to resume at once.
   let resume = false; try { resume = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
   const wasPaused = resume && a.state === 'paused';
-  call('POST', `/players/${p.id}/seek`, { position: tick ? +tick.dataset.pos : Math.round(f * a.length) })
+  // The place that was clicked last is also the cue point: Stop returns there.
+  const pos = Math.min(Math.max(a.length - 1, 0), tick ? +tick.dataset.pos : Math.round(f * a.length));
+  call('POST', `/players/${p.id}/seek`, { position: pos })
+    .then(() => call('PUT', `/players/${p.id}/cue-point`, { cue: a.cue, position: pos }))
     .then(() => wasPaused && call('POST', `/players/${p.id}/resume`));
 });
 
@@ -4966,7 +4969,7 @@ const DE = {
   "Clear pad": "Kachel leeren",
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
-  "Click to jump in the running cue; stopped: set the cue point (Play starts there, Stop returns there); Shift-click while playing sets the cue point": "Klicken: im laufenden Cue springen; im Stillstand: Cue-Punkt setzen (Play startet dort, Stopp springt dorthin zurück); Shift+Klick beim Abspielen setzt den Cue-Punkt",
+  "Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping": "Klicken: Cue-Punkt setzen (Play startet dort, Stopp springt zur zuletzt angeklickten Stelle zurück); im laufenden Cue springt er auch dorthin. Umschalt + Klick während des Abspielens setzt den Cue-Punkt ohne Sprung",
   "Own web pages of this player that are open right now": "Eigene Webseiten dieses Players, die gerade offen sind",
   "Own web page": "Eigene Webseite",
   "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",

@@ -16,6 +16,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Cue point follows the last click**: a click in the position bar of a running or paused cue now also sets the cue point (besides jumping there), so Stop returns to the place clicked last. Shift + click still sets it without jumping.
+
 - The «Move up» / «Move down» buttons of the cue rows are gone: the grip at the left of a row (mouse, touch and pen) does the same.
 
 ### Fixed
