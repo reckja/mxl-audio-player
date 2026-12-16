@@ -73,11 +73,11 @@ fn slug(kind: &str) -> String {
 pub fn refs(p: &ShowPlayer) -> Vec<&str> {
     let mut v: Vec<&str> = Vec::new();
     for c in &p.cues {
-        v.extend(c.layers.iter().map(|l| l.output.as_str()));
+        v.extend(c.layers.iter().flat_map(|l| l.output_keys()));
     }
     for b in &p.banks {
         for pad in &b.pads {
-            v.extend(pad.cue.layers.iter().map(|l| l.output.as_str()));
+            v.extend(pad.cue.layers.iter().flat_map(|l| l.output_keys()));
         }
     }
     if !p.stream.output.is_empty() {
@@ -89,13 +89,23 @@ pub fn refs(p: &ShowPlayer) -> Vec<&str> {
     v
 }
 
+fn each_layer_ref_mut(l: &mut crate::session::LayerDef, f: &mut impl FnMut(&mut String)) {
+    f(&mut l.output);
+    for c in l.routing.iter_mut().flatten() {
+        f(&mut c.output);
+    }
+}
+
 fn each_ref_mut(p: &mut ShowPlayer, f: &mut impl FnMut(&mut String)) {
     for c in &mut p.cues {
-        c.layers.iter_mut().for_each(|l| f(&mut l.output));
+        c.layers.iter_mut().for_each(|l| each_layer_ref_mut(l, f));
     }
     for b in &mut p.banks {
         for pad in &mut b.pads {
-            pad.cue.layers.iter_mut().for_each(|l| f(&mut l.output));
+            pad.cue
+                .layers
+                .iter_mut()
+                .for_each(|l| each_layer_ref_mut(l, f));
         }
     }
     if !p.stream.output.is_empty() {

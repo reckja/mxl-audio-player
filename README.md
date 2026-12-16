@@ -115,6 +115,10 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |
 | `PLAYER_CONFIG_FILE` | unset | JSON object with any of these settings; the environment wins over the file | restart |
 
+## Routing matrix
+
+A layer can route the channels of its file freely: `routing` lists cells «file channel → channel of an output» with a level in dB, across **all outputs of the player** (a 5.1 mix, a stereo backing and a mono output from one layer; a mono file on both sides; L C R put into L R C). It replaces `channels`, `pan` and `balance` of that layer and plays sample-aligned on every output. `POST /api/v1/routing/preset` returns cells for common cases. The web UI follows in a later release; the API is described in `docs/api.md`.
+
 ## Own web page per player
 
 Every player has its own page at `/player/<id>` that only operates that player: GO, Play, Pause, Stop, cue selection, a click in the position bar (it turns orange 5 s and red 2 s before the end of the track, as does the Cartwall tile), Monitor (cue list) or the pads and banks (cartwall). Keys: Space or Enter = GO, `P` pause or resume, `S` stop, arrow keys move the standby cue; on a cartwall the keys `1`–`0`, `q`–`p`, `a`–`l`, `z`–`m` press the pads of the open bank.

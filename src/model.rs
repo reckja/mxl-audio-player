@@ -64,6 +64,9 @@ impl Curve {
     }
 }
 
+/// Routing cells of a layer: `(file channel, output channel, linear gain)`.
+pub type Matrix = Vec<(u8, u8, f32)>;
+
 /// One layer of a cue: a clip routed to one output slot of the player.
 #[derive(Debug, Clone)]
 pub struct LayerSpec {
@@ -91,6 +94,10 @@ pub struct LayerSpec {
     pub start: usize,
     /// Stereo pan curve: `(frame in the played range, position -1 (left) to 1 (right))`.
     pub bal: Vec<(u32, f32)>,
+    /// Routing matrix of this part of a layer: `(file channel, output channel, linear gain)`, only
+    /// the audible cells. `Some` replaces `channels`, `pan` and `bal`: every cell adds the file
+    /// channel to the output channel of `output` (`Some(vec![])`: silence).
+    pub matrix: Option<Matrix>,
 }
 
 impl LayerSpec {
@@ -117,6 +124,7 @@ impl LayerSpec {
             env: Vec::new(),
             start: 0,
             bal: Vec::new(),
+            matrix: None,
         }
     }
 

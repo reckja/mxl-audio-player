@@ -102,6 +102,10 @@ Solange ein Titel läuft, sind Positionsbalken, grosse Uhr und Cartwall-Kachel g
 
 Die Liste scrollt so, dass der laufende Cue an zweiter Stelle steht und der nächste sichtbar bleibt. Bei wenig Platz steht der laufende Cue oben. Während ein Cue zum Bearbeiten offen ist, scrollt nichts.
 
+## Routing-Matrix (Server)
+
+Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Players schicken, jeweils mit eigenem Pegel in dB. Ein Layer kann so mehrere Ausgänge gleichzeitig speisen und bleibt sample-genau synchron. Die Matrix ersetzt die einfache Kanalwahl, das Surround-Panning und die Stereo-Pan-Kurve dieses Layers. Sie wird über die API gesetzt (`routing` eines Layers, Voreinstellungen mit `POST /api/v1/routing/preset`, siehe `docs/api.md`); der Matrix-Editor in der Weboberfläche folgt in einem späteren Schritt.
+
 ## Wellenform-Editor
 
 Öffnet mit <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Wellenform / Bearbeiten**. Die Datei selbst wird nie verändert.
