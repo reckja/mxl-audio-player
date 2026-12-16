@@ -160,6 +160,8 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 
 ## Meter-Bridge (rechts, auf schmalen Bildschirmen unten)
 
+Der runde Griff am linken Rand der Bridge (Desktop) schaltet zwischen **normal**, **schmal** (nur Balken, ohne Namen) und **ausgeblendet** (schmaler Streifen) um. Die Player bekommen den frei werdenden Platz; die Wahl bleibt in diesem Browser gespeichert.
+
 Ein Rahmen pro Player, in der Farbe des Players. Der obere Balken der Player-Karte hat dieselbe Farbe, so sieht man, welche Meter zu welchem Player gehören. Der **Haupt-LTC** hat einen eigenen grauen Rahmen.
 
 | Element | Bedeutung |
