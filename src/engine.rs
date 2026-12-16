@@ -85,6 +85,9 @@ pub enum Command {
         cue: Box<Cue>,
         start_pos: u64,
         opts: PlayOpts,
+        /// Start on the next beat, bar or marker of another voice that plays (the box goes back as
+        /// garbage once the audio thread has used it).
+        quant: Option<Box<Quant>>,
     },
     Stop {
         id: u64,
@@ -161,6 +164,69 @@ pub struct PlayOpts {
     pub group: Option<u8>,
 }
 
+/// Longest wait of a quantised start (30 s); a later place starts at once.
+pub const QUANT_MAX_WAIT: i64 = 30 * 48_000;
+/// Most marker places in a `Quant`.
+pub const QUANT_MARKS: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuantKind {
+    Beat,
+    Bar,
+    Marker,
+}
+
+/// «Start on the next beat / bar / marker of the voice `reference`»: places in the time of the cue of
+/// the reference voice (frames from its start). The audio thread looks at the reference when the command
+/// arrives; the new voice then starts at that frame, inside the render block, sample-aligned with it.
+/// Nothing found (the reference does not play, loops, is paused, or the next place is behind its end or
+/// too far away): the start is immediate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quant {
+    pub reference: u64,
+    pub kind: QuantKind,
+    /// A beat of the grid in cue time (may be negative).
+    pub first: i64,
+    /// Frames of a beat times 1000.
+    pub period_milli: u64,
+    pub per_bar: u32,
+    /// Marker places in cue time, ascending (`Marker`).
+    pub marks: [i64; QUANT_MARKS],
+    pub n_marks: u8,
+}
+
+impl Quant {
+    /// Frames from `cur` (position of the reference in its cue) to the next place at or after it, or
+    /// `None` when there is none before `ref_len` or within `QUANT_MAX_WAIT`.
+    pub fn wait(&self, cur: i64, ref_len: i64) -> Option<i64> {
+        let line = match self.kind {
+            QuantKind::Marker => self.marks[..usize::from(self.n_marks).min(QUANT_MARKS)]
+                .iter()
+                .copied()
+                .find(|m| *m >= cur)?,
+            QuantKind::Beat | QuantKind::Bar => {
+                if self.period_milli == 0 {
+                    return None;
+                }
+                let step = if self.kind == QuantKind::Bar {
+                    i128::from(self.period_milli) * i128::from(self.per_bar.max(1))
+                } else {
+                    i128::from(self.period_milli)
+                };
+                let rel = i128::from(cur - self.first) * 1000;
+                let k = (rel + step - 1).div_euclid(step); // ceil
+                let milli = k * step;
+                self.first + ((milli + 500).div_euclid(1000)) as i64
+            }
+        };
+        let wait = line - cur;
+        (0..=QUANT_MAX_WAIT)
+            .contains(&wait)
+            .then_some(wait)
+            .filter(|_| line < ref_len)
+    }
+}
+
 /// A voice drives a timecode generator: the generator shows `offset` plus the
 /// position of the voice, starts with it, pauses with it, jumps with a seek and
 /// stops when the voice ends. All in the same block as the voice itself.
@@ -177,6 +243,7 @@ pub enum Garbage {
     Cue(Box<Cue>),
     Output(Box<Output>),
     Stream(Box<StreamSrc>),
+    Quant(Box<Quant>),
 }
 
 /// Maximum number of stream voices.
@@ -586,36 +653,58 @@ impl Core {
                 cue,
                 start_pos,
                 opts,
+                quant,
             } => {
                 if let Some(i) = self.find(id) {
                     self.remove_voice(i);
                 }
                 let Some(free) = self.voices.iter().position(Option::is_none) else {
                     self.discard(Garbage::Cue(cue));
+                    if let Some(q) = quant {
+                        self.discard(Garbage::Quant(q));
+                    }
                     return self.reject();
                 };
                 if !cue.is_sound() {
                     self.discard(Garbage::Cue(cue));
+                    if let Some(q) = quant {
+                        self.discard(Garbage::Quant(q));
+                    }
                     return self.reject();
                 }
                 let len = cue.len() as u64;
+                // a quantised start waits for the next place of another voice (silence until then)
+                let wait = quant
+                    .as_ref()
+                    .and_then(|q| {
+                        let r = self.voices.iter().flatten().find(|v| v.id == q.reference)?;
+                        if !matches!(r.transport, Transport::Playing) || r.looping {
+                            return None;
+                        }
+                        q.wait(start as i64 - r.base, r.len as i64)
+                    })
+                    .unwrap_or(0);
+                if let Some(q) = quant {
+                    self.discard(Garbage::Quant(q));
+                }
+                let at = start as i64 + wait;
                 self.voices[free] = Some(Voice {
                     id,
                     cue,
                     len,
-                    base: start as i64 - start_pos as i64,
+                    base: at - start_pos as i64,
                     transport: Transport::Playing,
                     fade: None,
                     looping: opts.looping,
                     fade_in: (opts.fade_in > 0).then_some(Fade {
-                        start: start as i64,
+                        start: at,
                         len: i64::from(opts.fade_in),
                     }),
                     tc: opts.tc,
                     group: opts.group.filter(|g| usize::from(*g) < MAX_GROUPS),
                 });
                 if let Some(link) = opts.tc {
-                    self.tc_run(link, link.offset + start_pos, start as i64, id);
+                    self.tc_run(link, link.offset + start_pos, at, id);
                 }
             }
             Command::Stop { id } => {
@@ -1367,6 +1456,7 @@ impl Engine {
                 Garbage::Cue(_) => drained.cues += 1,
                 Garbage::Output(_) => drained.outputs += 1,
                 Garbage::Stream(_) => drained.streams += 1,
+                Garbage::Quant(_) => {}
             }
             drop(item);
         }
@@ -1640,6 +1730,7 @@ mod tests {
                     group: Some(3),
                     ..PlayOpts::default()
                 },
+                quant: None,
             },
             0,
         );
@@ -1708,6 +1799,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -1748,6 +1840,7 @@ mod tests {
                 cue: Box::new(cue),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             start,
         );
@@ -1759,6 +1852,126 @@ mod tests {
         assert_eq!(hits(&a, 6, 5), expect);
         assert_eq!(hits(&b, 2, 1), expect);
         assert_eq!(hits(&c, 1, 0), expect);
+    }
+
+    /// A quantised start: a reference voice plays (silent, output 0), a second one with a click at its
+    /// first frame is started at block `at` and must sound on the next place of the reference.
+    fn quant_hit(q: impl Fn(u64) -> Option<Quant>, at: u64) -> Vec<u64> {
+        let (mut core, _g) = core();
+        let _r = output(&mut core, 0, 1);
+        let b = output(&mut core, 1, 1);
+        let silent = Arc::new(Clip::new(1, vec![0.0; 2000]).unwrap());
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(silent, 0)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+                quant: None,
+            },
+            0,
+        );
+        for n in 0..(at / COMMIT as u64) {
+            core.render(n * COMMIT as u64);
+        }
+        core.apply(
+            Command::Play {
+                id: 2,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(click(1, 20, 0), 1)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+                quant: q(1).map(Box::new),
+            },
+            at,
+        );
+        for n in (at / COMMIT as u64)..(700 / COMMIT as u64) {
+            core.render(n * COMMIT as u64);
+        }
+        hits(&b, 1, 0)
+    }
+
+    fn grid_quant(kind: QuantKind, reference: u64) -> Option<Quant> {
+        Some(Quant {
+            reference,
+            kind,
+            first: 0,
+            period_milli: 100_000,
+            per_bar: 4,
+            marks: {
+                let mut m = [0; QUANT_MARKS];
+                m[0] = 150;
+                m[1] = 500;
+                m
+            },
+            n_marks: 2,
+        })
+    }
+
+    #[test]
+    fn a_quantised_start_waits_for_the_next_beat_bar_or_marker_sample_accurately() {
+        // started at 104: the next beat is at 200, the next bar at 400, the next marker at 150
+        assert_eq!(
+            quant_hit(|r| grid_quant(QuantKind::Beat, r), 104),
+            vec![200]
+        );
+        assert_eq!(quant_hit(|r| grid_quant(QuantKind::Bar, r), 104), vec![400]);
+        assert_eq!(
+            quant_hit(|r| grid_quant(QuantKind::Marker, r), 104),
+            vec![150]
+        );
+        // exactly on a beat: no wait
+        assert_eq!(
+            quant_hit(|r| grid_quant(QuantKind::Beat, r), 200),
+            vec![200]
+        );
+        // no reference voice: at once
+        assert_eq!(
+            quant_hit(|_| grid_quant(QuantKind::Beat, 99), 104),
+            vec![104]
+        );
+    }
+
+    #[test]
+    fn the_quantised_wait_maths() {
+        let q = |kind, first, period_milli, per_bar| Quant {
+            reference: 1,
+            kind,
+            first,
+            period_milli,
+            per_bar,
+            marks: [0; QUANT_MARKS],
+            n_marks: 0,
+        };
+        // 120 bpm = 24000 frames a beat
+        let beat = q(QuantKind::Beat, 7000, 24_000_000, 4);
+        assert_eq!(beat.wait(0, 1_000_000), Some(7000));
+        assert_eq!(beat.wait(7000, 1_000_000), Some(0));
+        assert_eq!(beat.wait(7001, 1_000_000), Some(23_999));
+        let bar = q(QuantKind::Bar, 7000, 24_000_000, 4);
+        assert_eq!(bar.wait(7001, 1_000_000), Some(95_999));
+        // a first beat before the start of the cue (negative) is the same grid
+        let neg = q(QuantKind::Beat, -10_000, 24_000_000, 4);
+        assert_eq!(neg.wait(0, 1_000_000), Some(14_000));
+        // a beat that is not a whole number of frames is rounded, not accumulated
+        let odd = q(QuantKind::Beat, 0, 24_000_500, 4);
+        assert_eq!(odd.wait(24_001, 10_000_000), Some(24_000));
+        // behind the end of the reference or too far away: none
+        assert_eq!(beat.wait(7001, 30_000), None);
+        assert_eq!(
+            q(QuantKind::Bar, 0, 3_000_000_000, 4).wait(1, 1 << 40),
+            None
+        );
+        // markers: the first at or after the position
+        let mut m = q(QuantKind::Marker, 0, 0, 1);
+        m.marks[..3].copy_from_slice(&[100, 200, 300]);
+        m.n_marks = 3;
+        assert_eq!(m.wait(150, 1000), Some(50));
+        assert_eq!(m.wait(200, 1000), Some(0));
+        assert_eq!(m.wait(301, 1000), None);
     }
 
     #[test]
@@ -1780,6 +1993,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -1811,6 +2025,7 @@ mod tests {
                 cue: Box::new(cue),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -1838,6 +2053,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -1864,6 +2080,7 @@ mod tests {
                 cue: Box::new(Cue { layers }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -1964,6 +2181,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2007,6 +2225,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2055,6 +2274,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2100,6 +2320,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2130,6 +2351,7 @@ mod tests {
                 cue: Box::new(cue),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2326,6 +2548,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2350,6 +2573,7 @@ mod tests {
                     }),
                     start_pos: 0,
                     opts: PlayOpts::default(),
+                    quant: None,
                 },
                 0,
             );
@@ -2370,6 +2594,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             at,
         );
@@ -2498,6 +2723,7 @@ mod tests {
                     fade_in: 0,
                     ..PlayOpts::default()
                 },
+                quant: None,
             },
             0,
         );
@@ -2534,6 +2760,7 @@ mod tests {
                 cue: Box::new(Cue { layers: vec![l] }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
@@ -2590,6 +2817,7 @@ mod tests {
                     fade_in: 16,
                     ..PlayOpts::default()
                 },
+                quant: None,
             },
             0,
         );
@@ -2623,6 +2851,7 @@ mod tests {
                 }),
                 start_pos: 0,
                 opts: PlayOpts::default(),
+                quant: None,
             },
             0,
         );
