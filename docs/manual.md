@@ -160,6 +160,8 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 
 ## Meter bridge (right side, at the bottom on narrow screens)
 
+The round handle at the left edge of the bridge (desktop) steps through **normal**, **narrow** (bars only, without names) and **hidden** (a slim strip). The players get the freed space; the choice is remembered in this browser.
+
 One frame per player, in the colour of the player. The top bar of the player card has the same colour, so you see which meters belong to which player. The **Main LTC** has a grey frame of its own.
 
 | Element | Meaning |

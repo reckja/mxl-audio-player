@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Meter bridge size** (web UI, desktop): a round handle at the left edge of the bridge steps through normal, narrow (bars only, no names) and hidden (a slim strip with the handle). The players get the freed width. The choice is remembered in this browser; narrow screens keep the bridge at the bottom.
+
 - **Routing in the cue popup** (web UI): a layer gets «Routing …». The channel list shows one row per file channel with its own waveform strip, its targets (output · channel, level in dB) and a «+ Target» menu of all outputs of the player, so a channel can go to several places (e.g. mono to L + R). «Matrix …» opens the expert view: file channels as rows, all outputs of the player as column groups (collapsible), a cell shows its dB; click switches it on or off, double-click or typing and the mouse wheel set the level; presets (1:1, ITU 5.1, Film 5.1, Mono → Stereo, Stereo → Mono) and «1:1» fill the cells of one output; wide matrices scroll sideways. Existing output and channels become equivalent cells when routing is switched on; «Clear routing» returns to the single output. `GET /api/v1/analysis` takes `channel=` (0-based) for the waveform of one file channel.
 
 - **Stop per cue**: in a cue-list player the Play triangle of a running (or paused) cue row turns into a stop square («Stop this cue»); a click fades out only that cue, the other running cues play on. With «continue with the next cue» set, the standby moves on as for Stop. `POST /api/v1/players/{id}/cues/{index}/stop` (show mode and own ports allowed). Panic and the player Stop are unchanged.

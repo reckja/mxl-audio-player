@@ -567,6 +567,7 @@ body.show .tile.empty>*{display:none}
 body.cwfull #lib{z-index:5}
 
 /* ---------- meters ---------- */
+#btnMeters{display:none}
 #meters{background:var(--panel);border-top:1px solid var(--line);padding:8px max(14px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;display:flex;gap:20px;overflow-x:auto;min-height:116px;align-items:flex-end}
 #meters .none{color:var(--faint);font-size:13px;align-self:center}
 .mgrp{display:flex;flex-direction:column;align-items:flex-start;gap:3px;flex:none}
@@ -783,7 +784,7 @@ button.lm.on{background:#d3342b;border-color:#ff7a70;color:#fff;font-weight:600}
 .card.livemuted{outline:2px solid var(--danger)}
 
 /* Own page of one player (/player/<id>): only the card, filling the window. */
-.pagemode #top, .pagemode #lib, .pagemode #meters, .pagemode .toolbar, .pagemode #timingWarn, .pagemode #noplayers, .pagemode .card .lock { display: none !important; }
+.pagemode #top, .pagemode #lib, .pagemode #meters, .pagemode #btnMeters, .pagemode .toolbar, .pagemode #timingWarn, .pagemode #noplayers, .pagemode .card .lock { display: none !important; }
 .pagemode main { padding: 8px; }
 .pagemode #players, html.pagemode body.fixedgrid #players { min-height: calc(100vh - 16px); height: calc(100vh - 16px); }
 html.pagemode body.fixedgrid main { padding: 8px; }
@@ -799,6 +800,20 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   #meters .mgrp .ml,#meters .mroute{max-width:100%}
   #meters .mscale{display:none}
   #meters .mframe>.mfb{flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:8px 14px}
+  /* meter bridge: normal / narrow (bars only) / hidden (a slim strip with the handle); remembered in this browser */
+  #btnMeters{display:inline-flex;position:fixed;top:12px;right:calc(var(--mw,200px) - 15px);z-index:15;width:30px;height:30px;min-width:30px;min-height:30px;padding:0;border-radius:50%;align-items:center;justify-content:center}
+  #btnMeters .i{width:16px;height:16px;transition:transform .15s}
+  body.mnarrow #meters{width:96px;padding:10px 6px max(8px,env(safe-area-inset-bottom))}
+  body.mnarrow #btnMeters{right:81px}
+  body.mnarrow #meters .mframe{padding:5px 6px 4px}
+  body.mnarrow #meters .mfh,body.mnarrow #meters .mgrp .ml,body.mnarrow #meters .mroute,body.mnarrow #meters .mch{display:none}
+  body.mnarrow #meters .mbars{gap:2px}
+  body.mnarrow #meters .mbar{width:7px}
+  body.mnarrow #meters .mframe>.mfb{gap:6px 8px}
+  body.mhide #meters{width:30px;padding:0;overflow:hidden}
+  body.mhide #meters>*{display:none}
+  body.mhide #btnMeters{right:0}
+  body.mhide #btnMeters .i{transform:rotate(180deg)}
   #top,body.fixedgrid #top{grid-column:1;grid-row:1 / span 3;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:8px;width:84px;padding:12px 8px;
     padding-left:max(8px,env(safe-area-inset-left));overflow-y:auto;overflow-x:hidden;border-bottom:0;border-right:1px solid var(--line)}
   #top::before{right:auto;bottom:0;width:4px;height:auto}
@@ -899,6 +914,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
 </div>
 
 <!-- ========== Meter ========== -->
+<button id="btnMeters" aria-expanded="true" title="Meter bridge: narrower" aria-label="Meter bridge: size"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <footer id="meters"><span class="none">No outputs</span></footer>
 
 <div id="toasts" aria-live="polite"></div>
@@ -1305,6 +1321,24 @@ function setRail(on, save) {
 }
 $('#btnRail').addEventListener('click', () => setRail(!document.body.classList.contains('railx'), true));
 try { setRail(localStorage.getItem('mxl-rail') === '1', false); } catch (e) { /* private mode */ }
+
+/* Meter bridge (desktop): normal -> narrow (bars only) -> hidden; remembered in this browser. */
+const METER_TITLE = { n: 'Meter bridge: narrower', s: 'Meter bridge: hide', h: 'Meter bridge: show' };
+function setMeterSize(v, save) {
+  const b = document.body;
+  b.classList.toggle('mnarrow', v === 's');
+  b.classList.toggle('mhide', v === 'h');
+  const t = METER_TITLE[v] || METER_TITLE.n;
+  const btn = $('#btnMeters');
+  btn.title = t; btn.setAttribute('aria-label', t);
+  btn.setAttribute('aria-expanded', String(v !== 'h'));
+  if (save) { try { localStorage.setItem('mxl-meters', v); } catch (e) { /* private mode */ } }
+}
+$('#btnMeters').addEventListener('click', () => {
+  const b = document.body;
+  setMeterSize(b.classList.contains('mhide') ? 'n' : b.classList.contains('mnarrow') ? 'h' : 's', true);
+});
+try { const v = localStorage.getItem('mxl-meters'); setMeterSize(v === 's' || v === 'h' ? v : 'n', false); } catch (e) { /* private mode */ }
 
 $('#btnLib').addEventListener('click', () => {
   const lib = $('#lib');
@@ -4902,7 +4936,7 @@ function renderMeterGroups() {
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
   // The column is as wide as its widest output needs (at most 12 meters in a line), but not narrower than six meters
   const widest = Math.min(12, Math.max(6, ...S.outputs.map(o => o.channels)));
-  meterBox.style.setProperty('--mw', (widest * 18 + 52) + 'px');
+  document.body.style.setProperty('--mw', (widest * 18 + 52) + 'px');
   const bar = '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>';
   const rows = (n, names) => `<div class="mbars">${bar.repeat(n)}</div>
       <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
@@ -5588,6 +5622,10 @@ const DE = {
   "Level off (−∞ dB)": "Pegel aus (−∞ dB)",
   "Library": "Mediathek",
   "Side bar: show the labels or icons only": "Seitenleiste: mit Beschriftung oder nur Icons",
+  "Meter bridge: narrower": "Meter-Bridge: schmaler",
+  "Meter bridge: hide": "Meter-Bridge: ausblenden",
+  "Meter bridge: show": "Meter-Bridge: einblenden",
+  "Meter bridge: size": "Meter-Bridge: Grösse",
   "Side bar: labels / icons only": "Seitenleiste: Beschriftung / nur Icons",
   "Library empty. Drag WAV files (48 kHz) here or press Upload.": "Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.",
   "Listen in this browser: everything the players play live is also heard here": "Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören",
