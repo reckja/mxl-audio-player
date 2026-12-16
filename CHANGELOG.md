@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 ### Changed
 
 - **Fewer fields at first sight**: rarely used fields sit in a collapsible «Advanced» section: Solo, «When stopped by hand», Start and Timecode start in the cue; Group, fades and Timecode start in the pad settings; the number threshold and the TSL details in Fader Start. A section is open when one of its fields is not at its default, otherwise the browser remembers whether it was left open.
