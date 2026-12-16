@@ -18,6 +18,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Cue popup**: the pencil on a cue row opens a window-filling popup instead of the in-row panel: cue fields on top, then the layers. The layer being edited is big (large waveform, range, level, channels; «Waveform / Edit» still opens the editor), the others are slim rows; layers are reordered by dragging the grip (mouse and touch). Saving is unchanged (every change is saved at once). Adapts to the browser window (desktop to phone).
 - **Collapsible side bar** (screens 901 px and wider): a round arrow button under the name widens the bar so every button shows its label, and narrows it back to icons only. Remembered in the browser; phones are unchanged.
 - **Settings rows on one line**: in the dialogs, the text of an on/off setting sits on the left and a switch on the right (controls dialog, own web page, Fader Start, control surface, LFE only), like the language row.
 - **Cue point follows the last click**: a click in the position bar of a running or paused cue now also sets the cue point (besides jumping there), so Stop returns to the place clicked last. Shift + click still sets it without jumping.

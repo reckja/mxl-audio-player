@@ -357,6 +357,48 @@ body.learning #learnBar{display:flex}
 .cue.drop-before{box-shadow:inset 0 3px 0 var(--edit)}
 .cue.drop-after{box-shadow:inset 0 -3px 0 var(--edit)}
 .cue.drop-on{outline:2px dashed var(--edit);outline-offset:-3px}
+/* cue popup */
+.lpop{z-index:30}
+.lpop[hidden]{display:none}
+.lpop .lpdlg{width:min(1500px,100%);height:calc(100vh - 24px);height:calc(100dvh - 24px);max-height:none;border-bottom:1px solid var(--line2)}
+.lphead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex:none}
+.lphead h2{padding:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px}
+.lpbody{flex:1;min-height:0;overflow:auto;padding:12px 16px 16px;display:flex;flex-direction:column;gap:12px}
+.lpbody .lpcue{border:1px solid var(--line);border-radius:var(--radius);flex:none}
+.lplist{display:flex;flex-direction:column;gap:8px}
+.lpop .lpl{display:block;padding:8px 10px;position:relative}
+.lpl.big{border-color:var(--edit);background:var(--panel2)}
+.lpl.dragging{opacity:.45}
+.lpl.drop-before::before,.lpl.drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--edit);border-radius:2px}
+.lpl.drop-before::before{top:-6px}.lpl.drop-after::after{bottom:-6px}
+.lprow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lgrip{color:var(--faint);cursor:grab;display:flex;align-items:center;justify-content:center;width:26px;min-height:36px;touch-action:none}
+body.show .lgrip{visibility:hidden}
+.lnum{min-width:34px;font-weight:600}
+.lpl.big .lnum{background:var(--edit);border-color:var(--edit);color:#fff}
+.lpl .lfile{flex:1 1 200px;min-width:0;width:auto}
+.lpl .lout{flex:1 1 170px;min-width:0;width:auto}
+.ltag{font-size:12px;color:var(--dim);white-space:nowrap}
+.lstrip{flex:3 1 220px;min-width:0}
+.lstrip .wfthumb{height:36px;width:100%}
+.lpop .lpl .lgain{flex:1 1 170px;min-width:120px;display:flex;gap:8px;align-items:center}
+.lpl .lgain input[type=range]{flex:1;min-width:0;accent-color:var(--run)}
+.lpl .lgain .db{width:62px;font:12px var(--mono);text-align:right}
+.lpbig{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.lpbig .bigwf{height:clamp(120px,30dvh,340px)}
+.lpfields{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.lpfields .gain{flex:1 1 260px;display:flex;gap:10px;align-items:center}
+.lpfields .gain input[type=range]{flex:1;height:36px;accent-color:var(--run)}
+.lpfields .db{font:13px var(--mono);width:74px;text-align:right}
+@media (max-width:700px){
+  .lpop{padding:0;align-items:stretch}
+  .lpop .lpdlg{width:100%;height:100vh;height:100dvh;border-radius:0;border-width:0}
+  .lphead{padding:10px 12px}
+  .lpbody{padding:10px 12px 14px}
+  .lpl .lfile,.lpl .lout{flex-basis:100%}
+  .lstrip{flex-basis:100%}
+  .lpl .lprow button,.lpl .lprow select{min-height:44px}
+}
 .cuewrap.dragging{opacity:.4}
 .chev svg{transition:transform .15s}
 .open .chev svg{transform:rotate(180deg)}
@@ -1044,7 +1086,7 @@ const PAGE = window.MXL_PAGE;   // own page of one player (/player/<id>): single
 if (PAGE) document.documentElement.classList.add('pagemode');
 let S = { mode: 'edit', outputs: [], players: [] };   // full server state
 const lib = { files: [], map: {}, loaded: false };    // library (GET /library)
-const ui = { expanded: new Set(), filter: '' };       // local UI state: open cues, search text
+const ui = { expanded: new Set(), filter: '', pop: null };       // local UI state: open cues, search text
 
 const player = id => S.players.find(p => p.id === id);
 const outputOf = key => S.outputs.find(o => o.key === key);
@@ -1519,6 +1561,7 @@ function syncCard(c, p, force) {
     else { rebuildCues(c, p); c.sig = sig; c.dirty = false; }
   }
   paintPlayer(c, p, true);
+  if (ui.pop && ui.pop.pid === p.id) syncPop(p, !!force);
 }
 // Deferred rebuilds happen when the focus leaves the input.
 host.addEventListener('focusout', () => setTimeout(() => {
@@ -1588,10 +1631,9 @@ function cueFlags(cue, dup) {
 }
 
 function cueHtml(p, cue, i) {
-  const open = ui.expanded.has(p.id + '#' + i);
   const dur = cueFrames(cue);
   const outs = [...new Set(cue.layers.map(l => outLabel(l.output)))].join(', ');
-  return `<div class="cuewrap${open ? ' open' : ''}" data-i="${i}">
+  return `<div class="cuewrap" data-i="${i}">
     <div class="cue" data-act="select" draggable="true">
       <div class="fill"></div>
       <span class="grip edit-only" title="Drag to reorder">${ic('grip')}</span>
@@ -1602,17 +1644,85 @@ function cueHtml(p, cue, i) {
       <span class="cstat"></span>
       <span class="cacts">
         <button data-act="playcue" title="Play this cue">${ic('play')}</button>
-        <button class="chev" data-act="expand" title="Show layers">${ic('chev')}</button>
+        <button class="chev" data-act="expand" title="Edit cue and layers">${ic('edit')}</button>
       </span>
-    </div>${open ? panelHtml(p, cue, i) : ''}</div>`;
+    </div></div>`;
 }
 
 /** The cue starts the timecode at the same value as another one (a warning from the server). */
 function tcDup(p, i) { return !!(p.timecode && (p.timecode.duplicate_starts || []).some(g => g.includes(i))); }
 
-function panelHtml(p, cue, i) {
-  const files = lib.files.filter(f => f.playable);
-  return `<div class="panel" data-i="${i}">
+/* =====================================================================
+ * Cue popup: cue fields and all layers in a window-filling dialog. The layer being edited is big
+ * (large waveform, range, level, channels), the others are slim rows; the grip reorders them.
+ * ===================================================================== */
+const pop = { el: null, sig: '', dirty: false };
+
+function popEl() {
+  if (pop.el) return pop.el;
+  const el = document.createElement('div');
+  el.id = 'layerPop'; el.className = 'overlay lpop'; el.hidden = true;
+  el.innerHTML = `<div class="dialog lpdlg cuewrap" role="dialog" aria-modal="true" aria-labelledby="lpTitle">
+    <div class="lphead"><h2 id="lpTitle"></h2>
+      <button class="lock" data-act="addlayer" title="Add a layer to this cue">+ Layer</button>
+      <button class="primary" data-act="lpclose" title="Close (Esc). Changes are saved at once.">Done</button></div>
+    <div class="lpbody"></div></div>`;
+  document.body.insertBefore(el, $('#modals'));
+  el.addEventListener('click', onPlayerClick);
+  el.addEventListener('change', onFieldChange);
+  el.addEventListener('input', onFieldInput);
+  el.addEventListener('pointerup', onSliderUp);
+  el.addEventListener('pointerdown', lpGripDown);
+  el.addEventListener('focusout', () => setTimeout(() => {
+    const p = ui.pop && player(ui.pop.pid);
+    if (pop.dirty && p) syncPop(p, false);
+  }, 50));
+  return pop.el = el;
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && ui.pop && !$('#modals').children.length) closePop();
+});
+
+function openPop(pid, i, j) {
+  ui.pop = { pid, i, j: j || 0 };
+  renderPop();
+  const el = popEl();
+  el.hidden = false;
+  document.body.classList.add('lp-open');
+  const d = $('.lpdlg', el); d.tabIndex = -1; d.focus();
+}
+function closePop() {
+  ui.pop = null; pop.sig = '';
+  if (pop.el) pop.el.hidden = true;
+  document.body.classList.remove('lp-open');
+  const c = [...cards.values()].find(x => x.dirty);
+  if (c) { const p = player(c.id || c.el.dataset.pid); if (p) syncCard(c, p, false); }
+}
+
+function popSig(p, cue) {
+  return JSON.stringify([ui.pop.j, cue.name, cue.after, cue.after_wait_ms, cue.looping, cue.solo, cue.tc_start || '',
+    cue.layers.map(l => { const { gain, mute, ...rest } = l; return rest; }),
+    S.outputs.map(o => [o.key, o.label, o.channels]), p.panning, p.timecode ? [p.timecode.mode, p.timecode.start] : null, lib.files.length, lib.loaded]);
+}
+function syncPop(p, force) {
+  const u = ui.pop, cue = p.cues[u.i];
+  if (!cue) return closePop();
+  const a = document.activeElement;
+  const typing = a && pop.el.contains(a) && a.tagName === 'INPUT' && a.type !== 'range' && a.type !== 'checkbox';
+  if (popSig(p, cue) !== pop.sig) {
+    if (typing && !force) pop.dirty = true; else renderPop();
+  } else paintLayers($('.lpbody', pop.el), cue, p.id, u.i);
+}
+
+function renderPop() {
+  const u = ui.pop, p = u && player(u.pid), cue = p && p.cues[u.i];
+  if (!cue) return closePop();
+  const el = popEl(), body = $('.lpbody', el), scroll = body.scrollTop;
+  u.j = Math.max(0, Math.min(u.j, cue.layers.length - 1));
+  el.dataset.pid = p.id;
+  $('.lpdlg', el).dataset.i = u.i;
+  $('#lpTitle', el).innerHTML = `<span>Cue</span> ${u.i + 1} · <span translate="no">${esc(cue.name)}</span>`;
+  body.innerHTML = `<div class="panel lpcue" data-i="${u.i}">
     <div class="phead">
       <label>Name<input type="text" class="lock" data-f="cname" value="${esc(cue.name)}" maxlength="80"></label>
       <button class="lock danger" data-act="delcue">${ic('x')} Delete cue</button>
@@ -1627,25 +1737,84 @@ function panelHtml(p, cue, i) {
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
       ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
     </div>
-    ${cue.layers.map((l, j) => {
-      const f = lib.map[l.file];
-      const names = files.map(x => x.name);
-      if (!names.includes(l.file)) names.unshift(l.file);
-      return `<div class="layer" data-l="${j}">
-        <select class="lock" data-f="file" title="File">${names.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <select class="lock" data-f="output" title="Output">${outputOptions(l.output, l.channels ? l.channels.length : f ? f.channels : 0, p.id)}</select>
-        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" style="grid-column:1/3" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"> ${f.tracks && f.tracks.length ? `<span style="color:var(--dim)">${esc(f.tracks.map((n, k) => (k + 1) + ' ' + n).join(' · '))}</span>` : ''}</label>` : ''}
+  </div>
+  <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j)).join('')}</div>`;
+  body.scrollTop = scroll;
+  pop.sig = popSig(p, cue); pop.dirty = false;
+  paintThumbs(body, p);
+  paintLayers(body, cue, p.id, u.i);
+  applyLocks(el);
+}
+
+function lpLayerHtml(p, l, j, big) {
+  const f = lib.map[l.file], files = lib.files.filter(x => x.playable).map(x => x.name);
+  if (!files.includes(l.file)) files.unshift(l.file);
+  const nch = l.channels ? l.channels.length : f ? f.channels : 0;
+  const tag = l.channels ? `ch ${fmtChans(l.channels)}` : f ? `${f.channels} ch` : '';
+  const row = `<div class="lprow">
+      <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
+      <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>
+      <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
+      ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
+      <select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>
+      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>'}
+      <button class="mute" data-act="mute" title="Mute this layer">Mute</button>
+      <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
+      ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}
+    </div>`;
+  const more = big ? `<div class="lpbig">
+      <div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>
+      <div class="lpfields">
+        <button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button>
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
-        <div style="display:flex;gap:6px;justify-content:flex-end"><button class="mute" data-act="mute">Mute</button><button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button></div>
+        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
+        ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
         <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>
-        <div class="wfrow"><canvas class="wfthumb" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas>
-          <button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button></div>
-        ${p.panning && p.panning !== 'off' ? `<div class="gain"><button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button></div>` : ''}
-      </div>`;
-    }).join('')}
-    <div><button class="lock" data-act="addlayer">+ Layer</button></div>
-  </div>`;
+      </div></div>` : ``;
+  return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}${more}</div>`;
+}
+
+/** Drag a layer by its grip (mouse, touch and pen alike): a line shows where it lands. */
+function lpGripDown(e) {
+  const grip = e.target.closest && e.target.closest('.lgrip');
+  if (!grip || !isEdit() || !ui.pop) return;
+  const layerEl = grip.closest('.layer'), from = +layerEl.dataset.l, body = $('.lpbody', pop.el), list = $('.lplist', pop.el);
+  const { pid, i } = ui.pop;
+  e.preventDefault();
+  try { grip.setPointerCapture(e.pointerId); } catch (err) { return; }
+  layerEl.classList.add('dragging');
+  let to = from, last = e;
+  const place = ev => {
+    const rows = $$('.layer', list);
+    let at = rows.length;                                    // insertion slot 0..n
+    for (let k = 0; k < rows.length; k++) { const r = rows[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { at = k; break; } }
+    rows.forEach(r => r.classList.remove('drop-before', 'drop-after'));
+    if (at < rows.length) rows[at].classList.add('drop-before'); else rows[rows.length - 1].classList.add('drop-after');
+    to = at > from ? at - 1 : at;
+  };
+  const scroller = setInterval(() => {                       // scroll while the pointer is near an edge
+    const r = body.getBoundingClientRect();
+    if (last.clientY < r.top + 40) body.scrollTop -= 14; else if (last.clientY > r.bottom - 40) body.scrollTop += 14;
+    place(last);
+  }, 30);
+  const move = ev => { if (ev.pointerId === e.pointerId) { last = ev; place(ev); } };
+  const end = (ev, ok) => {
+    if (ev.pointerId !== e.pointerId) return;
+    clearInterval(scroller);
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', cancel);
+    layerEl.classList.remove('dragging'); $$('.layer', list).forEach(r => r.classList.remove('drop-before', 'drop-after'));
+    if (ok && to !== from) moveLayer(pid, i, from, to);
+  };
+  const up = ev => end(ev, true), cancel = ev => end(ev, false);
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', cancel);
+  place(e);
+}
+function moveLayer(pid, i, from, to) {
+  const u = ui.pop;
+  if (u && u.pid === pid && u.i === i) u.j = u.j === from ? to : from < u.j && to >= u.j ? u.j - 1 : from > u.j && to <= u.j ? u.j + 1 : u.j;
+  return editCues(pid, cues => { moveItem(cues[i].layers, from, to); });
 }
 
 /** "1-6, 9" -> [0,1,2,3,4,5,8] (0-based); "" -> null; invalid -> false. */
@@ -1788,6 +1957,7 @@ function paintLayers(row, cue, pid, i) {
     const l = cue.layers[+el.dataset.l];
     if (!l) return;
     const sl = $('[data-f=gain]', el);
+    if (!sl) return;
     const db = Math.max(-60, Math.min(12, gainToDb(l.gain)));
     if (document.activeElement !== sl && !sl._busy) sl.value = isFinite(db) ? db : -60;
     txt($('.db', el), fmtDb(gainToDb(l.gain)));
@@ -1796,10 +1966,10 @@ function paintLayers(row, cue, pid, i) {
 }
 
 /* ---- player actions (event delegation on the grid) ---- */
-host.addEventListener('click', async e => {
+async function onPlayerClick(e) {
   const btn = e.target.closest('[data-act]');
   if (!btn || btn.disabled) return;
-  const card = btn.closest('.card'), p = player(card.dataset.pid);
+  const card = btn.closest('[data-pid]'), p = player(card.dataset.pid);
   if (!p) return;
   const wrap = btn.closest('.cuewrap'), i = wrap ? +wrap.dataset.i : -1;
   const act = btn.dataset.act, base = `/players/${p.id}`;
@@ -1814,13 +1984,9 @@ host.addEventListener('click', async e => {
     case 'next': return done(call('POST', base + '/next'));
     case 'playcue': e.stopPropagation(); return done(call('POST', base + '/play', { cue: i }));
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
-    case 'expand': {
-      e.stopPropagation();
-      const k = p.id + '#' + i;
-      ui.expanded.has(k) ? ui.expanded.delete(k) : ui.expanded.add(k);
-      syncCard(cards.get(p.id), p, true);
-      return;
-    }
+    case 'expand': e.stopPropagation(); return openPop(p.id, i, 0);
+    case 'lpclose': return closePop();
+    case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) { ui.pop.j = j; renderPop(); } return; }
     case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) { pm.querySelector('.pmenu').hidden = false; btn.setAttribute('aria-expanded', 'true'); } return; }
     case 'mon': return Mon.toggle(p.id);
     case 'panset': return panModeDialog(p.id);
@@ -1842,7 +2008,7 @@ host.addEventListener('click', async e => {
       if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger')) done(call('DELETE', base));
       return;
     case 'delcue':
-      remapExpanded(p.id, k => k === i ? -1 : k > i ? k - 1 : k);
+      closePop();
       return editCues(p.id, cues => { cues.splice(i, 1); });
     case 'addcue': {
       const r = await placeDialog({ title: 'Add cue', pid: p.id, okLabel: 'Create cue' });
@@ -1857,6 +2023,7 @@ host.addEventListener('click', async e => {
     case 'dellayer': {
       const j = +btn.closest('.layer').dataset.l;
       if (p.cues[i].layers.length < 2) { toast('A cue needs at least one layer. To remove the whole cue use «Delete cue».', 'err'); return; }
+      if (ui.pop) ui.pop.j = Math.max(0, Math.min(j < ui.pop.j ? ui.pop.j - 1 : ui.pop.j, p.cues[i].layers.length - 2));
       return editCues(p.id, cues => { cues[i].layers.splice(j, 1); });
     }
     case 'editlayer': {
@@ -1868,7 +2035,8 @@ host.addEventListener('click', async e => {
       return putLayer(p, i, j, l.gain, !l.mute);
     }
   }
-});
+}
+host.addEventListener('click', onPlayerClick);
 
 // Click on the position bar jumps inside the running or paused cue and sets the cue point there (Stop returns to the last click).
 host.addEventListener('click', e => {
@@ -1897,10 +2065,10 @@ host.addEventListener('click', e => {
 });
 
 /* ---- layer fields: file / output / range (structure, edit mode) and gain / mute (live) ---- */
-host.addEventListener('change', e => {
+function onFieldChange(e) {
   const f = e.target.dataset.f;
   if (!f) return;
-  const card = e.target.closest('.card'), p = player(card.dataset.pid);
+  const card = e.target.closest('[data-pid]'), p = player(card.dataset.pid);
   const wrap = e.target.closest('.cuewrap'), i = +wrap.dataset.i;
   const layerEl = e.target.closest('.layer'), j = layerEl ? +layerEl.dataset.l : -1;
   const v = e.target.value;
@@ -1925,15 +2093,18 @@ host.addEventListener('change', e => {
   else if (f === 'in') editCues(p.id, cues => { cues[i].layers[j].in_frame = secs(v); });
   else if (f === 'out') editCues(p.id, cues => { cues[i].layers[j].out_frame = secs(v); });
   else if (f === 'gain') { e.target._busy = false; sendGain(p, i, j, e.target, true); }
-});
-host.addEventListener('input', e => {
+}
+function onFieldInput(e) {
   if (e.target.dataset.f !== 'gain') return;
-  const card = e.target.closest('.card'), p = player(card.dataset.pid), i = +e.target.closest('.cuewrap').dataset.i, j = +e.target.closest('.layer').dataset.l;
+  const card = e.target.closest('[data-pid]'), p = player(card.dataset.pid), i = +e.target.closest('.cuewrap').dataset.i, j = +e.target.closest('.layer').dataset.l;
   e.target._busy = true;
   txt($('.db', e.target.closest('.layer')), fmtDb(+e.target.value));
   sendGain(p, i, j, e.target, false);
-});
-host.addEventListener('pointerup', e => { if (e.target._busy) setTimeout(() => { e.target._busy = false; }, 300); });
+}
+const onSliderUp = e => { if (e.target._busy) setTimeout(() => { e.target._busy = false; }, 300); };
+host.addEventListener('change', onFieldChange);
+host.addEventListener('input', onFieldInput);
+host.addEventListener('pointerup', onSliderUp);
 
 /** Gain slider -> PUT, at most one call per 80 ms while dragging, plus a final one on release. */
 function sendGain(p, i, j, input, final) {
@@ -2027,7 +2198,8 @@ async function addLayer(pid, i, file, output) {
   if (!f || !out) { toast('No suitable output for this file', 'err'); return; }
   const dup = await monoOnStereo(file, out);
   if (dup === null) return;
-  editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) }); });
+  editCues(pid, cues => { cues[i].layers.push({ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) });
+    if (ui.pop && ui.pop.pid === pid && ui.pop.i === i) ui.pop.j = cues[i].layers.length - 1; });
 }
 
 /**
@@ -4699,7 +4871,7 @@ const Controls = (() => {
         const db = v.value <= 0.004 ? -60 : -60 + v.value * 72, g = dbToGain(Math.round(db * 2) / 2);
         l.gain = g;
         putLayer(p, t.cue, t.layer, g, l.mute, true);
-        const sl = $(`.card[data-pid="${p.id}"] .cuewrap[data-i="${t.cue}"] .layer[data-l="${t.layer}"] [data-f=gain]`);
+        const sl = $(`[data-pid="${p.id}"] .cuewrap[data-i="${t.cue}"] .layer[data-l="${t.layer}"] [data-f=gain]`);
         if (sl) { sl.value = Math.round(db * 2) / 2; txt($('.db', sl.closest('.layer')), fmtDb(db)); }
       }
     }
@@ -4920,6 +5092,15 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Done": "Fertig",
+  "Edit cue and layers": "Cue und Layer bearbeiten",
+  "Add a layer to this cue": "Einen Layer zu diesem Cue hinzufügen",
+  "Close (Esc). Changes are saved at once.": "Schliessen (Esc). Änderungen werden sofort gespeichert.",
+  "Drag to reorder the layers": "Ziehen, um die Layer umzusortieren",
+  "Layer being edited": "Layer in Bearbeitung",
+  "Edit this layer": "Diesen Layer bearbeiten",
+  "Channels of the file that this layer plays": "Kanäle der Datei, die dieser Layer abspielt",
+  "Mute this layer": "Diesen Layer stummschalten",
   "Not used": "Nicht verwendet",
   "Panning": "Panning",
   "Timecode": "Timecode",
