@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use mxl_audio_player::api;
 use mxl_audio_player::config::{Config, MXL_REVISION};
+use mxl_audio_player::control_in;
 use mxl_audio_player::engine::{Engine, EngineConfig};
 use mxl_audio_player::mxlio::{self, domain, writer::WriterInstance};
 use mxl_audio_player::outputs::{NmosBackend, Outputs};
@@ -336,6 +337,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         page_errors: Default::default(),
         viewers: Default::default(),
         faders: Default::default(),
+        control: Default::default(),
     });
     // Fader Start: the players that listen to an IS-07 event source
     {
@@ -376,6 +378,16 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
             stop_tx.subscribe(),
         ))
     });
+    control_in::start(
+        app.control.clone(),
+        config.control_input_bind,
+        config.rtpmidi_port,
+        config.osc_port,
+        &config.nmos_label,
+        stop_tx.subscribe(),
+    )
+    .await;
+    app.publish_state();
     let pages = tokio::spawn(pages::run(app.clone(), stop_tx.subscribe()));
     let web = tokio::spawn(async move {
         let _ = axum::serve(web_listener, server::router(app))

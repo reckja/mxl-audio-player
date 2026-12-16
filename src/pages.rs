@@ -342,6 +342,7 @@ async fn own_ws(
 async fn own_client(app: Arc<AppState>, id: String, mut socket: WebSocket) {
     let _viewer = ViewerGuard::new(&app, &id);
     let mut events = app.events.subscribe();
+    let mut control = app.control.tx.subscribe();
     let hello = json!({ "type": "state", "state": reduced_state(&app, &id) }).to_string();
     if socket.send(Message::text(hello)).await.is_err() {
         return;
@@ -361,6 +362,11 @@ async fn own_client(app: Arc<AppState>, id: String, mut socket: WebSocket) {
                     }
                 }
             }
+            input = control.recv() => if let Ok(text) = input {
+                if socket.send(Message::text(text)).await.is_err() {
+                    return;
+                }
+            },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
                 Some(Ok(_)) => {}

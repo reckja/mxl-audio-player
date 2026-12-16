@@ -49,6 +49,8 @@ pub struct AppState {
     pub viewers: crate::pages::Viewers,
     /// Fader Start connections (NMOS IS-07).
     pub faders: crate::events::FaderHub,
+    /// RTP-MIDI and OSC input for the browser mappings.
+    pub control: Arc<crate::control_in::ControlHub>,
     /// Last block count seen by `/livez` and when it last moved.
     pub live_watch: Mutex<(u64, std::time::Instant)>,
 }
@@ -59,6 +61,7 @@ impl AppState {
         let s = self.session.lock().unwrap_or_else(|e| e.into_inner());
         let mut v = serde_json::to_value(s.snapshot()).unwrap_or_default();
         drop(s);
+        v["control_inputs"] = self.control.info();
         let errors = self.page_errors.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(players) = v.get_mut("players").and_then(|p| p.as_array_mut()) {
             for p in players {

@@ -1725,6 +1725,7 @@ async fn client(app: Arc<AppState>, page: Option<String>, mut socket: WebSocket)
         .filter(|p| p.len() <= 100)
         .map(|p| crate::pages::ViewerGuard::new(&app, &p));
     let mut events = app.events.subscribe();
+    let mut control = app.control.tx.subscribe();
     let hello = json!({ "type": "state", "state": app.state_json() }).to_string();
     if socket.send(Message::text(hello)).await.is_err() {
         return;
@@ -1745,6 +1746,12 @@ async fn client(app: Arc<AppState>, page: Option<String>, mut socket: WebSocket)
                     }
                 }
                 Err(_) => return,
+            },
+            // RTP-MIDI and OSC input; what a slow client misses is gone (it is live input)
+            input = control.recv() => if let Ok(text) = input {
+                if socket.send(Message::text(text)).await.is_err() {
+                    return;
+                }
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
@@ -1917,6 +1924,7 @@ pub(crate) mod tests {
             page_errors: Default::default(),
             viewers: Default::default(),
             faders: Default::default(),
+            control: Default::default(),
         });
         (app, dir)
     }
@@ -1945,6 +1953,26 @@ pub(crate) mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn the_state_names_the_control_inputs_and_relays_their_events() {
+        let (app, _dir) = app(None);
+        assert_eq!(
+            app.state_json()["control_inputs"],
+            json!({"rtpmidi": null, "osc": null})
+        );
+        let mut rx = app.control.tx.subscribe();
+        app.control.osc("/go", None);
+        app.control.midi("RTP-MIDI x", [0x90, 60, 127]);
+        let a: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(
+            a,
+            json!({"type":"control","source":"osc","device":"OSC","address":"/go","value":null})
+        );
+        let b: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(b["source"], "rtpmidi");
+        assert_eq!(b["status"], 144);
     }
 
     #[tokio::test]
@@ -2827,6 +2855,7 @@ mod show_api_tests {
             page_errors: Default::default(),
             viewers: Default::default(),
             faders: Default::default(),
+            control: Default::default(),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();

@@ -2,7 +2,7 @@
 
 Open-source multi-track audio player for the MXL platform. Working, not yet released (see the acceptance table in `IMPLEMENTATION_PLAN.md`).
 
-Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC (start value per cue and tile), non-destructive waveform editing with level and pan curves (stereo and surround), main LTC with delay and mute, repeat list, control surface API for a Fairlight console (`docs/panel-api.md`), Fader Start over NMOS IS-07 or TSL tally, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
+Features: several players in one web UI (cue list and cartwall), mono up to 7.1.4+ plus stereo backing tracks, cues with several layers started sample-accurately together, LTC (start value per cue and tile), non-destructive waveform editing with level and pan curves (stereo and surround), main LTC with delay and mute, repeat list, control surface API for a Fairlight console (`docs/panel-api.md`), Fader Start over NMOS IS-07 or TSL tally, media library, edit and show mode with RAM preload, panic button, browser preview (WebRTC), MIDI (Web MIDI, RTP-MIDI), OSC and keyboard learn, open REST and WebSocket API, NMOS IS-04/IS-05 senders per output.
 
 The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German, normative). The plan and the platform contract table are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
@@ -113,7 +113,21 @@ Order of the sources: environment, then the JSON file named by `PLAYER_CONFIG_FI
 | `MEDIAMTX_ICE_UDP_PORT` | `8209` | WebRTC ICE UDP port of the built-in MediaMTX | restart |
 | `MEDIAMTX_BIN` | `mediamtx` | Program of the built-in MediaMTX | restart |
 | `MAX_PREVIEW_STREAMS` | `8` | Maximum number of simultaneous preview paths | restart |
+| `RTPMIDI_ENABLED` | `false` | Listen for RTP-MIDI (AppleMIDI session protocol) as input for the Learn mappings, see «RTP-MIDI and OSC input» | restart |
+| `RTPMIDI_PORT` | `5004` | RTP-MIDI control port (UDP); the data port is this port + 1 | restart |
+| `OSC_ENABLED` | `false` | Listen for OSC messages (UDP) as input for the Learn mappings | restart |
+| `OSC_PORT` | `8000` | OSC UDP port | restart |
+| `CONTROL_INPUT_BIND` | `0.0.0.0` | IPv4 address the RTP-MIDI and OSC inputs listen on | restart |
 | `PLAYER_CONFIG_FILE` | unset | JSON object with any of these settings; the environment wins over the file | restart |
+
+## RTP-MIDI and OSC input
+
+Besides Web MIDI and the keyboard, the Learn mappings (gear button, «Learn») can use **RTP-MIDI** and **OSC**. Both are off by default (`RTPMIDI_ENABLED`, `OSC_ENABLED`). The server receives them on UDP and passes each event to the open web pages over the WebSocket (message `control`); the page maps it with the mappings of its own browser, like a key. So the mappings stay in the browser and work **while a page is open**; nothing is stored on the server and nothing works without a page.
+
+- **RTP-MIDI** (RFC 6295, AppleMIDI session protocol): the control port `RTPMIDI_PORT` (5004) and the data port next to it (5005). Add the player by address in the RTP-MIDI driver (macOS Audio MIDI Setup «Network», rtpMIDI on Windows, `rtpmidid` on Linux): host and control port, then connect. Bonjour announcement is not done. Note on and off, controllers and pitch bend are used; system exclusive, realtime messages and the recovery journal are ignored. In Learn it shows as «RTP-MIDI <name of the peer>».
+- **OSC** 1.0 (messages and bundles): the address and the first numeric argument (`i`, `f`, `h`, `d`; `T` is 1, `F` is 0). A message without a number is a trigger. For a level the value is read as 0 to 1. A mapping learned from `/cue/1/go` matches exactly that address; in an imported mapping file `*` and `?` work as wildcards.
+- **Security:** both inputs are unauthenticated control inputs, like a MIDI cable. Open the ports only on the control network (`CONTROL_INPUT_BIND`, pod network policy, firewall). At most 2000 events per second are passed on; broken packets are dropped.
+- Not done: LED feedback to RTP-MIDI or OSC devices (feedback works for Web MIDI outputs only), headless mappings on the server.
 
 ## Routing matrix
 

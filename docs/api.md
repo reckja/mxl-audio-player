@@ -68,6 +68,7 @@ Switching to show mode runs the preload check first and decodes every file of th
 |---|---|---|
 | `state` | on every change (cues, mode, outputs, standby …) | the whole state like `GET /state`, replaces the previous one |
 | `routing` | when the routing changes (about every 3 s at most) | `routing`: like `GET /routing` |
+| `control` | when RTP-MIDI or OSC input arrives (only if `RTPMIDI_ENABLED` or `OSC_ENABLED`) | `source`: `rtpmidi` with `device`, `status`, `data1`, `data2` (note on and off, controller, pitch bend of a session), or `osc` with `device`, `address`, `value` (first numeric argument, `null` for a message without one); live input, not repeated and not part of the state. `state.control_inputs` is `{rtpmidi: port | null, osc: port | null}` |
 | `tick` | 10 times per second | `players: [{id, state, active, timecode:{value,running}, live_mute, monitoring}]`, `meters: {outputKey: [dBFS per channel]}`, `monitor_listeners` |
 
 Recommendations for clients:
