@@ -364,6 +364,10 @@ pub struct CueDef {
     /// When this cue starts, the other running cues of the player stop (short fade).
     #[serde(default)]
     pub solo: bool,
+    /// When this cue is stopped by hand (Stop, console, fader close), the standby moves on to the
+    /// next cue (it does not start by itself). Cue-list players only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_advance: bool,
     /// Timecode label (`HH:MM:SS:FF`) at which the timecode of the player starts when this cue
     /// (or tile) plays in follow mode. Empty: the start of the player's timecode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2988,6 +2992,25 @@ impl Session {
             })?;
         }
         let p = self.player_mut(id)?;
+        // «When stopped by hand: continue with the next cue»: the cue started last decides
+        if p.kind == PlayerKind::Cuelist {
+            if let Some(cue) = p
+                .active
+                .iter()
+                .rev()
+                .find(|a| a.pad.is_none())
+                .map(|a| a.cue)
+                .filter(|c| p.cues.get(*c).is_some_and(|d| d.stop_advance))
+            {
+                p.standby = if cue + 1 < p.cues.len() {
+                    cue + 1
+                } else if p.repeat {
+                    0
+                } else {
+                    cue
+                };
+            }
+        }
         p.active.clear();
         p.pending.clear();
         Ok(())
@@ -3942,6 +3965,57 @@ pub(crate) mod tests {
         s.set_cue_point("p1", None, Some(100_000)).unwrap();
         s.start("p1", Some(1), false).unwrap();
         assert_eq!(point(&s), None);
+    }
+
+    #[test]
+    fn stopping_by_hand_moves_the_standby_when_the_cue_asks_for_it() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let mut cues = vec![
+            cue("a", "long.wav", "main"),
+            cue("b", "long.wav", "main"),
+            cue("c", "long.wav", "main"),
+        ];
+        s.set_cues("p1", cues.clone()).unwrap();
+        let standby = |s: &Session| s.snapshot().players[0].standby;
+        // without the option the standby stays on the cue that was started
+        s.start("p1", Some(0), false).unwrap();
+        s.stop("p1").unwrap();
+        assert_eq!(standby(&s), 0);
+        // with the option: next cue, not started
+        cues[0].stop_advance = true;
+        cues[2].stop_advance = true;
+        s.set_cues("p1", cues).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.stop("p1").unwrap();
+        assert_eq!(standby(&s), 1);
+        assert!(s.snapshot().players[0].active.is_empty());
+        // the last cue stays; with Repeat the list starts again at the top
+        s.start("p1", Some(2), false).unwrap();
+        s.stop("p1").unwrap();
+        assert_eq!(standby(&s), 2);
+        s.set_repeat("p1", true).unwrap();
+        s.start("p1", Some(2), false).unwrap();
+        s.stop("p1").unwrap();
+        assert_eq!(standby(&s), 0);
+    }
+
+    #[test]
+    fn a_cue_that_ends_by_itself_does_not_use_stop_advance() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["short.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let mut a = cue("a", "short.wav", "main");
+        a.stop_advance = true;
+        s.set_cues("p1", vec![a, cue("b", "short.wav", "main")])
+            .unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        wait(|| {
+            s.poll();
+            s.snapshot().players[0].active.is_empty()
+        });
+        assert_eq!(s.snapshot().players[0].standby, 0);
     }
 
     #[test]

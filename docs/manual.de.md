@@ -92,6 +92,8 @@ Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im 
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Loop | Der Cue spielt immer wieder, bis er gestoppt wird. Ein Loop-Cue kann kein Auto-Follow haben |
 | <img src="icons/c-solo.svg" width="16" height="16" alt=""> Kreis mit Punkt | Solo | Wenn dieser Cue startet, stoppen die laufenden Cues mit einem 50-ms-Fade |
 
+Im offenen Cue gibt es zudem **Bei Stopp von Hand: weiter mit dem nächsten Cue**: nach einem Stopp von Hand (Taste, Pult, Fader Start schliesst; nicht Panic) rückt die Bereitschaft zum nächsten Cue vor, der nicht von selbst startet.
+
 Automatische Starts werden etwa alle 100 ms getaktet, nicht auf das Sample genau. Ein Stop, ein Panic oder ein Solo bricht wartende Cues ab. Ein pausierter Player startet nichts von selbst.
 
 ### Farben der Zeitanzeige
