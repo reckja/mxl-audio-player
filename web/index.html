@@ -188,6 +188,7 @@ button[data-act=mon] .mt:empty{display:none}
 #btnLtcMute[hidden]{display:none}
 @media (max-width:900px){#top.open #tools .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
 .menu-only{display:none}
+.rail-only{display:none}
 #langSwitch button{min-width:44px;padding:0 10px;font-size:12px}
 .langrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 #themeSwitch button{min-width:44px;padding:0 10px;font-size:12px;gap:6px;text-transform:uppercase;letter-spacing:.04em}
@@ -746,6 +747,17 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   #top>#btnMonAll .i{width:26px;height:26px}
   #top>#btnMonAll .bl{display:none}
   #top #btnMenu{display:none}
+  #top #btnRail{display:inline-flex;align-self:center;width:30px;height:30px;min-width:30px;min-height:30px;padding:0;border-radius:50%}
+  #top #btnRail .i{width:16px;height:16px;transition:transform .15s}
+  body.railx #top #btnRail{align-self:flex-end}
+  body.railx #top #btnRail .i{transform:rotate(180deg)}
+  /* expanded: icons with their labels in a wider bar (the players area gives way) */
+  body.railx #top,body.railx.fixedgrid #top{width:196px}
+  body.railx #top .brand{flex-direction:row;justify-content:flex-start;gap:8px;text-align:left;align-items:baseline}
+  body.railx #top #tools>button,body.railx #top>#btnLib,body.railx #top>#btnMonAll{justify-content:flex-start;gap:10px;padding:0 12px}
+  body.railx #top #tools>button .bl,body.railx #top>#btnLib .bl,body.railx #top>#btnMonAll .bl{position:static;display:inline;width:auto;height:auto;overflow:visible;clip:auto;font-size:13px;white-space:nowrap}
+  body.railx #top #conn{justify-content:flex-start;padding-left:4px;font-size:12px}
+  body.railx #top #conn span{display:inline}
 }
 </style>
 </head>
@@ -756,6 +768,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
 <div id="timingWarn" role="alert" hidden>Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).</div>
 <header id="top">
   <div class="brand" title="MXL Audio Player"><b>aPlay</b><span id="modeNote"></span></div>
+  <button id="btnRail" class="rail-only" aria-expanded="false" title="Side bar: show the labels or icons only" aria-label="Side bar: labels / icons only"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <div class="seg" id="modeSwitch" role="group" aria-label="Operating mode">
     <button data-mode="edit" aria-pressed="true">Edit</button>
     <button data-mode="show" aria-pressed="false">Show</button>
@@ -1208,6 +1221,15 @@ $('#btnMenu').addEventListener('click', () => {
   $('#top').classList.toggle('open', open);
   $('#btnMenu').setAttribute('aria-expanded', String(open));
 });
+
+/* Side bar (desktop): icons only or icons with labels; remembered in this browser. */
+function setRail(on, save) {
+  document.body.classList.toggle('railx', on);
+  $('#btnRail').setAttribute('aria-expanded', String(on));
+  if (save) { try { localStorage.setItem('mxl-rail', on ? '1' : '0'); } catch (e) { /* private mode */ } }
+}
+$('#btnRail').addEventListener('click', () => setRail(!document.body.classList.contains('railx'), true));
+try { setRail(localStorage.getItem('mxl-rail') === '1', false); } catch (e) { /* private mode */ }
 
 $('#btnLib').addEventListener('click', () => {
   const lib = $('#lib');
@@ -5144,6 +5166,8 @@ const DE = {
   "Level in dB": "Pegel in dB",
   "Level off (−∞ dB)": "Pegel aus (−∞ dB)",
   "Library": "Mediathek",
+  "Side bar: show the labels or icons only": "Seitenleiste: mit Beschriftung oder nur Icons",
+  "Side bar: labels / icons only": "Seitenleiste: Beschriftung / nur Icons",
   "Library empty. Drag WAV files (48 kHz) here or press Upload.": "Mediathek leer. WAV-Dateien (48 kHz) hierher ziehen oder Upload drücken.",
   "Listen in this browser: everything the players play live is also heard here": "Das ganze Browserfenster mithören: alles, was die Player live spielen, ist auch hier zu hören",
   "Listen to this player in the browser (it keeps playing live)": "Diesen Player hier im Browser mithören (er spielt weiter live)",
