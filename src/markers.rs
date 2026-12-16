@@ -23,11 +23,105 @@ pub struct Marker {
     pub name: String,
 }
 
+/// A regular beat grid on a file: steady recorded music only (live music drifts). Optional part of the
+/// sidecar; it only helps to see and to snap to beats, and to start a cue on the next beat or bar.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Grid {
+    /// Beats per minute (20 to 400).
+    pub bpm: f64,
+    /// Frame (48 kHz) of the first beat (a downbeat).
+    pub first_beat: u64,
+    /// Beats in a bar (1 to 16).
+    pub beats_per_bar: u32,
+}
+
+impl Grid {
+    /// Frames from one beat to the next.
+    pub fn period(&self) -> f64 {
+        60.0 * 48_000.0 / self.bpm
+    }
+}
+
+/// Check a grid for a file of `frames` frames.
+pub fn check_grid(g: Grid, frames: u64) -> Result<Grid, String> {
+    if !g.bpm.is_finite() || !(20.0..=400.0).contains(&g.bpm) {
+        return Err("the tempo is between 20 and 400 bpm".into());
+    }
+    if !(1..=16).contains(&g.beats_per_bar) {
+        return Err("a bar has 1 to 16 beats".into());
+    }
+    if g.first_beat > frames {
+        return Err(format!(
+            "the first beat is behind the end of the file ({frames} frames)"
+        ));
+    }
+    Ok(Grid {
+        bpm: (g.bpm * 1000.0).round() / 1000.0,
+        ..g
+    })
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Sidecar {
     version: u32,
     frames: u64,
+    #[serde(default)]
     markers: Vec<Marker>,
+    /// Added later: old sidecars have none (version stays 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grid: Option<Grid>,
+}
+
+fn read_sidecar(library: &Path, name: &str, frames: u64) -> Option<Sidecar> {
+    let text = std::fs::read_to_string(sidecar_path(library, name)).ok()?;
+    match serde_json::from_str::<Sidecar>(&text) {
+        Ok(s) if s.version == 1 && s.frames == frames => Some(s),
+        _ => None,
+    }
+}
+
+fn write_sidecar(
+    library: &Path,
+    name: &str,
+    frames: u64,
+    markers: &[Marker],
+    grid: Option<Grid>,
+) -> std::io::Result<()> {
+    let path = sidecar_path(library, name);
+    if markers.is_empty() && grid.is_none() {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let text = serde_json::to_string_pretty(&Sidecar {
+        version: 1,
+        frames,
+        markers: markers.to_vec(),
+        grid,
+    })
+    .map_err(std::io::Error::other)?;
+    let tmp = path.with_extension("json.part");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &path)
+}
+
+/// The beat grid of a file made for a file of `frames` frames.
+pub fn load_grid(library: &Path, name: &str, frames: u64) -> Option<Grid> {
+    read_sidecar(library, name, frames)
+        .and_then(|s| s.grid)
+        .and_then(|g| check_grid(g, frames).ok())
+}
+
+/// Set (or with `None` remove) the beat grid; the markers stay.
+pub fn save_grid(
+    library: &Path,
+    name: &str,
+    frames: u64,
+    grid: Option<Grid>,
+) -> std::io::Result<()> {
+    let markers = load(library, name, frames);
+    write_sidecar(library, name, frames, &markers, grid)
 }
 
 /// `<dir of the file>/.<file name>.markers.json`
@@ -70,35 +164,16 @@ pub fn check(mut list: Vec<Marker>, frames: u64) -> Result<Vec<Marker>, String> 
 /// The markers of a file made for a file of `frames` frames; none when there is no sidecar, it cannot be
 /// read, or it was made for a file of another length.
 pub fn load(library: &Path, name: &str, frames: u64) -> Vec<Marker> {
-    let Ok(text) = std::fs::read_to_string(sidecar_path(library, name)) else {
-        return Vec::new();
-    };
-    match serde_json::from_str::<Sidecar>(&text) {
-        Ok(s) if s.version == 1 && s.frames == frames => {
-            check(s.markers, frames).unwrap_or_default()
-        }
-        _ => Vec::new(),
-    }
+    read_sidecar(library, name, frames)
+        .map(|s| check(s.markers, frames).unwrap_or_default())
+        .unwrap_or_default()
 }
 
-/// Replace the markers of a file (an empty list removes the sidecar). Written to a temporary file first.
+/// Replace the markers of a file (an empty list removes the sidecar, unless there is a beat grid).
+/// Written to a temporary file first.
 pub fn save(library: &Path, name: &str, frames: u64, list: &[Marker]) -> std::io::Result<()> {
-    let path = sidecar_path(library, name);
-    if list.is_empty() {
-        return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        };
-    }
-    let text = serde_json::to_string_pretty(&Sidecar {
-        version: 1,
-        frames,
-        markers: list.to_vec(),
-    })
-    .map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.part");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &path)
+    let grid = load_grid(library, name, frames);
+    write_sidecar(library, name, frames, list, grid)
 }
 
 /// Remove the sidecar of a deleted file.
@@ -151,5 +226,57 @@ mod tests {
         // garbage is ignored
         std::fs::write(sidecar_path(d.path(), name), "not json").unwrap();
         assert!(load(d.path(), name, 1000).is_empty());
+    }
+
+    #[test]
+    fn the_beat_grid_lives_in_the_sidecar_next_to_the_markers() {
+        let d = tempfile::tempdir().unwrap();
+        let name = "song.wav";
+        let g = Grid {
+            bpm: 120.0,
+            first_beat: 480,
+            beats_per_bar: 4,
+        };
+        assert!(load_grid(d.path(), name, 100_000).is_none());
+        save_grid(d.path(), name, 100_000, Some(g)).unwrap();
+        assert_eq!(load_grid(d.path(), name, 100_000), Some(g));
+        // markers keep the grid and the grid keeps the markers
+        save(d.path(), name, 100_000, &[m(10, "A")]).unwrap();
+        assert_eq!(load_grid(d.path(), name, 100_000), Some(g));
+        save_grid(d.path(), name, 100_000, None).unwrap();
+        assert_eq!(load(d.path(), name, 100_000), vec![m(10, "A")]);
+        save_grid(d.path(), name, 100_000, Some(g)).unwrap();
+        save(d.path(), name, 100_000, &[]).unwrap();
+        assert!(sidecar_path(d.path(), name).exists());
+        save_grid(d.path(), name, 100_000, None).unwrap();
+        assert!(!sidecar_path(d.path(), name).exists());
+        // a sidecar of the old kind (no grid) still loads
+        std::fs::write(
+            sidecar_path(d.path(), name),
+            r#"{"version":1,"frames":1000,"markers":[{"position":5,"name":"x"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(load(d.path(), name, 1000), vec![m(5, "x")]);
+        assert!(load_grid(d.path(), name, 1000).is_none());
+        // another length: nothing is offered
+        save_grid(d.path(), name, 1000, Some(g)).unwrap();
+        assert!(load_grid(d.path(), name, 2000).is_none());
+    }
+
+    #[test]
+    fn a_grid_is_checked() {
+        let g = |bpm, first_beat, beats_per_bar| Grid {
+            bpm,
+            first_beat,
+            beats_per_bar,
+        };
+        assert!(check_grid(g(120.0, 0, 4), 1000).is_ok());
+        assert!(check_grid(g(19.0, 0, 4), 1000).is_err());
+        assert!(check_grid(g(401.0, 0, 4), 1000).is_err());
+        assert!(check_grid(g(f64::NAN, 0, 4), 1000).is_err());
+        assert!(check_grid(g(120.0, 1001, 4), 1000).is_err());
+        assert!(check_grid(g(120.0, 0, 0), 1000).is_err());
+        assert!(check_grid(g(120.0, 0, 17), 1000).is_err());
+        assert_eq!(check_grid(g(120.00049, 0, 4), 1000).unwrap().bpm, 120.0);
     }
 }

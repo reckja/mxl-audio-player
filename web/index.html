@@ -317,6 +317,12 @@ body.learning #learnBar{display:flex}
 .pos .mks{position:absolute;inset:0;pointer-events:none}
 .pos .mk{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--cv-mark);pointer-events:auto;cursor:pointer;opacity:.9}
 .pos .mk::after{content:"";position:absolute;top:0;bottom:0;left:-5px;right:-5px}
+.gridrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.gridrow label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
+.gridrow input[type=number]{width:84px}
+.gridrow input.mono{width:120px}
+.gridrow label.chk{flex-direction:row;align-items:center;gap:6px}
+#edGridMsg button{padding:0 8px;min-height:24px}
 .mklist{display:flex;flex-direction:column;gap:6px;max-height:170px;overflow:auto}
 .mkrow{display:grid;grid-template-columns:auto 128px minmax(0,1fr) auto;gap:8px;align-items:center}
 .mkrow input{min-width:0}
@@ -1614,7 +1620,7 @@ if (PAGE) {
 /** Everything that decides how the cue list DOM looks, except live values (gain, mute, position). */
 function cueSig(p) {
   const open = p.cues.map((_, i) => ui.expanded.has(p.id + '#' + i) ? 1 : 0).join('');
-  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, !!c.stop_advance, c.tc_start || '', c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
+  return JSON.stringify([p.cues.map(c => [c.name, c.after, c.after_wait_ms, c.looping, c.solo, !!c.stop_advance, c.start_quant || '', c.tc_start || '', c.layers.map(l => [l.file, l.output, l.in_frame, l.out_frame, l.fade_in_ms, l.fade_out_ms, l.curve, l.channels || null, l.pan || null])]),
     S.outputs.map(o => [o.key, o.label, o.channels]), open, p.panning, p.timecode ? [p.timecode.mode, p.timecode.start, p.timecode.duplicate_starts || []] : null, lib.files.length, lib.loaded]);
 }
 
@@ -1768,7 +1774,7 @@ function closePop() {
 }
 
 function popSig(p, cue) {
-  return JSON.stringify([ui.pop.j, cue.name, cue.after, cue.after_wait_ms, cue.looping, cue.solo, cue.tc_start || '',
+  return JSON.stringify([ui.pop.j, cue.name, cue.after, cue.after_wait_ms, cue.looping, cue.solo, !!cue.stop_advance, cue.start_quant || '', cue.tc_start || '',
     cue.layers.map(l => { const { gain, mute, ...rest } = l; return rest; }),
     S.outputs.map(o => [o.key, o.label, o.channels]), p.panning, p.timecode ? [p.timecode.mode, p.timecode.start] : null, lib.files.length, lib.loaded]);
 }
@@ -1804,6 +1810,11 @@ function renderPop() {
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
       <label title="When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself."><input type="checkbox" class="lock" data-f="stopadv"${cue.stop_advance ? ' checked' : ''}> When stopped by hand: continue with the next cue</label>
+      <label title="While another cue of this player plays, this cue can start exactly on its next beat or bar (the file needs a beat grid in the editor) or on its next marker. Without a running cue, a grid or markers it starts at once. Not for live music.">Start<select class="lock" data-f="startq">
+        <option value="immediate"${!cue.start_quant || cue.start_quant === 'immediate' ? ' selected' : ''}>At once</option>
+        <option value="beat"${cue.start_quant === 'beat' ? ' selected' : ''}>On the next beat of the running cue</option>
+        <option value="bar"${cue.start_quant === 'bar' ? ' selected' : ''}>On the next bar of the running cue</option>
+        <option value="marker"${cue.start_quant === 'marker' ? ' selected' : ''}>On the next marker of the running cue</option></select></label>
       ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, u.i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
     </div>
   </div>
@@ -2306,6 +2317,7 @@ function onFieldChange(e) {
   else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'stop'; });
   else if (f === 'solo') editCues(p.id, cues => { cues[i].solo = e.target.checked; });
   else if (f === 'stopadv') editCues(p.id, cues => { cues[i].stop_advance = e.target.checked; });
+  else if (f === 'startq') editCues(p.id, cues => { if (v === 'immediate') delete cues[i].start_quant; else cues[i].start_quant = v; });
   else if (f === 'tcstart') {
     const t = v.trim();
     if (t && !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(t)) { toast('Timecode start: HH:MM:SS:FF', 'err'); e.target.value = p.cues[i].tc_start || ''; return; }
@@ -2366,7 +2378,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
-const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
+const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.start_quant && c.start_quant !== 'immediate' ? { start_quant: c.start_quant } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.routing && l.routing.length
@@ -3972,6 +3984,24 @@ function drawWave(cv, o) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.lab; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('L', 40, 4);
     g.textBaseline = 'bottom'; g.fillText('R', 40, h - 4);
   }
+  if (o.grid) {
+    const G = o.grid, per = 2880000 / G.bpm, bpb = Math.max(1, G.beats_per_bar | 0);
+    const beatPx = per / span * w, barPx = beatPx * bpb;
+    if (beatPx >= 7 || barPx >= 7) {
+      const everyBeat = beatPx >= 7;
+      let k = Math.ceil((o.from - G.first_beat) / per), n = 0;
+      g.fillStyle = CC.mark;
+      for (; n < 3000; k++, n++) {
+        const f = G.first_beat + k * per, x = X(f);
+        if (x > w + 1) break;
+        const bar = ((k % bpb) + bpb) % bpb === 0;
+        if (!bar && !everyBeat) continue;
+        g.globalAlpha = bar ? 0.55 : 0.22;
+        g.fillRect(Math.round(x) - .5, bar ? 0 : h * 0.35, 1, bar ? h : h * 0.3);
+      }
+      g.globalAlpha = 1;
+    }
+  }
   if (o.marks && o.marks.length) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
     for (const k of o.marks) {
@@ -4137,6 +4167,19 @@ async function openLayerEditor(t) {
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
     <p class="small" style="margin:0;color:var(--dim);font-size:12px">Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.</p>
+    <div class="edbox gridbox"><h4>Beat grid (for steady recorded music, not live music)</h4>
+      <div class="gridrow">
+        <label>Tempo (bpm)<input type="number" id="edBpm" min="20" max="400" step="0.1" aria-label="Tempo in beats per minute"></label>
+        <button id="edTap" title="Tap the beat: the tempo is the average of your taps">Tap</button>
+        <button id="edDetect" title="Estimate the tempo and a beat place from the audio (first 150 s). Only an estimate: check it by ear and correct it.">Detect</button>
+        <label>First beat<input type="text" id="edFirst" class="mono" autocomplete="off" inputmode="decimal" aria-label="Place of the first beat"></label>
+        <button id="edFirstCur" disabled title="Put the first beat on the cursor">At cursor</button>
+        <label>Beats per bar<input type="number" id="edBpb" min="1" max="16" step="1" value="4"></label>
+        <label class="chk"><input type="checkbox" id="edSnap"> Snap to grid</label>
+        <button id="edGridDel" title="Remove the beat grid of this file">Remove grid</button>
+      </div>
+      <p class="small" id="edGridMsg" style="margin:4px 0 0;color:var(--dim)">No beat grid. Enter the tempo, tap it, or let «Detect» estimate it. Cues can then start on the next beat or bar of this file.</p>
+    </div>
     <div class="edbox mkbox"><h4>Markers of the file (only to look at and jump to)</h4><div id="edMkList" class="mklist"></div><p class="small" id="edMkNone" style="margin:0;color:var(--dim)">No markers. Click on the waveform, then «Marker» or the key M.</p></div>
     <div class="edgrid"><div class="edcol">
       <div class="edbox"><h4>Range (the file stays unchanged)</h4>
@@ -4261,7 +4304,7 @@ async function openLayerEditor(t) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, markLabels: true, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, grid: E.grid, markLabels: true, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
     drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
@@ -4319,6 +4362,7 @@ async function openLayerEditor(t) {
     txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR));
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
+    if (typeof gridUi === 'function') gridUi();
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
     let lv = null;
@@ -4481,12 +4525,13 @@ async function openLayerEditor(t) {
     if (Math.hypot(p.x - drag.x0, p.y - drag.y0) > 4) drag.pmoved = true;
     const f = clamp(fx(p.x), 0, frames);
     switch (drag.what) {
-      case 'in': setIn(f); sync(); break;
-      case 'out': setOut(f); sync(); break;
+      case 'in': setIn(snapG(f)); sync(); break;
+      case 'out': setOut(snapG(f)); sync(); break;
       case 'mk': {
         if (!drag.pmoved || !drag.mk) break;
         const d = (fx(p.x) - drag.fx0) * (e.shiftKey ? 0.1 : 1);
         let np = Math.round(clamp(drag.f0 + d, 0, frames));
+        if (!e.shiftKey) np = snapG(np);
         while (E.mk.some(o => o !== drag.mk && o.position === np)) np += np < frames ? 1 : -1;
         drag.mk.position = np; drag.mkMoved = true; redraw();
         break;
@@ -4526,7 +4571,7 @@ async function openLayerEditor(t) {
         const P = pts(), v = envDb(p.y), pt = { f, db: v };
         if (E.cm === 'sp') { const prev = [...P].reverse().find(k => k.f < f) || P[0]; pt.key = { ...(prev ? prev.key : PAN_KEY0), azimuth_deg: v }; }
         P.push(pt); P.sort((a, b) => a.f - b.f); envSel = P.findIndex(k => k.f === f); sync();
-      } else if (!E.envOn) { E.cursor = f; sync(); }
+      } else if (!E.envOn) { E.cursor = snapG(f); sync(); }
     }
     ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
@@ -4539,6 +4584,74 @@ async function openLayerEditor(t) {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) / W() * span(); setView(view.from + d, view.to + d); }
     else zoomAt(Math.exp(-e.deltaY * 0.0015), p.x);
   }, { passive: false });
+
+  /* ---- beat grid of the file: kept by the server in the same sidecar as the markers ---- */
+  E.grid = null;
+  E.snap = (() => { try { return localStorage.getItem('mxl-snap') === '1'; } catch (e) { return false; } })();
+  let gT = 0, taps = [];
+  const gridSave = () => {
+    clearTimeout(gT);
+    gT = setTimeout(() => api('PUT', '/grid?file=' + encodeURIComponent(L0.file), { grid: E.grid })
+      .catch(e => toast('Beat grid: ' + e.message, 'err')), 350);
+  };
+  const snapG = f => {
+    if (!E.snap || !E.grid) return f;
+    const per = 2880000 / E.grid.bpm, k = Math.round((f - E.grid.first_beat) / per);
+    return clamp(Math.round(E.grid.first_beat + k * per), 0, frames);
+  };
+  const setGrid = (bpm, first, bpb) => {
+    const g = E.grid;
+    E.grid = { bpm: Math.round(clamp(bpm, 20, 400) * 1000) / 1000, first_beat: Math.round(clamp(first == null ? (g ? g.first_beat : (E.cursor || 0)) : first, 0, frames)), beats_per_bar: Math.round(clamp(bpb || (g ? g.beats_per_bar : 4), 1, 16)) };
+    gridSave(); gridUi(); redraw();
+  };
+  function gridUi() {
+    const bpm = R('edBpm');
+    if (!bpm) return;
+    const g = E.grid;
+    if (document.activeElement !== bpm) bpm.value = g ? String(Math.round(g.bpm * 10) / 10) : '';
+    if (document.activeElement !== R('edFirst')) R('edFirst').value = g ? fmtHMS(g.first_beat / SR) : '';
+    if (document.activeElement !== R('edBpb')) R('edBpb').value = g ? g.beats_per_bar : (R('edBpb').value || 4);
+    R('edSnap').checked = !!E.snap; R('edSnap').disabled = !g;
+    R('edFirstCur').disabled = !g || E.cursor == null;
+    R('edGridDel').disabled = !g;
+  }
+  R('edBpm').addEventListener('change', e => {
+    const v = parseFloat(String(e.target.value).replace(',', '.'));
+    if (!(v >= 20 && v <= 400)) { e.target.classList.add('bad'); return; }
+    e.target.classList.remove('bad'); setGrid(v);
+  });
+  R('edFirst').addEventListener('change', e => {
+    const v = parseTime(e.target.value), pos = Math.round(v * SR);
+    if (!E.grid || v === null || !isFinite(v) || pos < 0 || pos > frames) { e.target.classList.add('bad'); return; }
+    e.target.classList.remove('bad'); setGrid(E.grid.bpm, pos);
+  });
+  R('edBpb').addEventListener('change', e => { const v = parseInt(e.target.value, 10); if (E.grid && v >= 1 && v <= 16) setGrid(E.grid.bpm, E.grid.first_beat, v); else gridUi(); });
+  R('edFirstCur').onclick = () => { if (E.grid && E.cursor != null) setGrid(E.grid.bpm, Math.round(E.cursor)); };
+  R('edSnap').addEventListener('change', e => { E.snap = e.target.checked; try { localStorage.setItem('mxl-snap', E.snap ? '1' : '0'); } catch (x) { /* ignore */ } });
+  R('edGridDel').onclick = () => { E.grid = null; gridSave(); R('edGridMsg').textContent = 'Beat grid removed.'; gridUi(); redraw(); };
+  R('edTap').onclick = () => {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2500) taps = [];
+    taps.push(now); taps = taps.slice(-9);
+    if (taps.length >= 2) {
+      const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+      setGrid(Math.round(60000 / avg * 10) / 10, E.grid ? E.grid.first_beat : null);
+      R('edGridMsg').textContent = taps.length + ' taps: ' + (Math.round(60000 / avg * 10) / 10) + ' bpm. Put the first beat with «At cursor».';
+    } else R('edGridMsg').textContent = 'Keep tapping the beat …';
+  };
+  R('edDetect').onclick = async () => {
+    const b = R('edDetect'); b.disabled = true; R('edGridMsg').textContent = 'Analysing …';
+    try {
+      const r = await api('POST', '/analysis/bpm?file=' + encodeURIComponent(L0.file));
+      if (!r.candidates.length) { R('edGridMsg').textContent = 'No steady beat found. Enter the tempo or tap it.'; return; }
+      const c = r.candidates[0];
+      setGrid(c.bpm, r.first_beat, E.grid ? E.grid.beats_per_bar : 4);
+      const alt = r.candidates.slice(1).map(k => `<button data-bpm="${k.bpm}">${k.bpm}</button>`).join(' ');
+      R('edGridMsg').innerHTML = `<span>Estimate: ${c.bpm} bpm, first beat at ${fmtHMS(r.first_beat / SR)}. Only an estimate: check it by ear and correct it.</span>${alt ? ' <span>Other candidates:</span> ' + alt : ''}`;
+    } catch (e) { R('edGridMsg').textContent = 'Detect: ' + e.message; } finally { b.disabled = false; }
+  };
+  R('edGridMsg').addEventListener('click', e => { const b = e.target.closest('[data-bpm]'); if (b && E.grid) setGrid(parseFloat(b.dataset.bpm)); });
+  api('GET', '/markers?file=' + encodeURIComponent(L0.file)).then(r => { E.grid = r.grid || null; if (E.grid) R('edGridMsg').textContent = 'This file has a beat grid. Cues can start on its next beat or bar.'; gridUi(); redraw(); }).catch(() => {});
 
   /* ---- markers: saved by themselves (they belong to the file, not to this layer) ---- */
   let mkT = 0;
@@ -4556,6 +4669,7 @@ async function openLayerEditor(t) {
       <button data-x="${i}" class="icon" title="Delete this marker" aria-label="Delete marker">✕</button></div>`).join('');
     R('edMkNone').hidden = E.mk.length > 0;
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
+    gridUi();
     redraw();
   }
   const addMk = f => {
@@ -5495,6 +5609,35 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Beat grid (for steady recorded music, not live music)": "Beat-Raster (für gleichmässige Studioaufnahmen, nicht für Livemusik)",
+  "Tempo (bpm)": "Tempo (bpm)",
+  "Other candidates:": "Weitere Kandidaten:",
+  "This file has a beat grid. Cues can start on its next beat or bar.": "Diese Datei hat ein Beat-Raster. Cues können auf dem nächsten Schlag oder Takt starten.",
+  "Tempo in beats per minute": "Tempo in Schlägen pro Minute",
+  "Tap": "Tap",
+  "Tap the beat: the tempo is the average of your taps": "Den Takt antippen: das Tempo ist der Durchschnitt deiner Taps",
+  "Detect": "Erkennen",
+  "Estimate the tempo and a beat place from the audio (first 150 s). Only an estimate: check it by ear and correct it.": "Tempo und einen Schlag aus dem Audio schätzen (erste 150 s). Nur eine Schätzung: nach Gehör prüfen und korrigieren.",
+  "First beat": "Erster Schlag",
+  "Place of the first beat": "Stelle des ersten Schlags",
+  "At cursor": "Am Cursor",
+  "Put the first beat on the cursor": "Ersten Schlag auf den Cursor setzen",
+  "Beats per bar": "Schläge pro Takt",
+  "Snap to grid": "Am Raster einrasten",
+  "Remove grid": "Raster entfernen",
+  "Remove the beat grid of this file": "Das Beat-Raster dieser Datei entfernen",
+  "No beat grid. Enter the tempo, tap it, or let «Detect» estimate it. Cues can then start on the next beat or bar of this file.": "Kein Beat-Raster. Tempo eingeben, antippen oder von «Erkennen» schätzen lassen. Cues können dann auf dem nächsten Schlag oder Takt dieser Datei starten.",
+  "Beat grid removed.": "Beat-Raster entfernt.",
+  "Keep tapping the beat …": "Weiter den Takt antippen …",
+  "Analysing …": "Analysiere …",
+  "No steady beat found. Enter the tempo or tap it.": "Kein gleichmässiger Schlag gefunden. Tempo eingeben oder antippen.",
+  "Put the first beat with «At cursor».": "Den ersten Schlag mit «Am Cursor» setzen.",
+  "Start": "Start",
+  "While another cue of this player plays, this cue can start exactly on its next beat or bar (the file needs a beat grid in the editor) or on its next marker. Without a running cue, a grid or markers it starts at once. Not for live music.": "Solange ein anderer Cue dieses Players läuft, kann dieser Cue genau auf dessen nächstem Schlag oder Takt starten (die Datei braucht ein Beat-Raster im Editor) oder auf dem nächsten Marker. Ohne laufenden Cue, Raster oder Marker startet er sofort. Nicht für Livemusik.",
+  "At once": "Sofort",
+  "On the next beat of the running cue": "Auf dem nächsten Schlag des laufenden Cues",
+  "On the next bar of the running cue": "Auf dem nächsten Takt des laufenden Cues",
+  "On the next marker of the running cue": "Auf dem nächsten Marker des laufenden Cues",
   "Routing …": "Routing …",
   "Matrix …": "Matrix …",
   "Clear routing": "Routing löschen",
@@ -6071,6 +6214,10 @@ const DE = {
   "▶ Preview": "▶ Vorhören",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^Estimate: (.*) bpm, first beat at (.*)\\. Only an estimate: check it by ear and correct it\\.$", "Schätzung: $1 bpm, erster Schlag bei $2. Nur eine Schätzung: nach Gehör prüfen und korrigieren.", ""],
+  ["^(\\d+) taps: (.*) bpm\\. Put the first beat with «At cursor»\\.$", "$1 Taps: $2 bpm. Den ersten Schlag mit «Am Cursor» setzen.", ""],
+  ["^Detect: (.*)$", "Erkennen: $1", ""],
+  ["^Beat grid: (.*)$", "Beat-Raster: $1", ""],
   ["^Fader Start: (.*)$", "Fader-Start: $1", ""],
   ["^Control surface: (.*)$", "Bedienoberfläche: $1", ""],
   ["^«(.*?)»: click a cell to switch it on or off, mouse wheel or typing sets the level in dB\\. A file channel can feed several output channels\\.$", "«$1»: Klick auf eine Zelle schaltet sie ein oder aus, Mausrad oder Tippen stellt den Pegel in dB ein. Ein Dateikanal kann mehrere Ausgangskanäle speisen.", ""],

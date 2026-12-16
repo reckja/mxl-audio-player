@@ -372,6 +372,28 @@ pub struct CueDef {
     /// (or tile) plays in follow mode. Empty: the start of the player's timecode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tc_start: Option<String>,
+    /// Where this cue starts while another cue of the player plays: at once (default), on the next beat
+    /// or bar of the grid of that cue's file, or on its next marker. Cue-list players only; nothing
+    /// to wait for (no running cue, no grid or marker, a looping cue): at once.
+    #[serde(default, skip_serializing_if = "StartQuant::is_immediate")]
+    pub start_quant: StartQuant,
+}
+
+/// When a cue starts relative to the cue that already plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartQuant {
+    #[default]
+    Immediate,
+    Beat,
+    Bar,
+    Marker,
+}
+
+impl StartQuant {
+    pub fn is_immediate(&self) -> bool {
+        *self == Self::Immediate
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -2324,6 +2346,66 @@ impl Session {
         Ok((cue, len))
     }
 
+    /// The «start on the next beat, bar or marker» of a cue: the reference is the running cue of the
+    /// player that started last and whose first layer file has a grid (beat, bar) or markers (marker).
+    fn quant_for(&self, id: &str, def: &CueDef) -> Option<crate::engine::Quant> {
+        use crate::engine::{Quant, QuantKind, QUANT_MARKS};
+        let kind = match def.start_quant {
+            StartQuant::Immediate => return None,
+            StartQuant::Beat => QuantKind::Beat,
+            StartQuant::Bar => QuantKind::Bar,
+            StartQuant::Marker => QuantKind::Marker,
+        };
+        let p = self.player(id).ok()?;
+        let dir = self.clips.dir().to_path_buf();
+        for a in p.active.iter().rev().filter(|a| a.pad.is_none()) {
+            if a.intent != Transport::Playing {
+                continue;
+            }
+            let rdef = p.cues.get(a.cue)?;
+            if rdef.looping {
+                continue;
+            }
+            let Some(l) = rdef.layers.first() else {
+                continue;
+            };
+            let Ok(info) = crate::decode::info(&dir.join(&l.file)) else {
+                continue;
+            };
+            let frames = info.frames_48k();
+            // file frame f is at cue time f - in_frame + delay
+            let shift = l.offset_ms as i64 * 48 - l.in_frame.unwrap_or(0) as i64;
+            let mut q = Quant {
+                reference: a.voice,
+                kind,
+                first: 0,
+                period_milli: 0,
+                per_bar: 1,
+                marks: [0; QUANT_MARKS],
+                n_marks: 0,
+            };
+            if kind == QuantKind::Marker {
+                let list = crate::markers::load(&dir, &l.file, frames);
+                if list.is_empty() {
+                    continue;
+                }
+                for (i, m) in list.iter().take(QUANT_MARKS).enumerate() {
+                    q.marks[i] = m.position as i64 + shift;
+                    q.n_marks = (i + 1) as u8;
+                }
+            } else {
+                let Some(g) = crate::markers::load_grid(&dir, &l.file, frames) else {
+                    continue;
+                };
+                q.first = g.first_beat as i64 + shift;
+                q.period_milli = (g.period() * 1000.0).round() as u64;
+                q.per_bar = g.beats_per_bar;
+            }
+            return Some(q);
+        }
+        None
+    }
+
     /// Start cue `index` (the standby cue when `None`). `advance` moves the
     /// standby cue to the next one (Go).
     pub fn start(&mut self, id: &str, index: Option<usize>, advance: bool) -> Result<u64, Error> {
@@ -2354,6 +2436,7 @@ impl Session {
             .cue_point
             .filter(|(c, _)| *c == index)
             .map_or(0, |(_, pos)| pos);
+        let quant = self.quant_for(id, &def);
         let (voice, length) = self.launch_at(
             &def,
             PlayOpts {
@@ -2363,6 +2446,7 @@ impl Session {
                 ..PlayOpts::default()
             },
             start_pos,
+            quant.map(Box::new),
         )?;
         // Solo: the cues that run so far stop with a short fade.
         let others: Vec<u64> = if def.solo {
@@ -2544,7 +2628,7 @@ impl Session {
 
     /// Build and start a voice. Returns its id and the length in frames.
     fn launch(&mut self, def: &CueDef, opts: PlayOpts) -> Result<(u64, u64), Error> {
-        self.launch_at(def, opts, 0)
+        self.launch_at(def, opts, 0, None)
     }
 
     /// Like `launch`, starting `start_pos` frames into the cue (below its length).
@@ -2553,6 +2637,7 @@ impl Session {
         def: &CueDef,
         opts: PlayOpts,
         start_pos: u64,
+        quant: Option<Box<crate::engine::Quant>>,
     ) -> Result<(u64, u64), Error> {
         let (cue, length) = self.build_cue(def)?;
         let running = self
@@ -2574,6 +2659,7 @@ impl Session {
             cue: Box::new(cue),
             start_pos: start_pos.min(length.saturating_sub(1)),
             opts,
+            quant,
         })?;
         Ok((voice, length))
     }
@@ -4008,6 +4094,59 @@ pub(crate) mod tests {
         s.set_cue_point("p1", None, Some(100_000)).unwrap();
         s.start("p1", Some(1), false).unwrap();
         assert_eq!(point(&s), None);
+    }
+
+    #[test]
+    fn a_cue_can_ask_to_start_on_the_next_beat_bar_or_marker_of_the_running_cue() {
+        let (mut s, d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let mut b = cue("b", "long.wav", "main");
+        b.start_quant = StartQuant::Beat;
+        s.set_cues("p1", vec![cue("a", "long.wav", "main"), b.clone()])
+            .unwrap();
+        // nothing runs: at once
+        assert!(s.quant_for("p1", &b).is_none());
+        s.start("p1", Some(0), false).unwrap();
+        let voice = s.snapshot().players[0].active[0].voice;
+        // no grid on the file of the running cue: at once
+        assert!(s.quant_for("p1", &b).is_none());
+        let g = crate::markers::Grid {
+            bpm: 120.0,
+            first_beat: 1000,
+            beats_per_bar: 3,
+        };
+        crate::markers::save_grid(d.path(), "long.wav", 240_000, Some(g)).unwrap();
+        let q = s.quant_for("p1", &b).unwrap();
+        assert_eq!(q.reference, voice);
+        assert_eq!(q.kind, crate::engine::QuantKind::Beat);
+        assert_eq!((q.first, q.period_milli, q.per_bar), (1000, 24_000_000, 3));
+        b.start_quant = StartQuant::Bar;
+        assert_eq!(
+            s.quant_for("p1", &b).unwrap().kind,
+            crate::engine::QuantKind::Bar
+        );
+        // markers: none yet, then two (the layer's range start moves them in cue time)
+        b.start_quant = StartQuant::Marker;
+        assert!(s.quant_for("p1", &b).is_none());
+        let m = |position| crate::markers::Marker {
+            position,
+            name: String::new(),
+        };
+        crate::markers::save(d.path(), "long.wav", 240_000, &[m(5000), m(90_000)]).unwrap();
+        let q = s.quant_for("p1", &b).unwrap();
+        assert_eq!((q.n_marks, q.marks[0], q.marks[1]), (2, 5000, 90_000));
+        // the default does not wait; and the field is only written when set
+        b.start_quant = StartQuant::Immediate;
+        assert!(s.quant_for("p1", &b).is_none());
+        assert!(!serde_json::to_string(&b).unwrap().contains("start_quant"));
+        b.start_quant = StartQuant::Bar;
+        assert!(serde_json::to_string(&b)
+            .unwrap()
+            .contains("\"start_quant\":\"bar\""));
+        // starting such a cue works (the engine decides on the place)
+        s.start("p1", Some(1), false).unwrap();
+        assert_eq!(s.snapshot().players[0].active.len(), 2);
     }
 
     #[test]

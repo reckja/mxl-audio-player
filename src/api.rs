@@ -52,6 +52,8 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/show", get(get_show).put(put_show))
         .route("/analysis", get(get_analysis))
         .route("/markers", get(get_markers).put(put_markers))
+        .route("/grid", axum::routing::put(put_grid))
+        .route("/analysis/bpm", axum::routing::post(post_bpm))
         .route("/export", post(post_export))
         .route("/preview", get(preview_info).post(preview_start))
         .route(
@@ -1332,6 +1334,12 @@ struct MarkersQuery {
 }
 
 #[derive(Deserialize)]
+struct GridBody {
+    /// `null` removes the grid.
+    grid: Option<crate::markers::Grid>,
+}
+
+#[derive(Deserialize)]
 struct MarkersBody {
     markers: Vec<crate::markers::Marker>,
 }
@@ -1549,7 +1557,8 @@ async fn get_markers(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply
     let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
         let frames = file_frames(&dir, &q.file)?;
         let markers = crate::markers::load(&dir, &q.file, frames);
-        Ok(json!({ "file": q.file, "frames": frames, "markers": markers }))
+        let grid = crate::markers::load_grid(&dir, &q.file, frames);
+        Ok(json!({ "file": q.file, "frames": frames, "markers": markers, "grid": grid }))
     })
     .await
     .map_err(|e| Error::Engine(e.to_string()))??;
@@ -1569,7 +1578,57 @@ async fn put_markers(
         let markers = crate::markers::check(b.markers, frames).map_err(Error::Invalid)?;
         crate::markers::save(&dir, &q.file, frames, &markers)
             .map_err(|e| Error::Engine(e.to_string()))?;
-        Ok(json!({ "file": q.file, "frames": frames, "markers": markers }))
+        let grid = crate::markers::load_grid(&dir, &q.file, frames);
+        Ok(json!({ "file": q.file, "frames": frames, "markers": markers, "grid": grid }))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
+/// Set or remove the beat grid of a file (edit mode); the markers stay.
+async fn put_grid(
+    State(app): Shared,
+    Query(q): Query<MarkersQuery>,
+    Json(b): Json<GridBody>,
+) -> Reply {
+    need_edit(&app)?;
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let frames = file_frames(&dir, &q.file)?;
+        let grid = match b.grid {
+            Some(g) => Some(crate::markers::check_grid(g, frames).map_err(Error::Invalid)?),
+            None => None,
+        };
+        crate::markers::save_grid(&dir, &q.file, frames, grid)
+            .map_err(|e| Error::Engine(e.to_string()))?;
+        Ok(json!({ "file": q.file, "frames": frames, "grid": grid }))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
+/// An estimate of the tempo and of a beat place of a file (the first 150 s are analysed). Only an
+/// estimate, for steady recorded music; nothing is saved.
+async fn post_bpm(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        file_frames(&dir, &q.file)?; // 404 for a file that is not there
+        let clip = clips.load(&q.file)?;
+        let est = crate::bpm::estimate(&clip);
+        Ok(match est {
+            Some(e) => json!({
+                "file": q.file,
+                "candidates": e.candidates.iter().map(|c| json!({ "bpm": c.bpm, "score": c.score })).collect::<Vec<_>>(),
+                "first_beat": e.first_beat,
+            }),
+            None => json!({ "file": q.file, "candidates": [], "first_beat": null }),
+        })
     })
     .await
     .map_err(|e| Error::Engine(e.to_string()))??;
@@ -2052,6 +2111,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/export": { "post": op("Render one layer to a WAV file (24-bit or 32-bit float, 48 kHz): {file, in_frame?, out_frame?, fade_in_ms?, fade_out_ms?, curve?, channels?, env?, gain?, format: pcm24|f32, target: download|library, name?, overwrite?}. download answers with the file; library stores it (edit mode; not over a file that cues use). No routing or pan; the original is not changed", true) },
+            "/api/v1/grid": { "put": op("Set or remove the beat grid of a library file ?file= {grid:{bpm (20-400), first_beat (frames at 48 kHz), beats_per_bar (1-16)} | null} (edit mode; the markers stay); shown and snapped to in the waveform editor, and used by the cue option start_quant", true) },
+            "/api/v1/analysis/bpm": { "post": op("Estimate the tempo of a library file: ?file= -> {candidates:[{bpm, score}] (best first, at most 3), first_beat (frames) or null}; only an estimate, for steady recorded music; saves nothing", false) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/routing/preset": { "post": op("Cells of a routing-matrix preset {preset: one_to_one | itu_5_1 | film_5_1 | mono_to_stereo | stereo_to_mono, file_channels, output} -> {preset, routing:[{file_ch, output, out_ch, gain_db}]}; put them into `routing` of a layer", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
@@ -2428,6 +2489,80 @@ pub(crate) mod tests {
         let (st, b) = call(&app, "GET", url, Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(b["markers"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_beat_grid_is_stored_checked_and_follows_the_mode() {
+        let (app, d) = app(None);
+        let grid = "/api/v1/grid?file=long.wav";
+        let g = json!({"grid":{"bpm":120.0,"first_beat":1000,"beats_per_bar":4}});
+        let (st, b) = call(&app, "PUT", grid, g, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["grid"]["bpm"], 120.0);
+        assert!(d.path().join(".long.wav.markers.json").exists());
+        // it comes with the markers, and saving markers keeps it
+        let url = "/api/v1/markers?file=long.wav";
+        let (_, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(b["grid"]["first_beat"], 1000);
+        let (_, b) = call(&app, "PUT", url, json!({"markers":[{"position":5}]}), None).await;
+        assert_eq!(b["grid"]["beats_per_bar"], 4);
+        // checked
+        for bad in [
+            json!({"grid":{"bpm":10.0,"first_beat":0,"beats_per_bar":4}}),
+            json!({"grid":{"bpm":120.0,"first_beat":240001,"beats_per_bar":4}}),
+            json!({"grid":{"bpm":120.0,"first_beat":0,"beats_per_bar":0}}),
+        ] {
+            let (st, _) = call(&app, "PUT", grid, bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/grid?file=nope.wav",
+            json!({"grid":null}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        // edit mode only
+        let (st, _) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "PUT", grid, json!({"grid":null}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"edit"}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, b) = call(&app, "PUT", grid, json!({"grid":null}), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert!(b["grid"].is_null());
+        let (_, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert!(b["grid"].is_null());
+        assert_eq!(b["markers"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_tempo_estimate_has_candidates_or_none() {
+        let (app, _d) = app(None);
+        // the test file is a steady tone: no onsets, so no estimate, and nothing is saved
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/analysis/bpm?file=long.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["candidates"].as_array().unwrap().len(), 0);
+        assert!(b["first_beat"].is_null());
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/analysis/bpm?file=nope.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

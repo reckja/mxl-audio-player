@@ -6,6 +6,9 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Beat grid on a file** (waveform editor): tempo (typed, tapped, or estimated by «Detect» from the first 150 s), first beat and beats per bar; shown as lines in the waveform, with «Snap to grid» for the cursor, In, Out and moved markers. Stored in the hidden sidecar next to the markers (an optional `grid`, older sidecars load unchanged): `PUT /api/v1/grid`, `POST /api/v1/analysis/bpm` (an estimate for steady recorded music only, not for live music), `grid` in `GET`/`PUT /api/v1/markers`. See D19.
+- **Cue option «Start»**: a cue can start on the next beat, bar or marker of the cue that is already playing, sample-accurate (`start_quant`: `immediate` default, `beat`, `bar`, `marker`; cue-list players). At once when nothing runs, the file has no grid or markers, the running cue loops or pauses, or the place is more than 30 s away. See D19.
+
 - **Move markers with the mouse or finger** (waveform editor): drag the marker label sideways (Shift: ten times finer), press Delete or Backspace with the cursor on a marker to delete it. A click without moving still puts the cursor on the marker. Saved when released.
 - **Keyboard for the surround pan ring**: click or tab to the ring, Left/Right change the azimuth, Up/Down the divergence (Shift: steps of 10); focus ring and screen-reader value text.
 - **Touch: reorder players** (web UI, edit mode): press and hold the top bar of a player card for about 0.3 s, then move the finger; moving earlier scrolls as usual.
