@@ -2114,6 +2114,15 @@ async fn openapi() -> Json<Value> {
             "/api/v1/grid": { "put": op("Set or remove the beat grid of a library file ?file= {grid:{bpm (20-400), first_beat (frames at 48 kHz), beats_per_bar (1-16)} | null} (edit mode; the markers stay); shown and snapped to in the waveform editor, and used by the cue option start_quant", true) },
             "/api/v1/analysis/bpm": { "post": op("Estimate the tempo of a library file: ?file= -> {candidates:[{bpm, score}] (best first, at most 3), first_beat (frames) or null}; only an estimate, for steady recorded music; saves nothing", false) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
+            "/api/v1/routing": { "get": op("Receivers connected to our senders, read from the registry's Query API: {available, ok, error?, outputs:{outputKey:[{id,label}]}}", false) },
+            "/api/v1/ws": { "get": op("WebSocket: the full state right after connecting, then state changes and ten ticks a second (positions, meters in dBFS), `routing`, `control` events from RTP-MIDI and OSC", false) },
+            "/api/v1/openapi.json": { "get": op("This document", false) },
+            "/api/v1/config/export": { "get": op("The whole configuration as one JSON document (structure and file references with SHA-256, no audio, no secrets); edit mode", false) },
+            "/api/v1/config/import": { "post": op("Restore such a document; 409 with {missing, mismatch} and no change when the library does not match; ?ignore_checksum=1 accepts other content (edit mode, nothing playing)", true) },
+            "/api/v1/config/package": { "get": op("ZIP with config.json and audio/<name> for every used file (edit mode)", false), "post": op("Import a package: the raw ZIP as the body; ?on_conflict=fail|rename (edit mode, nothing playing)", true) },
+            "/api/v1/uploads/{name}": { "get": op("How many bytes of an unfinished upload the server holds: {received}", false) },
+            "/api/v1/whep/{path}": { "post": op("WHEP offer (application/sdp) for a monitor stream, passed to the built-in MediaMTX on this machine; the answer comes back. 404 while the stream is not there, 503 while MediaMTX is not up", true) },
+            "/api/v1/players/{id}/web": { "put": op("Own web page of the player {enabled?, port?, password?}; null removes the port or the password", true), "parameters": id },
             "/api/v1/routing/preset": { "post": op("Cells of a routing-matrix preset {preset: one_to_one | itu_5_1 | film_5_1 | mono_to_stereo | stereo_to_mono, file_channels, output} -> {preset, routing:[{file_ch, output, out_ch, gain_db}]}; put them into `routing` of a layer", false) },
             "/api/v1/library": { "get": op("Files in the library: name, channels, frames, duration, playable", false) },
             "/api/v1/library/{name}": { "put": op("Upload a WAV as the raw body (edit mode)", true), "delete": op("Delete a file nothing uses (edit mode)", false) },
@@ -3100,6 +3109,21 @@ pub(crate) mod tests {
         let (st, b) = call(&app, "GET", "/api/v1/openapi.json", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         assert!(b["paths"]["/api/v1/panic"].is_object());
+        for p in [
+            "/api/v1/routing",
+            "/api/v1/ws",
+            "/api/v1/config/export",
+            "/api/v1/config/import",
+            "/api/v1/config/package",
+            "/api/v1/uploads/{name}",
+            "/api/v1/whep/{path}",
+            "/api/v1/players/{id}/web",
+        ] {
+            assert!(
+                b["paths"][p].is_object(),
+                "{p} missing in the OpenAPI document"
+            );
+        }
     }
 }
 
