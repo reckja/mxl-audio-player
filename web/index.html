@@ -168,6 +168,7 @@ body.show #top{background:var(--show-head)}
 .pm{position:relative;display:inline-flex}
 .pmenu{position:absolute;right:0;top:calc(100% + 4px);z-index:60;display:flex;flex-direction:column;gap:2px;min-width:170px;padding:6px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .pmenu[hidden]{display:none}
+.pmenu hr{border:0;border-top:1px solid var(--line2);margin:4px 2px;width:auto}
 .pmenu button{justify-content:flex-start;border-color:transparent;background:transparent;min-height:36px}
 .pmenu button:hover{background:var(--hover)}
 .pmenu button.danger{color:var(--danger-text)}
@@ -477,9 +478,6 @@ body.show .wfthumb{cursor:default}
 .cwtab[aria-selected=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
 .cwtab.live::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--run);box-shadow:0 0 8px var(--run)}
 .cwtab.add{border-style:dashed;color:var(--dim)}
-.cwedit{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--dim);font-size:12px}
-.cwedit label{display:flex;gap:6px;align-items:center}
-.cwedit input[type=number]{width:68px}
 .cwgrid{display:grid;gap:10px;grid-template-columns:repeat(var(--cols,4),minmax(var(--padw,76px),1fr));grid-template-rows:repeat(var(--rows,2),minmax(104px,1fr));min-height:0;overflow:auto;padding:6px;margin:-6px;overscroll-behavior:contain}
 .cwgrid>.empty:not(.tile){grid-column:1/-1}
 .tile{position:relative;overflow:hidden;border-radius:12px;border:3px solid var(--line2);background:var(--tc,var(--tile));color:var(--tx,var(--text));
@@ -522,7 +520,7 @@ body.show .tile.empty{opacity:.28;pointer-events:none;border-style:dotted}
 body.show .tile.empty>*{display:none}
 .tile.drop{outline:3px dashed var(--edit);outline-offset:-6px;background-color:rgba(110,168,220,.18)}
 .cw-exit,.cw-stop{display:none}
-.card.cw.full [data-cw=full]{display:none}
+.card.cw.full .pmenu [data-cw=full],.card.cw.full .pmenu [data-cw=full]+hr{display:none}
 .card.cw.full .cw-exit,.card.cw.full .cw-stop{display:inline-flex}
 .card.cw.full{position:fixed;inset:0;z-index:30;border-radius:0;border:0;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));gap:10px;grid-column:auto;height:100dvh}
 .card.cw.full .cwgrid{flex:1;grid-template-rows:repeat(var(--rows,2),minmax(56px,1fr))}
@@ -623,9 +621,6 @@ body.fixedgrid .card{container-type:inline-size}
 @container (max-width:560px){.chead .badge{display:none}}
 body.fixedgrid .chead .cwbar{order:0;flex:1 1 0;min-width:0;flex-wrap:nowrap;gap:12px}
 body.fixedgrid .cwtabs{flex:0 0 auto;flex-wrap:nowrap}
-body.fixedgrid .cwedit{flex-wrap:nowrap;gap:8px;white-space:nowrap}
-body.fixedgrid .cwedit>span{display:none}
-body.fixedgrid .cwedit input[type=number]{width:56px;min-height:34px}
 body.fixedgrid .cw .chead h3{flex:0 0 auto}
 body.fixedgrid .cwtab{min-height:34px;padding:0 12px}
 body.fixedgrid .tile{min-height:0;padding:6px 10px 12px;gap:2px}
@@ -730,7 +725,7 @@ body.fixedgrid .pos{min-height:0}
   .tile .tbtns button{width:44px}
   .swatches button.sw{width:44px}
   .swatches input[type=color]{height:44px;min-width:52px}
-  .layer .rng input,.edbox .num,.cwedit input[type=number]{min-height:44px!important}
+  .layer .rng input,.edbox .num{min-height:44px!important}
   label.chk,.edbox label.chk{min-height:44px}
   input[type=checkbox]{width:24px;height:24px}
   .cue{min-height:56px}
@@ -2482,15 +2477,14 @@ function createCw(p) {
   el.innerHTML = `
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
-      <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div><div class="cwedit edit-only" data-r="bankedit"></div></div>
+      <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
-      <button data-cw="full" title="Fullscreen">${ic('full')}<span class="lbl">Fullscreen</span></button>
       <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock edit-only" data-cw="addbank" title="Create a new bank (page)">+ Bank</button><button class="lock edit-only" data-cw="renbank" title="Rename the selected bank">Rename bank</button><button class="lock edit-only" data-cw="gridset" title="Rows and columns of the selected bank">Grid size…</button><button class="lock danger edit-only" data-cw="delbank" title="Delete the selected bank">Delete bank</button><hr class="edit-only"><button data-cw="full" title="Fullscreen">Fullscreen</button><hr><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cwgrid" data-r="grid"></div>
     <div class="cfoot edit-only"><span>Drag a file from the library onto a pad. Tap a pad: settings. ${ic('play')} on the pad: test play.</span></div>`;
@@ -2617,17 +2611,9 @@ function syncCw(c, p, force) {
 }
 
 function rebuildCwTabs(c, p, bi) {
-  const bank = bankOf(p, bi);
   c.refs.tabs.innerHTML = p.banks.map((b, i) =>
-    `<button class="cwtab" role="tab" data-cw="bank" data-b="${i}" aria-selected="${i === bi}">${esc(b.name)}</button>`).join('') +
-    `<button class="cwtab add edit-only lock" data-cw="addbank" title="Create a new bank (page)">+ Bank</button>`;
+    `<button class="cwtab" role="tab" data-cw="bank" data-b="${i}" aria-selected="${i === bi}">${esc(b.name)}</button>`).join('');
   c.tabEls = $$('.cwtab[data-b]', c.refs.tabs);
-  c.refs.bankedit.innerHTML = bank ? `
-    <span>Bank «${esc(bank.name)}»</span>
-    <button class="lock" data-cw="renbank">Rename</button>
-    <label>Rows<input type="number" class="lock" min="1" max="16" data-cw="rows" value="${bank.rows}"></label>
-    <label>Columns<input type="number" class="lock" min="1" max="16" data-cw="cols" value="${bank.cols}"></label>
-    <button class="lock danger" data-cw="delbank">${ic('x')} Delete bank</button>` : '';
   applyLocks(c.el);
 }
 
@@ -2952,6 +2938,7 @@ host.addEventListener('click', async e => {
     if (name) tryBanks(p.id, banks => { banks[bi].name = name; });
     return;
   }
+  if (what === 'gridset') return gridDialog(p, bi);
   if (what === 'delbank') {
     const n = p.banks[bi].pads.length;
     if (!await ask('Delete bank?', `«${p.banks[bi].name}» with ${n} pad(s) will be deleted.`, 'Delete', 'danger')) return;
@@ -2967,14 +2954,10 @@ host.addEventListener('click', async e => {
   if (file) assignPad(p.id, bi, idx, file);
 });
 
-// rows / columns of the bank: keep pads at their row and column, ask before pads fall off the grid
-host.addEventListener('change', async e => {
-  const w = e.target.dataset && e.target.dataset.cw;
-  if (w !== 'rows' && w !== 'cols') return;
-  const card = e.target.closest('.card.cw'), p = player(card.dataset.pid), c = cards.get(p.id), bi = curBank(p), bank = p.banks[bi];
-  const v = Math.max(1, Math.min(16, parseInt(e.target.value, 10) || 1));
-  const rows = w === 'rows' ? v : bank.rows, cols = w === 'cols' ? v : bank.cols;
-  if (rows === bank.rows && cols === bank.cols) { e.target.value = v; return; }
+// rows / columns of the bank (dialog in the card menu): keep pads at their row and column, ask before pads fall off the grid
+async function applyGrid(p, bi, rows, cols) {
+  const bank = p.banks[bi], c = cards.get(p.id);
+  if (rows === bank.rows && cols === bank.cols) return;
   const remap = bank.pads.map(pd => ({ pd, r: Math.floor(pd.index / bank.cols), c: pd.index % bank.cols }));
   const lost = remap.filter(x => x.r >= rows || x.c >= cols).length;
   if (lost && !await ask('Shrink grid?', `${lost} pad(s) are outside the new grid and will be removed.`, 'Shrink', 'danger')) { c.tsig = null; invalidate(p.id); return; }
@@ -2983,7 +2966,18 @@ host.addEventListener('change', async e => {
     b.pads = remap.filter(x => x.r < rows && x.c < cols).map(x => ({ ...JSON.parse(JSON.stringify(x.pd)), index: x.r * cols + x.c }));
     b.rows = rows; b.cols = cols;
   });
-});
+}
+async function gridDialog(p, bi) {
+  const bank = p.banks[bi];
+  const m = modal({ title: 'Grid size', html: `<label>Rows<input type="number" id="gridRows" min="1" max="16" value="${bank.rows}"></label><label>Columns<input type="number" id="gridCols" min="1" max="16" value="${bank.cols}"></label>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'OK', cls: 'primary', onclick: m => {
+      const f = id => Math.max(1, Math.min(16, parseInt($(id, m.root).value, 10) || 1));
+      m.close({ rows: f('#gridRows'), cols: f('#gridCols') });
+    } }] });
+  $('#gridRows', m.root).focus();
+  const v = await m.done;
+  if (v) await applyGrid(p, bi, v.rows, v.cols);
+}
 
 /* ---- drag a library file onto a tile ---- */
 const clearTileDrop = () => $$('.tile.drop').forEach(n => n.classList.remove('drop'));
@@ -5309,6 +5303,11 @@ const DE = {
   "Free-run": "Free-Run",
   "Free-run (runs from start to stop)": "Free-Run (läuft von Start bis Stopp)",
   "Fullscreen": "Vollbild",
+  "Rename the selected bank": "Die gewählte Bank umbenennen",
+  "Grid size…": "Rastergrösse …",
+  "Grid size": "Rastergrösse",
+  "Rows and columns of the selected bank": "Zeilen und Spalten der gewählten Bank",
+  "Delete the selected bank": "Die gewählte Bank löschen",
   "Gate (while held)": "Gate (solange gedrückt)",
   "Gate: plays only while held": "Gate: spielt nur solange gedrückt",
   "Grid of large touch pads for instant playback": "Raster aus grossen Touch-Kacheln für Instant-Playback",

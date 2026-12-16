@@ -142,7 +142,7 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 | **Fehlt** | Die Datei des Pads ist nicht in der Mediathek |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck auf der Kachel | Testspiel in den Pad-Einstellungen |
 | <img src="icons/c-gear.svg" width="16" height="16" alt=""> Zahnrad | Pad-Einstellungen: Datei, Ausgang, Pegel, Modus, Fades, Gruppe |
-| <img src="icons/c-full.svg" width="16" height="16" alt=""> Ecken | Vollbildansicht der Cartwall |
+| <img src="icons/c-more.svg" width="16" height="16" alt=""> Drei Punkte | Cartwall-Menü: **+ Bank**, **Bank umbenennen**, **Rastergrösse …** (Zeilen und Spalten), **Bank löschen** (Edit-Modus), **Vollbild** (Ansicht der Cartwall), danach Umbenennen, Ausgänge, Timecode, Webseite, Bedienoberfläche, Player löschen |
 | <img src="icons/pad-gate.svg" width="16" height="16" alt=""> Pfeil auf eine Linie | Modus **Gate**: spielt nur, solange die Kachel gehalten wird |
 | <img src="icons/pad-toggle.svg" width="16" height="16" alt=""> Schalter | Modus **Toggle**: Druck startet, nochmal Druck stoppt |
 | <img src="icons/pad-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Modus **Loop**: spielt bis zum Stopp |
