@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Routing in the cue popup** (web UI): a layer gets «Routing …». The channel list shows one row per file channel with its own waveform strip, its targets (output · channel, level in dB) and a «+ Target» menu of all outputs of the player, so a channel can go to several places (e.g. mono to L + R). «Matrix …» opens the expert view: file channels as rows, all outputs of the player as column groups (collapsible), a cell shows its dB; click switches it on or off, double-click or typing and the mouse wheel set the level; presets (1:1, ITU 5.1, Film 5.1, Mono → Stereo, Stereo → Mono) and «1:1» fill the cells of one output; wide matrices scroll sideways. Existing output and channels become equivalent cells when routing is switched on; «Clear routing» returns to the single output. `GET /api/v1/analysis` takes `channel=` (0-based) for the waveform of one file channel.
+
 - **Routing matrix** (server part): a layer can carry `routing`, sparse cells «file channel → channel of an output of the player» with a level in dB (−120 to +24). One layer can feed several outputs (e.g. 5.1 mix, stereo backing and a mono output); the cue plays them in the same render block, so they are sample-aligned, and the layer fader, meters, monitor, PFL and Panic act on all of them. Not together with `channels`, `pan` or `balance`; cells are checked (output belongs to the player, channels exist, at most 4096, no duplicates, no LTC output). Optional field of the show file (version stays 1, old shows load unchanged). `POST /api/v1/routing/preset` gives cells for 1:1, 5.1 (ITU and film order), mono to stereo and stereo to mono. The web UI follows in a later step. See D15.
 
 - **Markers on a file** (waveform editor): mark places (name optional) to look at and jump to. They belong to the file, so they are the same in every show; they do not change playback. Key `M` or the «Marker» button sets one at the cursor; they show in the editor, as lines in the layer thumbnail and as ticks in the position bar (a click jumps there, or sets the cue point when stopped). `GET`/`PUT /api/v1/markers?file=`, stored in a hidden sidecar next to the audio file.
@@ -27,6 +29,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- The cue popup opened with an error for players with timecode in follow mode (a variable was missing); the output list of «Add layer» no longer starts with an empty «(missing)» entry after the file is changed.
 - The label under PANIC («tap twice» / «doppelt tippen») wraps onto two lines in the narrow side bar instead of touching the edges.
 
 - **Listening (monitor / PFL) behind a reverse proxy or HTTPS**: the browser no longer connects to `<page host>:8609`. It sends the WHEP offer to the player's own web port (`POST /api/v1/whep/<path>`), which passes it on to the built-in MediaMTX. Before, a page served under a host name through a proxy got no audio (the extra port was not reachable, or blocked as mixed content). Only the WebRTC audio (UDP, `MEDIAMTX_ICE_UDP_PORT`, `NMOS_HOST_ADDRESS`) still has to be reachable. If no audio connection comes up within 10 s, the UI now says so and names the UDP port and the address to check, instead of staying silent.

@@ -399,6 +399,43 @@ body.show .lgrip{visibility:hidden}
   .lstrip{flex-basis:100%}
   .lpl .lprow button,.lpl .lprow select{min-height:44px}
 }
+/* routing: channel list and matrix */
+.rtlist{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;background:var(--bg)}
+.rthead{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.rtrow{display:grid;grid-template-columns:90px minmax(120px,1fr) minmax(0,2fr);gap:10px;align-items:center;padding:3px 0;border-top:1px solid var(--line)}
+.rtrow:first-of-type{border-top:0}
+.rtname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rtstrip{height:30px;width:100%}
+.rtcells{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rtchip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);border-radius:999px;padding:2px 4px 2px 10px;background:var(--panel2);font-size:12px}
+.rtchip.off{opacity:.5}
+.rtchip b{font-weight:500;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rtchip input{width:62px;min-height:26px;padding:2px 4px;font:12px var(--mono);text-align:right}
+.rtchip i{font-style:normal;color:var(--dim);font-size:11px}
+.rtchip button{min-height:22px;min-width:22px;width:22px;padding:0;border-radius:50%}
+.rtchip button .i{width:12px;height:12px}
+.rtcells .rtadd{width:auto;flex:0 0 auto;min-height:30px;font-size:12px}
+@media (max-width:700px){.rtrow{grid-template-columns:1fr}.rtstrip{height:24px}}
+.dialog.mxdlg{width:min(1400px,100%)}
+.mxbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mxbar select{width:auto;min-width:0}
+.mxto{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
+.mxwrap{overflow:auto;border:1px solid var(--line);border-radius:var(--radius);max-height:calc(100dvh - 300px);overscroll-behavior:contain}
+.mxt{border-collapse:separate;border-spacing:0;font-size:12px}
+.mxt th,.mxt td{padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
+.mxt thead th{position:sticky;top:0;background:var(--panel2);z-index:2;height:28px}
+.mxt thead tr:nth-child(2) th{top:28px;color:var(--dim);font-weight:500}
+.mxt .corner{left:0;z-index:4;min-width:120px;text-align:left;padding:0 8px;font-weight:600;white-space:nowrap}
+.mxt .fch{position:sticky;left:0;background:var(--panel2);z-index:1;text-align:left;padding:0 8px;white-space:nowrap;min-width:120px}
+.mxt th.grp{border-left:2px solid var(--line2);max-width:0}
+.mxt th.grp button{width:100%;min-height:26px;padding:0 6px;border:0;background:none;font-weight:600;display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mxt th.grp.shut{min-width:64px;max-width:none}
+.mxt .cellx{color:var(--run);min-width:64px}
+.mxt td button.cell{width:46px;height:32px;min-height:0;padding:0;border:0;border-radius:0;background:none;font:12px var(--mono);color:var(--fg)}
+.mxt td button.cell:hover{background:var(--panel2)}
+.mxt td button.cell.on{background:var(--run);color:#fff;font-weight:600}
+.mxt .cellin{width:46px;height:32px;min-height:0;padding:0 2px;text-align:center;font-size:12px}
+
 .cuewrap.dragging{opacity:.4}
 .chev svg{transition:transform .15s}
 .open .chev svg{transform:rotate(180deg)}
@@ -910,6 +947,7 @@ const ICONS = {
   cont:  '<path d="M7 3.5v13M7 16.5l-3-3M7 16.5l3-3M17 7.5v13M17 20.5l-3-3M17 20.5l3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   follow:'<path d="M5 4v8a3 3 0 0 0 3 3h10M14 10.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   solo:  '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="3.2"/>',
+  grid:  '<path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" fill="none" stroke="currentColor" stroke-width="1.8"/>',
   edit:  '<path d="M4.5 19.5l.9-4.2 9.4-9.4 3.3 3.3-9.4 9.4zM16.2 4.5l1.3-1.3 3.3 3.3-1.3 1.3z"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -1735,13 +1773,14 @@ function renderPop() {
       <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
-      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
+      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, u.i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
     </div>
   </div>
   <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j)).join('')}</div>`;
   body.scrollTop = scroll;
   pop.sig = popSig(p, cue); pop.dirty = false;
   paintThumbs(body, p);
+  paintRtStrips(body, p);
   paintLayers(body, cue, p.id, u.i);
   applyLocks(el);
 }
@@ -1757,7 +1796,8 @@ function lpLayerHtml(p, l, j, big) {
       <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
       ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
-      <select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>
+      ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
+        : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
       ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>'}
       <button class="mute" data-act="mute" title="Mute this layer">Mute</button>
       <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
@@ -1769,11 +1809,151 @@ function lpLayerHtml(p, l, j, big) {
         <button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button>
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
           Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
-        ${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
+        ${l.routing ? `<button class="lock" data-act="rtmatrix" title="All file channels against all outputs of the player">${ic('grid')} Matrix …</button>
+          <button class="lock" data-act="rtclear" title="Back to a single output with the channel field">Clear routing</button>`
+        : `${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
         ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
+        <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
         <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>
-      </div></div>` : ``;
+      </div>${l.routing && f ? rtListHtml(p, l, f) : ''}</div>` : ``;
   return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}${more}</div>`;
+}
+
+
+/* ---- routing: channel list in the popup and the matrix dialog ---- */
+const fcName = (f, k) => `${k + 1} · ${(f.tracks && f.tracks[k]) || (channelNames(f.channels) || [])[k] || ''}`.replace(/ · $/, '');
+const ocName = (o, c) => (channelNames(o.channels) || [])[c] || String(c + 1);
+const cellKey = c => c.file_ch + '|' + c.output + '|' + c.out_ch;
+const clampDb = v => Math.max(-120, Math.min(24, Math.round(v * 10) / 10));
+
+/** One row per file channel: waveform strip, the targets (output and channel, level) and a dropdown to add one. */
+function rtListHtml(p, l, f) {
+  const outs = outsOf(p.id);
+  const opts = `<option value="">+ Target</option>` + outs.map(o => `<optgroup label="${esc(ownLabel(o))}">` +
+    Array.from({ length: o.channels }, (_, c) => `<option value="${esc(o.key)}|${c}">${esc(ownLabel(o))} · ${esc(ocName(o, c))}</option>`).join('') + '</optgroup>').join('');
+  let rows = '';
+  for (let k = 0; k < f.channels; k++) {
+    const chips = l.routing.filter(c => c.file_ch === k).map(c => {
+      const o = outputOf(c.output), off = c.gain_db <= -120;
+      return `<span class="rtchip${off ? ' off' : ''}" data-o="${esc(c.output)}" data-c="${c.out_ch}">
+        <b title="${esc(o ? ownLabel(o) : c.output)}">${esc(o ? ownLabel(o) + ' · ' + ocName(o, c.out_ch) : c.output + ' · ' + (c.out_ch + 1))}</b>
+        <input type="number" class="lock" data-f="rtdb" step="0.5" min="-120" max="24" value="${c.gain_db}" aria-label="Level in dB"><i>dB</i>
+        <button class="lock" data-act="rtdel" title="Remove this target" aria-label="Remove this target">${ic('x')}</button></span>`;
+    }).join('');
+    rows += `<div class="rtrow" data-fc="${k}"><span class="rtname mono">${esc(fcName(f, k))}</span>
+      <canvas class="wfthumb rtstrip" data-fc="${k}" data-file="${esc(l.file)}" aria-hidden="true"></canvas>
+      <div class="rtcells">${chips || '<span class="ltag">not routed</span>'}<select class="lock rtadd" data-f="rtadd" title="Add a target for this file channel">${opts}</select></div></div>`;
+  }
+  return `<div class="rtlist"><div class="rthead">Channel routing</div>${rows}</div>`;
+}
+
+const mutLayer = (p, i, j, fn) => editCues(p.id, cues => fn(cues[i].layers[j], cues[i]));
+/** The layer's output must be one of the routed outputs (the server wants it as the main output). */
+function fixMain(l) { if (l.routing && l.routing.length && !l.routing.some(c => c.output === l.output)) l.output = l.routing[0].output; }
+
+/** Equivalent cells for the old fields: file channels (or «Channels») in order onto the first channels of the layer's output. */
+function routingFromLayer(l) {
+  const f = lib.map[l.file], o = outputOf(l.output);
+  const chans = l.channels && l.channels.length ? l.channels : Array.from({ length: f ? f.channels : 0 }, (_, k) => k);
+  const cells = [];
+  chans.forEach((fc, k) => { if (o && k < o.channels) cells.push({ file_ch: fc, output: l.output, out_ch: k, gain_db: 0 }); });
+  return cells;
+}
+async function routingEnable(p, i, j) {
+  const l = p.cues[i].layers[j], cells = routingFromLayer(l);
+  if (!cells.length) { toast('This layer has no channel that fits its output.', 'err'); return; }
+  if (l.pan && l.pan.length || l.balance && l.balance.length) {
+    if (!await ask('Replace the pan curve?', 'Routing and a pan curve exclude each other. The pan curve of this layer is removed.', 'Use routing', 'danger')) return;
+  }
+  return mutLayer(p, i, j, ly => { ly.routing = cells; delete ly.channels; delete ly.pan; delete ly.balance; });
+}
+
+/** Per-channel waveform strips of the channel list (the envelope of one file channel each). */
+function paintRtStrips(root, p) {
+  $$('.rtstrip', root).forEach(cv => {
+    const wrap = cv.closest('.cuewrap'), layerEl = cv.closest('.layer');
+    const l = p.cues[+wrap.dataset.i] && p.cues[+wrap.dataset.i].layers[+layerEl.dataset.l], f = l && lib.map[l.file], k = +cv.dataset.fc;
+    if (!l || !f) return;
+    cv._o = { from: 0, to: f.frames, inF: l.in_frame || 0, outF: l.out_frame == null ? f.frames : Math.min(l.out_frame, f.frames), fiF: 0, foF: 0, curve: 'linear', env: null };
+    cv._redraw = () => drawWave(cv, cv._o);
+    thumbRO.observe(cv); cv._redraw();
+    wfFetch(l.file, `buckets=300&channel=${k}`, 'c300-' + k).then(d => { cv._o = { ...cv._o, env: d }; cv._redraw(); }).catch(() => { /* no picture */ });
+  });
+}
+
+/** The matrix: file channels as rows, all outputs of the player as column groups. Done writes the cells into the layer. */
+async function routeMatrix(pid, i, j) {
+  const p = player(pid), l = p.cues[i].layers[j], f = lib.map[l.file], outs = outsOf(pid);
+  if (!f) return;
+  const cells = new Map((l.routing || []).map(c => [cellKey(c), c.gain_db]));
+  const shut = new Set();                                   // collapsed output groups
+  const fmt = g => (Math.round(g * 10) / 10).toString().replace('-', '−');
+  const table = () => {
+    const head1 = outs.map(o => shut.has(o.key)
+      ? `<th class="grp shut" data-o="${esc(o.key)}" title="${esc(ownLabel(o))} (${o.channels} ch). Click to open."><button data-mx="grp" data-o="${esc(o.key)}" aria-expanded="false">▸ ${esc(ownLabel(o).slice(0, 6))}…</button></th>`
+      : `<th class="grp" colspan="${o.channels}" title="${esc(ownLabel(o))}"><button data-mx="grp" data-o="${esc(o.key)}" aria-expanded="true">▾ <span>${esc(ownLabel(o))}</span></button></th>`).join('');
+    const head2 = outs.map(o => shut.has(o.key) ? '<th class="chn"></th>' : Array.from({ length: o.channels }, (_, c) => `<th class="chn">${esc(ocName(o, c))}</th>`).join('')).join('');
+    const body = Array.from({ length: f.channels }, (_, k) => `<tr><th class="fch mono" scope="row">${esc(fcName(f, k))}</th>` + outs.map(o => shut.has(o.key)
+      ? `<td class="cellx">${[...cells.keys()].some(key => key.startsWith(k + '|' + o.key + '|')) ? '●' : ''}</td>`
+      : Array.from({ length: o.channels }, (_, c) => {
+        const key = k + '|' + o.key + '|' + c, on = cells.has(key);
+        return `<td><button class="cell${on ? ' on' : ''}" data-mx="cell" data-k="${key}" aria-pressed="${on}" title="${esc(fcName(f, k))} → ${esc(ownLabel(o))} · ${esc(ocName(o, c))}">${on ? fmt(cells.get(key)) : ''}</button></td>`;
+      }).join('')).join('') + '</tr>').join('');
+    return `<table class="mxt"><thead><tr><th class="corner" rowspan="2">File ↓  Output →</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody></table>`;
+  };
+  const bar = `<div class="mxbar">
+      <select data-mx="preset" aria-label="Preset"><option value="">Preset …</option><option value="one_to_one">1:1</option><option value="itu_5_1">ITU 5.1</option><option value="film_5_1">Film 5.1 (L C R Ls Rs LFE)</option><option value="mono_to_stereo">Mono → Stereo</option><option value="stereo_to_mono">Stereo → Mono</option></select>
+      <label class="mxto">for output <select data-mx="target">${outs.map(o => `<option value="${esc(o.key)}"${o.key === l.output ? ' selected' : ''}>${esc(ownLabel(o))} (${o.channels} ch)</option>`).join('')}</select></label>
+      <button data-mx="oneone" title="File channel 1 to output channel 1, 2 to 2, and so on">1:1</button>
+      <button data-mx="clear" title="Switch all cells off">Clear all</button></div>`;
+  const m = modal({ title: 'Routing matrix', cls: 'mxdlg', html: `<p class="small">«${esc(baseName(l.file))}»: click a cell to switch it on or off, mouse wheel or typing sets the level in dB. A file channel can feed several output channels.</p>${bar}<div class="mxwrap">${table()}</div>`,
+    buttons: [{ label: 'Cancel', value: false }, { label: 'Done', cls: 'primary', onclick: async (mm) => {
+      if (!cells.size) { mm.error('At least one cell is needed. «Clear routing» in the layer goes back to a single output.'); return; }
+      const routing = [...cells].map(([key, g]) => { const [fc, o, oc] = key.split('|'); return { file_ch: +fc, output: o, out_ch: +oc, gain_db: g }; })
+        .sort((a, b) => a.file_ch - b.file_ch || (a.output < b.output ? -1 : a.output > b.output ? 1 : 0) || a.out_ch - b.out_ch);
+      const ok = await mutLayer(player(pid), i, j, ly => { ly.routing = routing; delete ly.channels; delete ly.pan; delete ly.balance; fixMain(ly); });
+      if (ok) mm.close(true);
+    } }] });
+  const wrap = $('.mxwrap', m.root), redraw = () => { const sx = wrap.scrollLeft, sy = wrap.scrollTop; wrap.innerHTML = table(); wrap.scrollLeft = sx; wrap.scrollTop = sy; };
+  const setCell = (key, g) => { if (g == null || g <= -120) cells.delete(key); else cells.set(key, clampDb(g)); };
+  const edit = btn => {                                    // type a level into the cell
+    const key = btn.dataset.k, inp = document.createElement('input');
+    inp.type = 'text'; inp.className = 'cellin mono'; inp.value = cells.has(key) ? String(cells.get(key)) : '0';
+    btn.replaceWith(inp); inp.focus(); inp.select();
+    let fin = false;
+    const end = ok => { if (fin) return; fin = true; if (ok) { const v = parseFloat(inp.value.replace(',', '.').replace('−', '-')); if (isFinite(v)) setCell(key, v); } redraw(); const b = $(`[data-k="${key}"]`, wrap); if (b) b.focus(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.stopPropagation(); end(false); } });
+    inp.addEventListener('blur', () => end(true));
+  };
+  m.root.addEventListener('click', async e => {
+    const b = e.target.closest('[data-mx]'); if (!b) return;
+    const a = b.dataset.mx;
+    if (a === 'cell') { const key = b.dataset.k; if (cells.has(key)) cells.delete(key); else cells.set(key, 0); redraw(); const nb = $(`[data-k="${key}"]`, wrap); if (nb) nb.focus(); }
+    else if (a === 'grp') { const o = b.dataset.o; shut.has(o) ? shut.delete(o) : shut.add(o); redraw(); }
+    else if (a === 'clear') { cells.clear(); redraw(); }
+    else if (a === 'oneone') applyPreset('one_to_one');
+  });
+  m.root.addEventListener('dblclick', e => { const b = e.target.closest('[data-mx=cell]'); if (b) edit(b); });
+  m.root.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('[data-mx=cell]'); if (b && /^[0-9.\-,]$/.test(e.key)) { e.preventDefault(); edit(b); const inp = $('.cellin', wrap); if (inp) { inp.value = e.key; } } });
+  wrap.addEventListener('wheel', e => {
+    const b = e.target.closest('[data-mx=cell]'); if (!b) return;
+    e.preventDefault();
+    const key = b.dataset.k, step = (e.shiftKey ? 3 : 0.5) * (e.deltaY < 0 ? 1 : -1);
+    if (!cells.has(key)) { if (step > 0) cells.set(key, 0); } else { const g = clampDb(cells.get(key) + step); if (g < -60) cells.delete(key); else cells.set(key, g); }
+    redraw(); const nb = $(`[data-k="${key}"]`, wrap); if (nb) nb.focus();
+  }, { passive: false });
+  async function applyPreset(name) {
+    const out = $('[data-mx=target]', m.root).value;
+    try {
+      const r = await api('POST', '/routing/preset', { preset: name, file_channels: f.channels, output: out });
+      m.error('');
+      for (const key of [...cells.keys()]) if (key.split('|')[1] === out) cells.delete(key);
+      for (const c of r.routing) cells.set(cellKey(c), c.gain_db);
+      shut.delete(out); redraw();
+    } catch (err) { m.error(err.message || String(err)); }
+  }
+  $('[data-mx=preset]', m.root).addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) applyPreset(v); });
+  return m.done;
 }
 
 /** Drag a layer by its grip (mouse, touch and pen alike): a line shows where it lands. */
@@ -1834,7 +2014,7 @@ const fmtChans = a => a.map(c => c + 1).join(',');
 
 function outputOptions(sel, channels, pid) {
   let o = outsOf(pid).map(x => `<option value="${esc(x.key)}"${x.key === sel ? ' selected' : ''}${x.channels < channels ? ' disabled' : ''}>${esc(ownLabel(x))} (${x.channels} ch)</option>`).join('');
-  if (!outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (missing)</option>` + o;
+  if (sel && !outputOf(sel)) o = `<option value="${esc(sel)}" selected>${esc(sel)} (missing)</option>` + o;
   return o;
 }
 
@@ -1986,6 +2166,14 @@ async function onPlayerClick(e) {
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
     case 'expand': e.stopPropagation(); return openPop(p.id, i, 0);
     case 'lpclose': return closePop();
+    case 'rtenable': return routingEnable(p, i, +btn.closest('.layer').dataset.l);
+    case 'rtclear': { const j = +btn.closest('.layer').dataset.l; return mutLayer(p, i, j, ly => { delete ly.routing; }); }
+    case 'rtmatrix': return routeMatrix(p.id, i, +btn.closest('.layer').dataset.l);
+    case 'rtdel': {
+      const j = +btn.closest('.layer').dataset.l, chip = btn.closest('.rtchip'), fc = +btn.closest('.rtrow').dataset.fc, l = p.cues[i].layers[j];
+      if (l.routing.length < 2) { toast('At least one cell is needed. «Clear routing» goes back to a single output.', 'err'); return; }
+      return mutLayer(p, i, j, ly => { ly.routing = ly.routing.filter(c => !(c.file_ch === fc && c.output === chip.dataset.o && c.out_ch === +chip.dataset.c)); fixMain(ly); });
+    }
     case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) { ui.pop.j = j; renderPop(); } return; }
     case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) { pm.querySelector('.pmenu').hidden = false; btn.setAttribute('aria-expanded', 'true'); } return; }
     case 'mon': return Mon.toggle(p.id);
@@ -2083,7 +2271,18 @@ function onFieldChange(e) {
     if (t && !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(t)) { toast('Timecode start: HH:MM:SS:FF', 'err'); e.target.value = p.cues[i].tc_start || ''; return; }
     editCues(p.id, cues => { if (t) cues[i].tc_start = t; else delete cues[i].tc_start; });
   }
-  else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; });
+  else if (f === 'rtadd') {
+    if (!v) return;
+    const [o, c] = [v.slice(0, v.lastIndexOf('|')), +v.slice(v.lastIndexOf('|') + 1)], fc = +e.target.closest('.rtrow').dataset.fc;
+    if (p.cues[i].layers[j].routing.some(x => x.file_ch === fc && x.output === o && x.out_ch === c)) { toast('This target exists already.', 'err'); e.target.value = ''; return; }
+    editCues(p.id, cues => { cues[i].layers[j].routing.push({ file_ch: fc, output: o, out_ch: c, gain_db: 0 }); });
+  }
+  else if (f === 'rtdb') {
+    const chip = e.target.closest('.rtchip'), fc = +e.target.closest('.rtrow').dataset.fc, g = parseFloat(v);
+    if (!isFinite(g)) { invalidate(p.id); return; }
+    editCues(p.id, cues => { const c = cues[i].layers[j].routing.find(x => x.file_ch === fc && x.output === chip.dataset.o && x.out_ch === +chip.dataset.c); if (c) c.gain_db = clampDb(g); });
+  }
+  else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; delete cues[i].layers[j].routing; });
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
   else if (f === 'chans') {
     const ch = parseChans(v), fl = lib.map[p.cues[i].layers[j].file];
@@ -2130,7 +2329,10 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
-  ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.balance && l.balance.length ? { balance: l.balance } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
+  ...(l.routing && l.routing.length
+    ? { routing: l.routing.map(c => ({ file_ch: c.file_ch, output: c.output, out_ch: c.out_ch, gain_db: c.gain_db ?? 0 })) }   // routing replaces channels, pan and balance
+    : { ...(l.channels && l.channels.length ? { channels: l.channels } : {}), ...(l.pan && l.pan.length ? { pan: l.pan } : {}), ...(l.balance && l.balance.length ? { balance: l.balance } : {}) }),
+  ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
 async function editCues(pid, fn) {
@@ -5092,6 +5294,36 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Routing …": "Routing …",
+  "Matrix …": "Matrix …",
+  "Clear routing": "Routing löschen",
+  "Channel routing": "Kanal-Routing",
+  "+ Target": "+ Ziel",
+  "not routed": "nicht geroutet",
+  "Add a target for this file channel": "Ein Ziel für diesen Dateikanal hinzufügen",
+  "Remove this target": "Dieses Ziel entfernen",
+  "Level in dB": "Pegel in dB",
+  "Route each file channel to any channels of any outputs, with a level per cell": "Jeden Dateikanal auf beliebige Kanäle beliebiger Ausgänge routen, mit Pegel pro Zelle",
+  "Back to a single output with the channel field": "Zurück zu einem einzelnen Ausgang mit dem Kanalfeld",
+  "All file channels against all outputs of the player": "Alle Dateikanäle gegen alle Ausgänge des Players",
+  "This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.": "Dieser Layer ist mit Zellen geroutet (Dateikanal auf Ausgangskanal). Siehe Kanalliste unten oder die Matrix.",
+  "Routing matrix": "Routing-Matrix",
+  "File ↓  Output →": "Datei ↓  Ausgang →",
+  "Preset …": "Vorlage …",
+  "Film 5.1 (L C R Ls Rs LFE)": "Film 5.1 (L C R Ls Rs LFE)",
+  "Mono → Stereo": "Mono → Stereo",
+  "Stereo → Mono": "Stereo → Mono",
+  "for output": "für Ausgang",
+  "Clear all": "Alles löschen",
+  "Switch all cells off": "Alle Zellen ausschalten",
+  "File channel 1 to output channel 1, 2 to 2, and so on": "Dateikanal 1 auf Ausgangskanal 1, 2 auf 2 und so weiter",
+  "At least one cell is needed. «Clear routing» in the layer goes back to a single output.": "Mindestens eine Zelle ist nötig. «Routing löschen» im Layer geht zurück zu einem einzelnen Ausgang.",
+  "At least one cell is needed. «Clear routing» goes back to a single output.": "Mindestens eine Zelle ist nötig. «Routing löschen» geht zurück zu einem einzelnen Ausgang.",
+  "This layer has no channel that fits its output.": "Dieser Layer hat keinen Kanal, der zu seinem Ausgang passt.",
+  "Replace the pan curve?": "Panning-Kurve ersetzen?",
+  "Routing and a pan curve exclude each other. The pan curve of this layer is removed.": "Routing und Panning-Kurve schliessen sich aus. Die Panning-Kurve dieses Layers wird entfernt.",
+  "Use routing": "Routing verwenden",
+  "This target exists already.": "Dieses Ziel gibt es schon.",
   "Done": "Fertig",
   "Edit cue and layers": "Cue und Layer bearbeiten",
   "Add a layer to this cue": "Einen Layer zu diesem Cue hinzufügen",
@@ -5344,7 +5576,6 @@ const DE = {
   "Learning is locked in Show mode": "Lernen ist im Show-Mode gesperrt",
   "Length": "Länge",
   "Level": "Pegel",
-  "Level in dB": "Pegel in dB",
   "Level off (−∞ dB)": "Pegel aus (−∞ dB)",
   "Library": "Mediathek",
   "Side bar: show the labels or icons only": "Seitenleiste: mit Beschriftung oder nur Icons",
@@ -5599,6 +5830,8 @@ const DE = {
   "▶ Preview": "▶ Vorhören",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^«(.*?)»: click a cell to switch it on or off, mouse wheel or typing sets the level in dB\\. A file channel can feed several output channels\\.$", "«$1»: Klick auf eine Zelle schaltet sie ein oder aus, Mausrad oder Tippen stellt den Pegel in dB ein. Ein Dateikanal kann mehrere Ausgangskanäle speisen.", ""],
+  ["^Routing → (.*)$", "Routing → $1", ""],
   ["^«(.*?)» has one channel, the output «(.*?)» has two\\. Play it on both channels \\(left and right\\)\\?$", "«$1» hat einen Kanal, der Ausgang «$2» hat zwei. Auf beiden Kanälen (links und rechts) abspielen?", ""],
   ["^«(.*?)» is used by (.*?) cue\\(s\\) \\((.*?)(.*?)\\)\\. The server rejects removing it while layers point to it\\. Mark it for removal anyway\\?$", "«$1» wird von $2 Cue(s) verwendet ($3$4). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?", "234"],
   ["^The timecode is sent as an LTC signal on its own mono output \\(«(.*?) LTC»\\) and is routed in NMOS routing like any other source\\.$", "Der Timecode kommt als LTC-Signal auf einem eigenen Mono-Ausgang («$1 LTC») und wird im NMOS-Routing wie jede andere Quelle geroutet.", ""],

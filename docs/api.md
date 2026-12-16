@@ -128,7 +128,7 @@ With `PLAYERS_JSON` or `PLAYERS_FILE` (see the README) a player that starts with
 - `GET /uploads/{name}`: `{received}`, how many bytes of an unfinished upload the server holds (0 when none)
 - `DELETE /library/{name}`
 - `GET /markers?file=…`, `PUT /markers?file=…` `{markers:[{position, name?}]}`: the markers of a library file (frames at 48 kHz; at most 64, name at most 40 characters, positions inside the file, none twice; sorted by the server). `PUT` needs Edit mode. Kept in a hidden sidecar `.<file>.markers.json` next to the file; made for the frame count of the file, so a replaced file of another length shows none. Deleting the file deletes the sidecar.
-- `GET /analysis?file=…&from=&to=&buckets=&stats=1`: waveform envelope (min and max per bucket, default 1000, at most 20000) and, with `stats=1`, peak and loudness (LUFS)
+- `GET /analysis?file=…&from=&to=&buckets=&channel=&stats=1`: waveform envelope (`channel`, 0-based: only that channel of the file, otherwise all together) (min and max per bucket, default 1000, at most 20000) and, with `stats=1`, peak and loudness (LUFS)
 
 ## Preview and monitor (WebRTC)
 

@@ -1273,6 +1273,8 @@ struct AnalysisQuery {
     buckets: Option<usize>,
     /// `1`: also peak and loudness (needs a pass over the whole file).
     stats: Option<u8>,
+    /// Only this channel of the file (0-based) for the envelope (default: all channels together).
+    channel: Option<usize>,
 }
 
 /// Waveform envelope of a library file (min and max per bucket, all channels
@@ -1296,7 +1298,7 @@ async fn get_analysis(
             "duration": clip.frames as f64 / 48_000.0,
             "from": from.min(clip.frames),
             "to": to.min(clip.frames),
-            "envelope": crate::analysis::envelope(&clip, from, to, q.buckets.unwrap_or(1000)),
+            "envelope": crate::analysis::envelope_of(&clip, q.channel, from, to, q.buckets.unwrap_or(1000)),
         });
         if q.stats == Some(1) {
             let st = crate::analysis::analyze(&clip);
@@ -2182,6 +2184,26 @@ pub(crate) mod tests {
         assert_eq!(b["channels"], 2);
         assert!((b["peak"].as_f64().unwrap() - 0.5).abs() < 1e-6);
         assert!(b["lufs"].is_null() || b["lufs"].is_number());
+        // One channel only: same bucket count, `channel` beyond the file gives a flat line.
+        let (st, b) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=long.wav&buckets=10&channel=1",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["envelope"].as_array().unwrap().len(), 10);
+        let (_, b) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=long.wav&buckets=10&channel=9",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(b["envelope"][0], json!([0.0, 0.0]));
         let (st, _) = call(
             &app,
             "GET",
