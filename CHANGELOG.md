@@ -4,6 +4,11 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation and screenshots brought up to date with 0.8.0: new screenshots (overview in dark and light, own pages, cue popup, routing channel list and matrix, editors with the puck inside the ring, beat grid and markers, export, cartwall menu, controls, Fader Start, control surface), the monitor requirements (UDP port, `NMOS_HOST_ADDRESS`) in the manuals, removed the up and down arrows of the cue row from the symbol tables, and the OpenAPI document lists the routes `GET /routing`, `/ws`, `/openapi.json`, `/config/export`, `/config/import`, `/config/package`, `/uploads/{name}`, `POST /whep/{path}` and `PUT /players/{id}/web`.
+
+
 ## [0.8.0] - 2026-12-16
 
 ### Changed

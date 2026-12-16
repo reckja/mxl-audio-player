@@ -23,6 +23,8 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 | <img src="icons/add-player.svg" width="20" height="20" alt=""> Plus in a circle | Player | Create a cue-list player, a cartwall or a stream player |
 | <img src="icons/theme-auto.svg" width="20" height="20" alt=""> <img src="icons/theme-light.svg" width="20" height="20" alt=""> <img src="icons/theme-dark.svg" width="20" height="20" alt=""> Half circle, sun, moon | Theme | Automatic (system), light or dark |
 
+![Controls dialog with the RTP-MIDI and OSC ports](screenshots/controls-dialog.png)
+
 ## Player card
 
 The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
@@ -40,6 +42,10 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 | <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Previous cue, play, pause, stop, next cue |
 
 Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web · n** shows how many browsers have the own page open.
+
+### Monitor (headphones): what it needs
+
+The browser sets up the listening connection through the player's web port (`POST /api/v1/whep/…`), so a page behind a reverse proxy or an HTTPS front works. The audio itself travels over UDP (WebRTC): the UDP port `MEDIAMTX_ICE_UDP_PORT` (default `8209`) of the player must be reachable from the browser (in a container or pod: publish it, for example as `hostPort`), and `NMOS_HOST_ADDRESS` must be the address under which the browser reaches the host, because it is offered as the ICE candidate. If no sound arrives, the page shows after about 10 seconds a message that names the UDP port. The settings are in the README.
 
 ### Players from the platform configuration
 
@@ -73,12 +79,13 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 | Number | Position of the cue in the list |
 | Second grey line | Number of layers and the outputs they play to |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle | Play this cue now (without moving the standby). While the cue runs or is paused it is a <img src="icons/c-stop.svg" width="16" height="16" alt=""> stop square: a click stops only this cue, the others play on |
-| <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Triangles up and down | Move the cue up or down (Edit mode) |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Open the cue popup: the cue fields at the top, below them all layers. The layer you edit is big (large waveform, range, level, channels, button «Waveform / Edit»), the others are slim rows (click the number or the strip to edit one). Drag a layer by its six dots to reorder; «+ Layer» adds one. Changes are saved at once, «Done» or Esc closes. The popup fills the browser window and scrolls inside |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Waveform / Edit | Open the waveform editor of the layer: range, fades, level, level curve, normalize |
 | **Standby** (blue) | The cue that starts with the next Go |
 | **Running** (green) | The cue plays now. The fill shows the position |
 | **Pause** (orange) | The cue is paused |
+
+![Cue popup with the Advanced section open](screenshots/cue-popup.png)
 
 ### What happens at the end of a cue
 
@@ -112,6 +119,10 @@ The list scrolls so that the running cue is in the second place and the next cue
 
 A layer can send every channel of its file to any channel of any output of the player, each with its own level in dB. One layer can feed several outputs at once and stays sample-aligned. This replaces the simple channel choice, the surround pan and the stereo pan curve of that layer. In the cue popup, the big layer has a button «Routing …». It turns the current output and channels into equivalent cells and shows the **channel list**: one row per file channel with its waveform, its targets (output · channel and a level in dB, remove with the cross) and the menu «+ Target», which lists all outputs of the player with their channels. A channel can have several targets (a mono file to L and R, or to two outputs). **Matrix …** opens the expert view: the file channels are the rows, all outputs of the player the columns, grouped by output (a click on the group name collapses it). A click on a cell switches it on (0 dB) or off; double-click, or typing a number, and the mouse wheel (Shift: coarser) set the level. The preset menu (1:1, ITU 5.1, Film 5.1 for files in the order L C R Ls Rs LFE, Mono → Stereo, Stereo → Mono) and «1:1» fill the cells of the output chosen next to it; «Done» saves. **Clear routing** returns to one output with the channel field. A layer needs at least one cell. The API is described in `docs/api.md` (`routing` of a layer, `POST /api/v1/routing/preset`).
 
+![Channel list of a layer with routing](screenshots/routing-channels.png)
+
+![Routing matrix: file channels as rows, all outputs of the player as columns](screenshots/routing-matrix.png)
+
 ## Waveform editor
 
 Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform / Edit**. The file itself is never changed.
@@ -121,6 +132,10 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 ![Pan curve](screenshots/editor-pan-curve.png)
 
 ![Surround pan of one point](screenshots/editor-surround-pan.png)
+
+![Beat grid and markers in the waveform editor](screenshots/editor-markers-grid.png)
+
+![Export dialog](screenshots/export-dialog.png)
 
 | Element | What it does |
 | --- | --- |
@@ -153,6 +168,8 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 | <img src="icons/pad-toggle.svg" width="16" height="16" alt=""> Switch | Mode **Toggle**: press to start, press again to stop |
 | <img src="icons/pad-loop.svg" width="16" height="16" alt=""> Two arrows in a loop | Mode **Loop**: plays until stopped |
 | (no symbol) | Mode **One-Shot**: plays once |
+
+![Cartwall menu](screenshots/cartwall-menu.png)
 
 ## Stream player
 

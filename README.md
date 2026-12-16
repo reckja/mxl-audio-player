@@ -8,7 +8,7 @@ The full behaviour is described in [SPECIFICATION.md](SPECIFICATION.md) (German,
 
 ## Status
 
-All steps of the plan are built except the points listed under "Known open features" in `IMPLEMENTATION_PLAN.md`: engine and MXL output, NMOS node with IS-05 and routing display, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`, `docs/api.md`), web UI (English and German, light and dark, responsive), cue lists and cartwalls, editing, panning, LTC, library with chunked uploads, show export and import, monitor and PFL in the browser, widgets and a Bitfocus Companion module. Tested against an nmos-cpp registry and the AMWA tests; not yet on real audio hardware.
+All steps of the plan are built except the points listed under "Known open features" in `IMPLEMENTATION_PLAN.md`: engine and MXL output, NMOS node with IS-05 and routing display, REST and WebSocket API (`/api/v1`, OpenAPI at `/api/v1/openapi.json`, `docs/api.md`), web UI (English and German, light and dark, responsive), cue lists and cartwalls, editing, panning, LTC, library with chunked uploads, show export and import, monitor and PFL in the browser, widgets and a Bitfocus Companion module. Since 0.7 and 0.8 also: the cue popup with a routing matrix (channel list and matrix over all outputs of a player), the surround pan ring with the puck that moves to the centre, a stop button per running cue, a cue point in the position bar, file markers and a beat grid with BPM estimate (cue start on the next beat, bar or marker), WAV export of an edited layer, RTP-MIDI and OSC as input for Learn, a collapsible side bar and meter bridge, and a cleaner cartwall header. Tested against an nmos-cpp registry and the AMWA tests; not yet on real audio hardware.
 
 Try it (needs libmxl; see `docker/Dockerfile` for how it is built):
 
@@ -55,9 +55,31 @@ The pan curve of the same editor for a stereo output (the blue line moves the si
 
 ![Waveform editor with a pan curve](docs/screenshots/editor-pan-curve.png)
 
-On a surround output (here 7.1.4) a click on a point of the pan curve opens the speaker ring with the whole position at this point:
+On a surround output (here 7.1.4) a click on a point of the pan curve opens the speaker ring with the whole position at this point. Drag the puck around the ring for the direction and towards the centre for divergence (centre = equal level on all speakers):
 
 ![Surround pan of one point](docs/screenshots/editor-surround-pan.png)
+
+The cue popup: the cue fields on top, below them the layers (the edited layer is big, the others are slim rows; rarely used fields sit in «Advanced»):
+
+![Cue popup](docs/screenshots/cue-popup.png)
+
+A layer can send every file channel to any channel of any output of the player: the channel list and, for experts, the matrix:
+
+![Channel list of a layer](docs/screenshots/routing-channels.png)
+
+![Routing matrix](docs/screenshots/routing-matrix.png)
+
+The editor with a beat grid and markers of the file (and «Export …» for a rendered WAV file):
+
+![Beat grid and markers](docs/screenshots/editor-markers-grid.png)
+
+![Export dialog](docs/screenshots/export-dialog.png)
+
+The cartwall menu holds bank, grid size and fullscreen, and the Controls dialog shows where RTP-MIDI and OSC listen:
+
+![Cartwall menu](docs/screenshots/cartwall-menu.png)
+
+![Controls dialog](docs/screenshots/controls-dialog.png)
 
 «Control surface» in the player menu offers a player to the Fairlight console and chooses which consoles see it:
 

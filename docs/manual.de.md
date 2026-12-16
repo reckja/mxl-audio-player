@@ -23,6 +23,8 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 | <img src="icons/add-player.svg" width="20" height="20" alt=""> Plus im Kreis | Player | Einen Cue-List-Player, eine Cartwall oder einen Stream-Player anlegen |
 | <img src="icons/theme-auto.svg" width="20" height="20" alt=""> <img src="icons/theme-light.svg" width="20" height="20" alt=""> <img src="icons/theme-dark.svg" width="20" height="20" alt=""> Halbkreis, Sonne, Mond | Design | Automatisch (System), hell oder dunkel |
 
+![Dialog Bedienoberfläche mit den Ports für RTP-MIDI und OSC](screenshots/controls-dialog.png)
+
 ## Player-Karte
 
 Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
@@ -40,6 +42,10 @@ Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie 
 | <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Vorheriger Cue, Play, Pause, Stop, nächster Cue |
 
 Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. **Web · n** zeigt, wie viele Browser die eigene Seite offen haben.
+
+### Monitor (Kopfhörer): was er braucht
+
+Der Browser baut die Hörverbindung über den Web-Port des Players auf (`POST /api/v1/whep/…`); eine Seite hinter einem Reverse-Proxy oder einer HTTPS-Vorschaltung funktioniert deshalb. Der Ton selbst läuft über UDP (WebRTC): Der UDP-Port `MEDIAMTX_ICE_UDP_PORT` (Standard `8209`) des Players muss vom Browser aus erreichbar sein (im Container oder Pod veröffentlichen, zum Beispiel als `hostPort`), und `NMOS_HOST_ADDRESS` muss die Adresse sein, unter der der Browser den Host erreicht, weil sie als ICE-Kandidat angeboten wird. Kommt kein Ton an, zeigt die Seite nach etwa 10 Sekunden eine Meldung mit dem UDP-Port. Die Einstellungen stehen im README.
 
 ### Player aus der Plattform-Konfiguration
 
@@ -73,12 +79,13 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 | Zahl | Position des Cues in der Liste |
 | Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben). Läuft der Cue oder ist er pausiert, ist es ein <img src="icons/c-stop.svg" width="16" height="16" alt=""> Stopp-Quadrat: ein Klick stoppt nur diesen Cue, die anderen laufen weiter |
-| <img src="icons/c-up.svg" width="16" height="16" alt=""> <img src="icons/c-down.svg" width="16" height="16" alt=""> Dreiecke hoch und runter | Cue nach oben oder unten schieben (Edit-Mode) |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (grosse Wellenform, Bereich, Pegel, Kanäle, Knopf «Wellenform / Bearbeiten»), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
 | **Standby** (blau) | Der Cue, der mit dem nächsten Go startet |
 | **Läuft** (grün) | Der Cue spielt gerade. Die Füllung zeigt die Position |
 | **Pause** (orange) | Der Cue ist pausiert |
+
+![Cue-Popup mit geöffnetem Bereich Erweitert](screenshots/cue-popup.png)
 
 ### Was am Ende eines Cues passiert
 
@@ -112,6 +119,10 @@ Die Liste scrollt so, dass der laufende Cue an zweiter Stelle steht und der näc
 
 Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Players schicken, jeweils mit eigenem Pegel in dB. Ein Layer kann so mehrere Ausgänge gleichzeitig speisen und bleibt sample-genau synchron. Die Matrix ersetzt die einfache Kanalwahl, das Surround-Panning und die Stereo-Pan-Kurve dieses Layers. Im Cue-Popup hat der grosse Layer den Knopf «Routing …». Er macht aus dem aktuellen Ausgang und den Kanälen gleichwertige Zellen und zeigt die **Kanalliste**: eine Zeile pro Dateikanal mit Wellenform, seinen Zielen (Ausgang · Kanal und Pegel in dB, mit dem Kreuz entfernen) und dem Menü «+ Ziel», das alle Ausgänge des Players mit ihren Kanälen auflistet. Ein Kanal kann mehrere Ziele haben (eine Mono-Datei auf L und R oder auf zwei Ausgänge). **Matrix …** öffnet die Expertenansicht: Zeilen sind die Dateikanäle, Spalten alle Ausgänge des Players, nach Ausgang gruppiert (Klick auf den Gruppennamen klappt sie zu). Ein Klick auf eine Zelle schaltet sie ein (0 dB) oder aus; Doppelklick oder eine Zahl tippen und das Mausrad (Shift: gröber) stellen den Pegel ein. Das Vorlagenmenü (1:1, ITU 5.1, Film 5.1 für Dateien in der Reihenfolge L C R Ls Rs LFE, Mono → Stereo, Stereo → Mono) und «1:1» füllen die Zellen des daneben gewählten Ausgangs; «Fertig» speichert. **Routing löschen** geht zurück zu einem Ausgang mit dem Kanalfeld. Ein Layer braucht mindestens eine Zelle. Die API steht in `docs/api.md` (`routing` eines Layers, `POST /api/v1/routing/preset`).
 
+![Kanalliste eines Layers mit Routing](screenshots/routing-channels.png)
+
+![Routing-Matrix: Dateikanäle als Zeilen, alle Ausgänge des Players als Spalten](screenshots/routing-matrix.png)
+
 ## Wellenform-Editor
 
 Öffnet mit <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Wellenform / Bearbeiten**. Die Datei selbst wird nie verändert.
@@ -121,6 +132,10 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 ![Pan-Kurve](screenshots/editor-pan-curve.png)
 
 ![Surround-Pan eines Punktes](screenshots/editor-surround-pan.png)
+
+![Beat-Raster und Marker im Wellenform-Editor](screenshots/editor-markers-grid.png)
+
+![Dialog Export](screenshots/export-dialog.png)
 
 | Element | Was es macht |
 | --- | --- |
@@ -153,6 +168,8 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 | <img src="icons/pad-toggle.svg" width="16" height="16" alt=""> Schalter | Modus **Toggle**: Druck startet, nochmal Druck stoppt |
 | <img src="icons/pad-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Modus **Loop**: spielt bis zum Stopp |
 | (kein Symbol) | Modus **One-Shot**: spielt einmal |
+
+![Cartwall-Menü](screenshots/cartwall-menu.png)
 
 ## Stream-Player
 
