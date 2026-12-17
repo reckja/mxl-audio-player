@@ -80,7 +80,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 | Zahl | Position des Cues in der Liste |
 | Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben). Läuft der Cue oder ist er pausiert, ist es ein <img src="icons/c-stop.svg" width="16" height="16" alt=""> Stopp-Quadrat: ein Klick stoppt nur diesen Cue, die anderen laufen weiter |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (grosse Wellenform, Bereich, Pegel, Kanäle, Knopf «Wellenform / Bearbeiten»), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (der Wellenform-Editor sitzt direkt darin, kein zweites Fenster; ungespeicherte Änderungen bleiben bis «Save» oder «Revert» erhalten, beim Wechsel des Layers oder Schliessen wird vorher gefragt), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
 | **Standby** (blau) | Der Cue, der mit dem nächsten Go startet |
 | **Läuft** (grün) | Der Cue spielt gerade. Die Füllung zeigt die Position |
@@ -90,7 +90,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 
 ### Was am Ende eines Cues passiert
 
-Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue unter **After this cue**, **Loop** und **Solo**.
+Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue: **Vor diesem Cue** (sofort starten oder auf dem nächsten Beat, Takt oder Marker des laufenden Cues), **Nach diesem Cue**, «Bei Stopp von Hand: weiter mit dem nächsten Cue», **Solo** und **Loop**. Zu den bisherigen Symbolen kommen ein Pfeil nach unten («Bei Stopp von Hand weiter mit dem nächsten Cue»), ein Stoppzeichen («Stopp: der nächste Cue wartet auf GO») und ein Raster (Start auf Beat, Takt oder Marker). Ein Cue mit lauter Standardwerten zeigt kein Symbol. **Timecode-Start** steht oben neben «Cue löschen».
 
 | Symbol | Einstellung | Was es macht |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im 
 
 Im offenen Cue gibt es zudem **Start**: «Sofort» (Standard), oder «Auf dem nächsten Schlag / Takt / Marker des laufenden Cues». Läuft ein anderer Cue des Players und hat die erste Datei dieses Cues ein Beat-Raster (oder Marker), startet dieser Cue genau auf dessen nächstem Schlag, Takt oder Marker, samplegenau. Ohne laufenden Cue, ohne Raster oder Marker, bei einem Cue, der in einer Schleife läuft oder pausiert, oder bei einer Stelle mehr als 30 s entfernt startet er sofort. Nicht für Livemusik.
 
-**Erweitert**-Bereiche: selten gebrauchte Felder sind eingeklappt, damit die Dialoge kurz bleiben. Es gibt sie im Cue (Solo, «Bei Stopp von Hand», Start, Timecode-Start), in den Pad-Einstellungen (Gruppe, Fades, Timecode-Start) und bei Fader Start (Schwellwert der IS-07-Zahlen, TSL-Screen, Display-Index, Lampe und Farbe). Ein Bereich öffnet sich von selbst, wenn eines seiner Felder einen anderen Wert als den Standard hat; sonst merkt sich der Browser, ob du ihn offen gelassen hast.
+**Erweitert**-Bereiche: selten gebrauchte Felder sind eingeklappt, damit die Dialoge kurz bleiben. Es gibt sie in den Pad-Einstellungen (Gruppe, Fades, Timecode-Start) und bei Fader Start (Schwellwert der IS-07-Zahlen, TSL-Screen, Display-Index, Lampe und Farbe). Ein Bereich öffnet sich von selbst, wenn eines seiner Felder einen anderen Wert als den Standard hat; sonst merkt sich der Browser, ob du ihn offen gelassen hast.
 
 Im offenen Cue gibt es zudem **Bei Stopp von Hand: weiter mit dem nächsten Cue**: nach einem Stopp von Hand (Taste, Pult, Fader Start schliesst; nicht Panic) rückt die Bereitschaft zum nächsten Cue vor, der nicht von selbst startet.
 
@@ -127,7 +127,7 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 
 ## Wellenform-Editor
 
-Öffnet mit <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Wellenform / Bearbeiten**. Die Datei selbst wird nie verändert.
+Er sitzt im Cue-Popup, im grossen Layer (im Show-Modus wird er nicht angezeigt). Das Pegelfeld zeigt Spitze und integrierte Lautheit (LUFS) der ganzen Datei, jeweils nach dem Pegel des Layers. Die Datei selbst wird nie verändert.
 
 ![Level-Kurve](screenshots/editor-level-curve.png)
 

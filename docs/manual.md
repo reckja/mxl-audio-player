@@ -80,7 +80,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 | Number | Position of the cue in the list |
 | Second grey line | Number of layers and the outputs they play to |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play triangle | Play this cue now (without moving the standby). While the cue runs or is paused it is a <img src="icons/c-stop.svg" width="16" height="16" alt=""> stop square: a click stops only this cue, the others play on |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Open the cue popup: the cue fields at the top, below them all layers. The layer you edit is big (large waveform, range, level, channels, button «Waveform / Edit»), the others are slim rows (click the number or the strip to edit one). Drag a layer by its six dots to reorder; «+ Layer» adds one. Changes are saved at once, «Done» or Esc closes. The popup fills the browser window and scrolls inside |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Open the cue popup: the cue fields at the top, below them all layers. The layer you edit is big (the waveform editor sits right in it, no second window; unsaved changes are kept until «Save» or «Revert», and switching layer or closing asks before they are thrown away), the others are slim rows (click the number or the strip to edit one). Drag a layer by its six dots to reorder; «+ Layer» adds one. Changes are saved at once, «Done» or Esc closes. The popup fills the browser window and scrolls inside |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Waveform / Edit | Open the waveform editor of the layer: range, fades, level, level curve, normalize |
 | **Standby** (blue) | The cue that starts with the next Go |
 | **Running** (green) | The cue plays now. The fill shows the position |
@@ -90,7 +90,7 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 
 ### What happens at the end of a cue
 
-The symbols stand at the end of the grey line of the cue. They are set in the open cue under **After this cue**, **Loop** and **Solo**.
+The symbols stand at the end of the grey line of the cue. They are set in the open cue: **Before this cue** (start at once, or on the next beat, bar or marker of the running cue), **After this cue**, «When stopped by hand: continue with the next cue», **Solo** and **Loop**. Beside the existing symbols a down arrow means «continue with the next cue when stopped by hand», a stop sign means «Stop: the next cue waits for GO», and a grid means start on beat, bar or marker. A cue with all default values shows no symbol. **Timecode start** sits at the top, next to «Delete cue».
 
 | Symbol | Setting | What it does |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ The symbols stand at the end of the grey line of the cue. They are set in the op
 
 The open cue also has **Start**: «At once» (default), or «On the next beat / bar / marker of the running cue». If another cue of the player plays and the first file of that cue has a beat grid (or markers), this cue starts exactly on its next beat, bar or marker, sample-accurate. With no running cue, no grid or markers, a looping or paused running cue, or a place more than 30 s away it starts at once. Not for live music.
 
-**Advanced** sections: rarely used fields are folded away so that the dialogs stay short. They are in the cue (Solo, «When stopped by hand», Start, Timecode start), in the pad settings (Group, fades, Timecode start) and in Fader Start (the IS-07 number threshold, the TSL screen, display index, lamp and colour). A section opens by itself when one of its fields has a value other than the default; otherwise the browser remembers whether you left it open.
+**Advanced** sections: rarely used fields are folded away so that the dialogs stay short. They are in the pad settings (Group, fades, Timecode start) and in Fader Start (the IS-07 number threshold, the TSL screen, display index, lamp and colour). A section opens by itself when one of its fields has a value other than the default; otherwise the browser remembers whether you left it open.
 
 The open cue also has **When stopped by hand: continue with the next cue**: after a Stop by hand (button, console, Fader Start closing; not Panic) the standby moves to the next cue, which does not start by itself.
 
@@ -127,7 +127,7 @@ A layer can send every channel of its file to any channel of any output of the p
 
 ## Waveform editor
 
-Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform / Edit**. The file itself is never changed.
+It sits in the cue popup, inside the big layer (in show mode it is not shown). The level box shows the peak and the integrated loudness (LUFS) of the whole file, both after the layer's level. The file itself is never changed.
 
 ![Level curve](screenshots/editor-level-curve.png)
 

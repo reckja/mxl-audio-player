@@ -59,7 +59,7 @@ On a surround output (here 7.1.4) a click on a point of the pan curve opens the 
 
 ![Surround pan of one point](docs/screenshots/editor-surround-pan.png)
 
-The cue popup: the cue fields on top, below them the layers (the edited layer is big, the others are slim rows; rarely used fields sit in «Advanced»):
+The cue popup: the cue fields on top, below them the layers (the edited layer is big and holds the waveform editor, the others are slim rows):
 
 ![Cue popup](docs/screenshots/cue-popup.png)
 
