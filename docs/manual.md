@@ -87,6 +87,21 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 
 ![Cue popup with the Advanced section open](screenshots/cue-popup.png)
 
+### Import from ZIP
+
+The ⋮ menu of a cue-list player has **Import from ZIP …** (Edit mode, player stopped). Choose a ZIP: the audio files are stored in a library folder named like the ZIP (a single outer folder in the ZIP is left out; files with the same name and content are reused, other content gets a free name). The cues are appended to the list or replace it; a switch adds audio files that the list does not name.
+
+An optional `audio-files.csv` in the ZIP gives the order and the names:
+
+```
+Number,Type,Name,File Target
+1,audio,Intro,audio/intro.wav
+,section,Break,
+2,audio,"Song, live",audio/song.wav
+```
+
+One cue per row with a file, named by `Name` (empty: the file name). Rows without a file target and rows whose `Type` is not `audio` are skipped; the same file in several rows is stored once and used by every cue. The target is found by path, without regard to case, by the end of the path or by file name; names the ZIP does not hold are listed in the result. Without the CSV every audio file becomes a cue, in natural order (`2 …` before `10 …`). Each cue plays on the first output of the player that fits; a mono file on a stereo output plays on both sides. Afterwards a summary shows what was added and what was left out. The same is available as `POST /api/v1/players/{id}/import-zip` (see the API document).
+
 ### What happens at the end of a cue
 
 The symbols stand at the end of the grey line of the cue. They are set in the open cue: **Before this cue** (start at once, or on the next beat, bar or marker of the running cue), **After this cue**, «When stopped by hand: continue with the next cue», **Solo** and **Loop**. Beside the existing symbols a down arrow means «continue with the next cue when stopped by hand», a stop sign means «Stop: the next cue waits for GO», and a grid means start on beat, bar or marker. A cue with all default values shows no symbol. **Timecode start** sits at the top, next to «Delete cue».

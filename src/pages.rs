@@ -592,6 +592,7 @@ mod tests {
             (Method::POST, "/panic"),
             (Method::PUT, "/mode"),
             (Method::PUT, "/players/a/cues"),
+            (Method::POST, "/players/a/import-zip"),
             (Method::PUT, "/players/a/web"),
             (Method::POST, "/players/a"),
             (Method::DELETE, "/players/a"),

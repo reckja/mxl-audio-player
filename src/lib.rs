@@ -34,3 +34,4 @@ pub mod stream;
 pub mod timing;
 pub mod tsl;
 pub mod widgets;
+pub mod zip_import;

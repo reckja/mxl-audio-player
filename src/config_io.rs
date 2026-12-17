@@ -218,7 +218,7 @@ pub fn rename_files(show: &mut ShowFile, map: &HashMap<String, String>) {
 }
 
 /// A free name next to `name`: `a.wav` becomes `a-2.wav`, `a-3.wav`, …
-fn free_name(dir: &Path, name: &str) -> String {
+pub(crate) fn free_name(dir: &Path, name: &str) -> String {
     let p = Path::new(name);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
     let ext = p.extension().and_then(|s| s.to_str());

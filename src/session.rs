@@ -2165,6 +2165,22 @@ impl Session {
         Ok(())
     }
 
+    /// What «Import from ZIP» needs of a cue-list player: its cues, whether anything of it plays, and
+    /// its audio outputs (without LTC) in order.
+    pub fn import_context(&self, id: &str) -> Result<(Vec<CueDef>, bool, Vec<OutputDef>), Error> {
+        let p = self.player(id)?;
+        if p.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
+        let outs = self
+            .backend
+            .defs()
+            .into_iter()
+            .filter(|d| d.ltc.is_none() && d.player.as_deref() == Some(id))
+            .collect();
+        Ok((p.cues.clone(), !p.active.is_empty(), outs))
+    }
+
     /// Replace the cue list. All files must be in the clip cache (the API loads
     /// them first) and all outputs must exist.
     pub fn set_cues(&mut self, id: &str, cues: Vec<CueDef>) -> Result<(), Error> {
