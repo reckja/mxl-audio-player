@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
 ### Added
 
 - **The manual in the browser.** A «Manual» button (German «Handbuch») in the header opens the manual in a new tab, in the language of the interface. The page is built into the binary (no files to deploy, no CDN), has a contents sidebar (headings of two levels, the current section marked while you scroll; a drawer on narrow screens), a full-text search (key `/`, hits with section and excerpt, all words highlighted in the text, Enter / Shift+Enter or the arrows step through the hits, Esc clears; it runs in the browser, no request per key), a link to download the Markdown and a print layout without the search and contents, so *Print → Save as PDF* in the browser gives a clean PDF (the build produces no PDF file). Also works in Show mode. New read-only routes on the web port: `GET /manual?lang=en|de`, `GET /manual.md?lang=en|de`, `GET /manual/img/{dir}/{file}` (the screenshots and icons of the manual, about 2 MB more in the binary). New library: pulldown-cmark (MIT).
