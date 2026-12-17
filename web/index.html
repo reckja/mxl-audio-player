@@ -939,7 +939,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
 <div id="learnBar"><b>Learn mode</b><span id="learnMsg">Click a control (Go, Play, pad, Panic, level, Mute …).</span><button id="learnEnd">Done (Esc)</button></div>
 <div id="timingWarn" role="alert" hidden>Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).</div>
 <header id="top">
-  <div class="brand" title="MXL Audio Player"><b>aPlay</b><span id="modeNote"></span></div>
+  <div class="brand" id="brand" title="MXL Audio Player"><b>aPlay</b><span id="modeNote"></span></div>
   <button id="btnRail" class="rail-only" aria-expanded="false" title="Side bar: show the labels or icons only" aria-label="Side bar: labels / icons only"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <div class="seg" id="modeSwitch" role="group" aria-label="Operating mode">
     <button data-mode="edit" aria-pressed="true">Edit</button>
@@ -1271,6 +1271,7 @@ const isEdit = () => S.mode === 'edit' && !PAGE;
 
 function applyState(state) {
   S = state;
+  { const b = document.getElementById('brand'); if (b && S.version) b.title = 'MXL Audio Player v' + S.version; }
   if (PAGE) S.players = S.players.filter(p => p.id === PAGE.id);
   applyMode();
   renderPlayers();
@@ -6160,6 +6161,7 @@ const Controls = (() => {
         <h4 style="margin:14px 0 4px">Editor keys</h4>
         <p class="small">Keys of the waveform editor. They apply while the editor is open, win over learned keys, and are the same for every player.</p>
         <div class="mlist" id="ekList"></div><p class="small" id="ekMsg" aria-live="polite"></p>
+        <div class="setrow"><span>Version</span><span><code id="ctlVer">${esc((S && S.version) || '?')}</code> <button id="ctlVerCopy" title="Copy version" aria-label="Copy version">Copy</button></span></div>
         <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>
         <label class="setrow"><span>Preview latency in ms (empty = measured by itself): the playhead and level of the editor preview are drawn this much behind the server, to match what you hear</span><input type="number" id="ctlPrevLat" min="0" max="3000" step="10" placeholder="auto" style="width:90px"></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
@@ -6197,6 +6199,7 @@ const Controls = (() => {
         renderEk();
       });
     });
+    $('#ctlVerCopy', m.root).addEventListener('click', () => { try { navigator.clipboard.writeText('MXL Audio Player ' + ((S && S.version) || '')); toast('Copied'); } catch (err) { /* no clipboard */ } });
     const sp = $('#ctlSeekPlay', m.root);
     try { sp.checked = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
     sp.addEventListener('change', () => { try { localStorage.setItem('mxl-seek-play', sp.checked ? '1' : '0'); } catch (err) { /* private mode */ } });
@@ -6435,6 +6438,10 @@ const DE = {
   "Columns": "Spalten",
   "Connection to the preview stream lost": "Verbindung zum Vorhör-Stream verloren",
   "Controls": "Steuerung",
+  "Version": "Version",
+  "Copy version": "Version kopieren",
+  "Copied": "Kopiert",
+  "Copy": "Kopieren",
   "Controls: language, MIDI and keyboard": "Steuerung: Sprache, MIDI und Tastatur",
   "Create": "Anlegen",
   "Create a new bank (page)": "Neue Bank (Seite) anlegen",
