@@ -32,6 +32,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY web ./web
+COPY docs ./docs
 RUN cargo build --release --locked --bins \
     && install -m 0755 target/release/mxl-audio-player /usr/local/bin/ \
     && install -D -m 0644 "$(ls -d /opt/cargo/registry/src/*/opusic-sys-*/opus | head -1)/COPYING" \

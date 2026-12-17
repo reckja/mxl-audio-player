@@ -14,6 +14,7 @@ pub mod engine;
 pub mod events;
 pub mod export;
 pub mod ltc;
+pub mod manual;
 pub mod markers;
 pub mod model;
 pub mod mxlio;

@@ -214,6 +214,7 @@ The state has `stream: {url, output, gain, buffer_ms, phase, error, format, fill
 
 - `GET /livez`: `200`, or `503` when the audio thread has produced no block for 3 s (the process is alive but silent). `GET /readyz`: health
 - `GET /metrics`: Prometheus
+- `GET /manual?lang=en|de`: the manual as one HTML page (built into the binary, read-only, no login, also in Show mode; contents sidebar, client-side full-text search, print layout: use *Print → Save as PDF* in the browser, the build makes no PDF). `GET /manual.md?lang=en|de`: the same as raw Markdown. `GET /manual/img/{screenshots|icons}/{file}`: the pictures of the manual. `lang` defaults to `en`.
 - NMOS: IS-04/IS-05 on `NMOS_PORT`
 
 ## Example for a bridge
