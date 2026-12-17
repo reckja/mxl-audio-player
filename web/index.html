@@ -314,6 +314,7 @@ body.learning #learnBar{display:flex}
 .mlist{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto;margin:8px 0}
 .mrow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:13px}
 .chk{flex-direction:row!important;display:flex;gap:8px;align-items:center}
+table.kv td{padding:2px 14px 2px 0}
 .setrow{display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:16px;padding:8px 0;margin:0;color:var(--text)!important;font-size:15px!important;line-height:1.35;cursor:pointer}
 .setrow > span,.setrow > .t{flex:1;min-width:0}
 .setrow input[type=checkbox]{flex:none;order:2;appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:var(--raised2);border:1px solid var(--line2);position:relative;margin:0;cursor:pointer;transition:background .15s}
@@ -1529,6 +1530,51 @@ async function rawRequest(method, path, body, contentType) {
   }
 }
 
+/* ---- Import from ZIP (cue-list player) ---- */
+function importZipDialog(p) {
+  if (!isEdit()) { toast('Import is locked in Show mode', 'err'); return; }
+  if (p.active && p.active.length) { toast('Stop the player before importing', 'err'); return; }
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.zip,application/zip';
+  inp.onchange = () => { if (inp.files[0]) importZipOptions(p, inp.files[0]); };
+  inp.click();
+}
+
+async function importZipOptions(p, file) {
+  const n = p.cues.length;
+  const m = modal({ title: 'Import from ZIP',
+    html: `<p><b translate="no">${esc(file.name)}</b> (${esc(mbText(file.size))})</p>`
+      + `<p class="small">The audio files are stored in a library folder named like the ZIP. An audio-files.csv in the ZIP (Number, Type, Name, File Target) gives the order and the names of the cues; without it every audio file becomes a cue, in natural order (2 before 10). Each cue plays on the first output of this player that fits.</p>`
+      + (n ? `<label class="chk"><input type="radio" name="zmode" value="append" checked> <span>Append to the ${n} cue(s) of this player</span></label>
+             <label class="chk"><input type="radio" name="zmode" value="replace"> <span>Replace the ${n} cue(s) of this player</span></label>` : '')
+      + `<label class="chk"><input type="checkbox" id="zunl"> <span>Also add audio files that the list does not name</span></label>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', onclick: mm => mm.close(true) }] });
+  if (!await m.done) return;
+  const mode = (m.root.querySelector('input[name=zmode]:checked') || {}).value || 'append';
+  const unl = m.root.querySelector('#zunl').checked;
+  toast('Importing …');
+  try {
+    const q = `?name=${encodeURIComponent(file.name)}&mode=${mode}&append_unlisted=${unl}`;
+    const r = await rawRequest('POST', `/players/${p.id}/import-zip${q}`, file, 'application/zip');
+    if (r.status < 200 || r.status >= 300) throw new Error((r.data && r.data.error) || `Error ${r.status}`);
+    await refreshState(); refreshLibrary();
+    importZipResult(r.data);
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function importZipResult(d) {
+  const list = (title, items) => items && items.length
+    ? `<h3>${esc(title)}</h3><ul class="plist">${items.map(x => `<li translate="no">${esc(x)}</li>`).join('')}</ul>` : '';
+  const row = (label, v) => `<tr><td>${esc(label)}</td><td><b>${esc(String(v))}</b></td></tr>`;
+  modal({ title: 'Import finished',
+    html: `<table class="kv">${row('Cues added', d.cues_added)}${row('Files stored', d.files_extracted)}${d.files_reused ? row('Files that were there already', d.files_reused) : ''}${d.ignored_rows ? row('List rows without a file', d.ignored_rows) : ''}</table>`
+      + list('Files the list names but the ZIP does not hold', d.missing)
+      + list('Rows that are not audio (skipped)', d.skipped_types)
+      + (d.unlisted_appended ? '' : list('Audio files that the list does not name (not imported)', d.unlisted))
+      + list('Files that could not be used', d.failed),
+    buttons: [{ label: 'Close', value: null, cls: 'primary' }] });
+}
+
 /** A dialog that lists what is missing, changed or in conflict. Resolves with the chosen button value. */
 function problemsDialog(d, buttons) {
   const list = (title, items) => items && items.length
@@ -1595,7 +1641,7 @@ function createCard(p) {
       <button class="icon tgl lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">${ic('follow')}</button>
       <button class="icon tgl lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">${ic('loop')}</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">Auto Continue</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock" data-act="faderset" title="Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)">Fader Start</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="impzip" title="Import the audio files of a ZIP as cues; an audio-files.csv in the ZIP gives the order and the names">Import from ZIP …</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">Auto Continue</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock" data-act="faderset" title="Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)">Fader Start</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
@@ -2460,6 +2506,7 @@ async function onPlayerClick(e) {
     case 'tcset': return tcSettingsDialog(p.id);
     case 'repeat': closePMenus(); return done(call('PUT', base + '/repeat', { on: !p.repeat }));
     case 'autocont': closePMenus(); return done(call('PUT', base + '/auto-continue', { on: !p.auto_continue }));
+    case 'impzip': closePMenus(); return importZipDialog(p);
     case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
     case 'panelset': closePMenus(); return panelDialog(p);
@@ -6386,6 +6433,22 @@ const DE = {
   "Delete file?": "Datei löschen?",
   "Delete mapping": "Zuordnung löschen",
   "Delete player": "Player löschen",
+  "Import from ZIP …": "Aus ZIP importieren …",
+  "Import from ZIP": "Aus ZIP importieren",
+  "Import the audio files of a ZIP as cues; an audio-files.csv in the ZIP gives the order and the names": "Die Audiodateien eines ZIP als Cues importieren; eine audio-files.csv im ZIP gibt Reihenfolge und Namen vor",
+  "Stop the player before importing": "Player vor dem Import anhalten",
+  "The audio files are stored in a library folder named like the ZIP. An audio-files.csv in the ZIP (Number, Type, Name, File Target) gives the order and the names of the cues; without it every audio file becomes a cue, in natural order (2 before 10). Each cue plays on the first output of this player that fits.": "Die Audiodateien landen in einem Bibliotheksordner mit dem Namen des ZIP. Eine audio-files.csv im ZIP (Number, Type, Name, File Target) gibt Reihenfolge und Namen der Cues vor; ohne sie wird jede Audiodatei ein Cue, in natürlicher Reihenfolge (2 vor 10). Jeder Cue spielt auf dem ersten passenden Ausgang dieses Players.",
+  "Also add audio files that the list does not name": "Auch Audiodateien hinzufügen, die in der Liste nicht vorkommen",
+  "Importing …": "Import läuft …",
+  "Import finished": "Import abgeschlossen",
+  "Cues added": "Cues hinzugefügt",
+  "Files stored": "Dateien gespeichert",
+  "Files that were there already": "Dateien, die schon da waren",
+  "List rows without a file": "Listenzeilen ohne Datei",
+  "Files the list names but the ZIP does not hold": "Dateien, die die Liste nennt, die im ZIP aber fehlen",
+  "Rows that are not audio (skipped)": "Zeilen, die kein Audio sind (übersprungen)",
+  "Audio files that the list does not name (not imported)": "Audiodateien, die die Liste nicht nennt (nicht importiert)",
+  "Files that could not be used": "Dateien, die nicht verwendet werden konnten",
   "Delete player?": "Player löschen?",
   "Outputs of this player may be connected on the platform. Renaming changes their labels, deleting removes the senders; planned connections will not find them.": "Ausgänge dieses Players können auf der Plattform verbunden sein. Beim Umbenennen ändern sich ihre Labels, beim Löschen verschwinden die Sender; geplante Verbindungen finden sie dann nicht mehr.",
   "Delete point": "Punkt löschen",
@@ -6883,6 +6946,8 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^«(.*?)» with (.*?) cue\\(s\\) will be deleted\\.$", "«$1» mit $2 Cue(s) wird gelöscht.", ""],
   ["^«(.*?)» with (.*?) pad\\(s\\) will be deleted\\.$", "«$1» mit $2 Kachel(n) wird gelöscht.", ""],
   ["^Add player · (.*?) of (.*?): (.*?)$", "Player hinzufügen · $1 von $2: $3", "3"],
+  ["^Append to the (\\d+) cue\\(s\\) of this player$", "An die $1 Cue(s) dieses Players anhängen", ""],
+  ["^Replace the (\\d+) cue\\(s\\) of this player$", "Die $1 Cue(s) dieses Players ersetzen", ""],
   ["^Replace the current show with «(.*?)»\\? Continue\\?$", "Die aktuelle Show wird durch «$1» ersetzt. Fortfahren?", ""],
   ["^Cue «(.*?)» created with (.*?) layer\\(s\\)$", "Cue «$1» mit $2 Layer(n) angelegt", ""],
   ["^No output with at least (.*?) channels available\\.$", "Kein Ausgang mit mindestens $1 Kanälen vorhanden.", ""],

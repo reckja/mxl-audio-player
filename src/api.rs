@@ -107,6 +107,10 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players", get(get_players).post(create_player))
         .route("/players/{id}", put(rename_player).delete(delete_player))
         .route("/players/{id}/cues", put(put_cues))
+        .route(
+            "/players/{id}/import-zip",
+            post(import_zip).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/players/{id}/banks", put(put_banks))
         .route(
             "/players/{id}/timecode",
@@ -449,6 +453,203 @@ async fn put_cues(State(app): Shared, Path(id): Path<String>, Json(b): Json<Cues
         .map_err(|e| Error::Engine(e.to_string()))??;
     with_session(&app, |s| s.set_cues(&id, b.cues))?;
     ok()
+}
+
+#[derive(Deserialize)]
+struct ImportZipQuery {
+    /// Name of the ZIP file; the files go to a library folder of this name.
+    name: Option<String>,
+    /// `append` (default) or `replace` the cues the player has.
+    mode: Option<String>,
+    /// Audio files of the ZIP that the list does not name are appended too.
+    append_unlisted: Option<bool>,
+}
+
+/// «Import from ZIP»: the raw ZIP as the body. The audio files go to a library folder named
+/// after the ZIP; `audio-files.csv` (Number, Type, Name, File Target) gives the order and names
+/// of the cues, without it every audio file becomes a cue in natural order.
+async fn import_zip(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Query(q): Query<ImportZipQuery>,
+    body: Body,
+) -> Result<Response, ApiError> {
+    use http_body_util::BodyExt;
+    use tokio::io::AsyncWriteExt;
+    need_edit(&app)?;
+    let replace = match q.mode.as_deref() {
+        None | Some("append") => false,
+        Some("replace") => true,
+        Some(o) => {
+            return Err(Error::Invalid(format!("mode: {o:?} is not append or replace")).into())
+        }
+    };
+    let (old_cues, playing, outs) = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.import_context(&id)?
+    };
+    if playing {
+        return Err(Error::Conflict("stop the player before importing".into()).into());
+    }
+    let zip_path = scratch(&app, "import-zip")?;
+    let written: Result<(), String> = async {
+        let mut file = tokio::fs::File::create(&zip_path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut body = body;
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| e.to_string())?;
+            if let Some(data) = frame.data_ref() {
+                file.write_all(data).await.map_err(|e| e.to_string())?;
+            }
+        }
+        file.flush().await.map_err(|e| e.to_string())
+    }
+    .await;
+    let library = library_dir(&app);
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    let folder = crate::zip_import::folder_name(q.name.as_deref().unwrap_or("import"));
+    let append_unlisted = q.append_unlisted.unwrap_or(false);
+    let job = {
+        let (zip_path, library) = (zip_path.clone(), library.clone());
+        tokio::task::spawn_blocking(move || {
+            written?;
+            import_zip_blocking(&zip_path, &library, &clips, &folder, append_unlisted, &outs)
+        })
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?
+    };
+    let _ = tokio::fs::remove_file(&zip_path).await;
+    let done = job.map_err(Error::Invalid)?;
+    let mut cues = if replace { Vec::new() } else { old_cues };
+    let added = done.cues.len();
+    cues.extend(done.cues);
+    if let Err(e) = with_session(&app, |s| s.set_cues(&id, cues)) {
+        for p in &done.created {
+            let _ = tokio::fs::remove_file(p).await;
+        }
+        return Err(e);
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "folder": done.folder,
+        "cues_added": added,
+        "replaced": replace,
+        "files_extracted": done.created.len(),
+        "files_reused": done.reused,
+        "missing": done.plan.missing,
+        "ignored_rows": done.plan.ignored_rows,
+        "skipped_types": done.plan.skipped_types,
+        "unlisted": done.plan.unlisted,
+        "unlisted_appended": append_unlisted,
+        "failed": done.failed,
+    }))
+    .into_response())
+}
+
+struct ZipImportDone {
+    folder: String,
+    cues: Vec<CueDef>,
+    created: Vec<std::path::PathBuf>,
+    reused: usize,
+    plan: crate::zip_import::Plan,
+    failed: Vec<String>,
+}
+
+/// Scan, plan, unpack and turn the plan into cues of the player's first fitting output.
+fn import_zip_blocking(
+    zip_path: &std::path::Path,
+    library: &std::path::Path,
+    clips: &crate::session::ClipCache,
+    folder: &str,
+    append_unlisted: bool,
+    outs: &[OutputDef],
+) -> Result<ZipImportDone, String> {
+    use crate::zip_import as zi;
+    if outs.is_empty() {
+        return Err("this player has no output; add one with «Outputs» first".into());
+    }
+    let scan = zi::scan(zip_path)?;
+    let paths: Vec<String> = scan.audio.iter().map(|a| a.0.clone()).collect();
+    let plan = zi::plan(&paths, scan.rows.as_deref(), append_unlisted);
+    if plan.cues.is_empty() {
+        return Err(if scan.audio.is_empty() {
+            "the ZIP holds no audio file".into()
+        } else {
+            "the list names no file of the ZIP".into()
+        });
+    }
+    if plan.cues.len() > crate::session::MAX_CUES {
+        return Err(format!("more than {} cues", crate::session::MAX_CUES));
+    }
+    let mut wanted: Vec<(usize, String)> = Vec::new();
+    for (_, p) in &plan.cues {
+        if !wanted.iter().any(|w| &w.1 == p) {
+            if let Some(a) = scan.audio.iter().find(|a| &a.0 == p) {
+                wanted.push((a.1, p.clone()));
+            }
+        }
+    }
+    let ex = zi::extract(zip_path, library, folder, &wanted)?;
+    let mut cues = Vec::new();
+    let mut failed = Vec::new();
+    for (name, p) in &plan.cues {
+        let lib_name = ex
+            .names
+            .iter()
+            .find(|n| &n.0 == p)
+            .map(|n| n.1.clone())
+            .unwrap_or_default();
+        let clip = match clips.load(&lib_name) {
+            Ok(c) => c,
+            Err(e) => {
+                failed.push(format!("{p}: {e}"));
+                continue;
+            }
+        };
+        let out = outs
+            .iter()
+            .find(|o| o.channels == clip.channels)
+            .or_else(|| outs.iter().find(|o| o.channels >= clip.channels));
+        let Some(out) = out else {
+            failed.push(format!("{p}: no output with {} channels", clip.channels));
+            continue;
+        };
+        // a mono file on a stereo output plays on both sides
+        let channels = if clip.channels == 1 && out.channels == 2 {
+            json!([0, 0])
+        } else {
+            Value::Null
+        };
+        let mut layer = json!({ "file": lib_name, "output": out.key, "gain": 1.0, "mute": false });
+        if !channels.is_null() {
+            layer["channels"] = channels;
+        }
+        let layer: crate::session::LayerDef =
+            serde_json::from_value(layer).map_err(|e| e.to_string())?;
+        cues.push(CueDef {
+            name: name.clone(),
+            layers: vec![layer],
+            ..Default::default()
+        });
+    }
+    if cues.is_empty() {
+        for p in &ex.created {
+            let _ = std::fs::remove_file(p);
+        }
+        return Err(format!("no file could be used: {}", failed.join("; ")));
+    }
+    Ok(ZipImportDone {
+        folder: folder.to_string(),
+        cues,
+        created: ex.created,
+        reused: ex.reused,
+        plan,
+        failed,
+    })
 }
 
 /// Set the timecode (generator, LTC output, frame rate, start label, mode) of a player.
@@ -2172,6 +2373,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/outputs": { "get": op("Outputs", false), "put": op("Apply: {outputs:[{key,label,channels}]}", true) },
             "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall|stream}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
+            "/api/v1/players/{id}/import-zip": { "post": op("Import from ZIP (raw ZIP as the body; query name=<zip file name>, mode=append|replace, append_unlisted=true|false): audio files go to a library folder named after the ZIP, audio-files.csv (Number, Type, Name, File Target) gives the order and names of the cues (without it: natural file order); one cue per row on the first fitting output of the player; answers {cues_added, files_extracted, files_reused, missing, ignored_rows, skipped_types, unlisted, failed}; edit mode, player stopped", true), "parameters": id },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
@@ -4168,6 +4370,157 @@ mod show_api_tests {
             show["players"][0]["cues"][0]["layers"][0]["file"],
             "long-2.wav"
         );
+    }
+
+    async fn stereo_out(app: &Arc<AppState>) {
+        let (st, b) = call(
+            app,
+            "PUT",
+            "/api/v1/outputs",
+            json!({"outputs":[{"key":"main","player":"p1","kind":"stereo"}]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+
+    fn zip_bytes(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (n, d) in entries {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(d).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    #[tokio::test]
+    async fn import_from_zip_follows_the_list() {
+        let (app, dir) = app(None);
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        stereo_out(&app).await;
+        let csv = "Number,Type,Name,File Target\n\
+                   1,audio,\"Opener, loud\",audio/b.wav\n\
+                   ,section,Break,\n\
+                   2,video,Clip,clip.mp4\n\
+                   3,audio,Again,audio/b.wav\n\
+                   4,audio,Lost,audio/zz.wav\n\
+                   5,audio,Third,audio/a10.wav\n";
+        let zip = zip_bytes(&[
+            ("audio-files.csv", csv.as_bytes().to_vec()),
+            ("audio/b.wav", wav_bytes(480, 0.1)),
+            ("audio/a10.wav", wav_bytes(480, 0.2)),
+            ("audio/a2.wav", wav_bytes(480, 0.3)),
+        ]);
+        let url = "/api/v1/players/p1/import-zip?name=My%20Show.zip";
+        let (st, _, body) = raw(&app, "POST", url, &[], zip.clone()).await;
+        let r: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(st, StatusCode::OK, "{r}");
+        assert_eq!(r["cues_added"], 3);
+        assert_eq!(r["files_extracted"], 2);
+        assert_eq!(r["missing"], json!(["audio/zz.wav"]));
+        assert_eq!(r["ignored_rows"], 1);
+        assert_eq!(r["skipped_types"], json!(["video"]));
+        assert_eq!(r["unlisted"], json!(["a2.wav"]));
+        assert!(dir.path().join("My Show/b.wav").exists());
+        assert!(!dir.path().join("My Show/a2.wav").exists());
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        let cues = &show["players"][0]["cues"];
+        let names: Vec<&str> = cues
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Opener, loud", "Again", "Third"]);
+        assert_eq!(cues[0]["layers"][0]["file"], "My Show/b.wav");
+        assert_eq!(cues[0]["layers"][0]["channels"], json!([0, 0]));
+        // append once more: the files are reused, the cues are added
+        let (st, _, body) = raw(
+            &app,
+            "POST",
+            &format!("{url}&append_unlisted=true"),
+            &[],
+            zip.clone(),
+        )
+        .await;
+        let r: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(st, StatusCode::OK, "{r}");
+        assert_eq!(r["cues_added"], 4);
+        assert_eq!(r["files_reused"], 2);
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        assert_eq!(show["players"][0]["cues"].as_array().unwrap().len(), 7);
+        // replace
+        let (st, _, _) = raw(&app, "POST", &format!("{url}&mode=replace"), &[], zip).await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        assert_eq!(show["players"][0]["cues"].as_array().unwrap().len(), 3);
+        // nothing is left in the scratch directory
+        let left = std::fs::read_dir(dir.path().join(".uploads"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0);
+    }
+
+    #[tokio::test]
+    async fn import_from_zip_without_a_list_sorts_naturally_and_refuses_bad_zips() {
+        let (app, dir) = app(None);
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        stereo_out(&app).await;
+        let zip = zip_bytes(&[
+            ("pack/10 last.wav", wav_bytes(480, 0.1)),
+            ("pack/2 first.wav", wav_bytes(480, 0.1)),
+            ("pack/notes.txt", b"x".to_vec()),
+        ]);
+        let url = "/api/v1/players/p1/import-zip?name=pack.zip";
+        let (st, _, body) = raw(&app, "POST", url, &[], zip).await;
+        assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let (_, show) = call(&app, "GET", "/api/v1/show", Value::Null, None).await;
+        let cues = &show["players"][0]["cues"];
+        assert_eq!(cues[0]["name"], "2 first");
+        assert_eq!(cues[1]["name"], "10 last");
+        assert_eq!(cues[0]["layers"][0]["file"], "pack/2 first.wav");
+        // a path that leaves the folder: refused, nothing written
+        let evil = zip_bytes(&[("../evil.wav", wav_bytes(480, 0.1))]);
+        let (st, _, _) = raw(&app, "POST", url, &[], evil).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(!dir.path().parent().unwrap().join("evil.wav").exists());
+        // not a ZIP, no audio, unknown player, show mode
+        let (st, _, _) = raw(&app, "POST", url, &[], b"nope".to_vec()).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let empty = zip_bytes(&[("a.txt", b"x".to_vec())]);
+        let (st, _, _) = raw(&app, "POST", url, &[], empty).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, _) = raw(
+            &app,
+            "POST",
+            "/api/v1/players/nope/import-zip",
+            &[],
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _, _) = raw(&app, "POST", &format!("{url}&mode=x"), &[], Vec::new()).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _, _) = raw(&app, "POST", url, &[], Vec::new()).await;
+        assert_eq!(st, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

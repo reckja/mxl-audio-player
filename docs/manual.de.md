@@ -88,6 +88,21 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 
 ![Cue-Popup mit geöffnetem Bereich Erweitert](screenshots/cue-popup.png)
 
+### Aus ZIP importieren
+
+Das ⋮-Menü eines Cue-List-Players hat **Aus ZIP importieren …** (Edit-Modus, Player angehalten). ZIP wählen: Die Audiodateien landen in einem Bibliotheksordner mit dem Namen des ZIP (ein einzelner äusserer Ordner im ZIP entfällt; gleiche Dateien mit gleichem Inhalt werden wiederverwendet, anderer Inhalt bekommt einen freien Namen). Die Cues werden an die Liste angehängt oder ersetzen sie; ein Schalter nimmt auch Audiodateien auf, die die Liste nicht nennt.
+
+Eine optionale `audio-files.csv` im ZIP gibt Reihenfolge und Namen vor:
+
+```
+Number,Type,Name,File Target
+1,audio,Intro,audio/intro.wav
+,section,Pause,
+2,audio,"Song, live",audio/song.wav
+```
+
+Pro Zeile mit Datei ein Cue, benannt nach `Name` (leer: Dateiname). Zeilen ohne Dateiziel und Zeilen, deren `Type` nicht `audio` ist, werden übersprungen; dieselbe Datei in mehreren Zeilen wird einmal gespeichert und von jedem Cue benutzt. Das Ziel wird über den Pfad gefunden, ohne Gross-/Kleinschreibung, über das Pfadende oder den Dateinamen; Namen, die das ZIP nicht enthält, stehen im Ergebnis. Ohne CSV wird jede Audiodatei ein Cue, in natürlicher Reihenfolge (`2 …` vor `10 …`). Jeder Cue spielt auf dem ersten passenden Ausgang des Players; eine Mono-Datei auf einem Stereo-Ausgang spielt auf beiden Seiten. Danach zeigt eine Übersicht, was hinzukam und was ausgelassen wurde. Dasselbe gibt es als `POST /api/v1/players/{id}/import-zip` (siehe API-Dokument).
+
 ### Was am Ende eines Cues passiert
 
 Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue: **Vor diesem Cue** (sofort starten oder auf dem nächsten Beat, Takt oder Marker des laufenden Cues), **Nach diesem Cue**, «Bei Stopp von Hand: weiter mit dem nächsten Cue», **Solo** und **Loop**. Zu den bisherigen Symbolen kommen ein Pfeil nach unten («Bei Stopp von Hand weiter mit dem nächsten Cue»), ein Stoppzeichen («Stopp: der nächste Cue wartet auf GO») und ein Raster (Start auf Beat, Takt oder Marker). Ein Cue mit lauter Standardwerten zeigt kein Symbol. **Timecode-Start** steht oben neben «Cue löschen».
