@@ -173,6 +173,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/widget/{id}", get(crate::widgets::page))
         .route("/player/{id}", get(crate::pages::page))
         .route("/player/{id}/login", post(crate::pages::login))
+        .merge(crate::manual::routes())
         .route("/livez", get(livez))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))

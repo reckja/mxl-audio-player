@@ -976,6 +976,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg><span class="bl">Waveform</span></button>
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
     <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 12v6" /> <path d="m15 15-3-3-3 3" /></svg><span class="bl">Load show</span></button>
+    <button id="btnManual" title="Open the manual in a new tab"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M12 7v14" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></svg><span class="bl">Manual</span></button>
     <input type="file" id="showFile" accept="application/json,.json,application/zip,.zip" hidden>
     <div class="seg" id="themeSwitch" role="group" aria-label="Theme">
       <button data-th="auto" aria-pressed="true" title="Theme: follow the system setting"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg><span class="tl">Auto</span></button>
@@ -1531,6 +1532,7 @@ $('#btnShowExport').addEventListener('click', async () => {
   if (choice === 'zip') downloadUrl('/api/v1/config/package', `show-${dateStamp()}.zip`);
 });
 $('#btnShowImport').addEventListener('click', () => $('#showFile').click());
+$('#btnManual').addEventListener('click', () => window.open('/manual?lang=' + lang, '_blank', 'noopener'));
 
 /** Raw request with a body (JSON text or a file): the token is asked for on 401. Resolves {status, data}. */
 async function rawRequest(method, path, body, contentType) {
@@ -6417,6 +6419,8 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "Manual": "Handbuch",
+  "Open the manual in a new tab": "Handbuch in einem neuen Tab öffnen",
   "Beat grid (for steady recorded music, not live music)": "Beat-Raster (für gleichmässige Studioaufnahmen, nicht für Livemusik)",
   "Tempo (bpm)": "Tempo (bpm)",
   "Other candidates:": "Weitere Kandidaten:",

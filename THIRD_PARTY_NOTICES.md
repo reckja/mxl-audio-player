@@ -14,6 +14,7 @@ Every third-party library that ends up in the image is listed here with its lice
 | MediaMTX (bluenviron) | v1.20.1, binary in the image | MIT | RTSP to WHEP for the preview (not linked, separate process) |
 | symphonia | 0.5 | MPL-2.0 | Decoding FLAC, MP3, AAC (m4a) and Ogg Vorbis; used unmodified as a library. Note: AAC and MP3 are patent-encumbered formats in some countries; check what applies to you before you ship |
 | ureq, rustls, rustls-pki-types, webpki-roots | 2.12, see Cargo.lock | MIT or Apache-2.0 (ureq, rustls, rustls-pki-types); CDLA-Permissive-2.0 (webpki-roots, root certificate data) | HTTP and HTTPS client of the stream player |
+| pulldown-cmark | 0.13 | MIT | renders the built-in manual (`/manual`) from Markdown to HTML |
 | pbkdf2 | 0.12 | MIT or Apache-2.0 | password hash of the own player pages |
 | sha2, zip, tokio-util | see Cargo.lock | MIT or Apache-2.0 | SHA-256 of library files, ZIP packages, streaming files in HTTP responses |
 | Lucide icons (lucide-static 1.91.0, https://lucide.dev) | 1.91.0 | ISC | the icons of the header buttons, copied as inline SVG into `web/index.html` (copyright Lucide Icons and Contributors; the licence text is below) |

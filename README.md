@@ -77,6 +77,8 @@ The editor with a beat grid and markers of the file (and «Export …» for a re
 
 ![Export dialog](docs/screenshots/export-dialog.png)
 
+The manual is built in: the «Manual» button in the header opens it in a new tab (`/manual`, print it to get a PDF).
+
 The cartwall menu holds bank, grid size and fullscreen, and the Controls dialog shows where RTP-MIDI and OSC listen:
 
 ![Cartwall menu](docs/screenshots/cartwall-menu.png)
