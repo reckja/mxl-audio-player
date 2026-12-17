@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 
 use mxl_audio_player::api;
+use mxl_audio_player::asrun;
 use mxl_audio_player::config::{Config, MXL_REVISION};
 use mxl_audio_player::control_in;
 use mxl_audio_player::engine::{Engine, EngineConfig};
@@ -38,11 +39,17 @@ fn fail(code: u8, message: impl std::fmt::Display) -> ExitCode {
 const RUNTIME_GRACE: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    {
+        use tracing_subscriber::prelude::*;
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "info".into()),
+            )
+            .with(tracing_subscriber::fmt::layer())
+            .with(asrun::RingLayer)
+            .init();
+    }
     if std::env::args().any(|a| a == "--version") {
         println!("mxl-audio-player {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
@@ -315,6 +322,11 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
     node.start_registration();
     tokio::spawn(nmos_server.run());
 
+    let asrun = asrun::AsRun::new(&config.state_dir);
+    session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_asrun(asrun.clone());
     let app = Arc::new(AppState {
         shared,
         node: Some(node.clone()),
@@ -338,6 +350,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         viewers: Default::default(),
         faders: Default::default(),
         control: Default::default(),
+        asrun: asrun.clone(),
     });
     // Fader Start: the players that listen to an IS-07 event source
     {

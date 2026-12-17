@@ -315,6 +315,14 @@ body.learning #learnBar{display:flex}
 .mrow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:13px}
 .chk{flex-direction:row!important;display:flex;gap:8px;align-items:center}
 table.kv td{padding:2px 14px 2px 0}
+.logtbl{width:100%;border-collapse:collapse;font-size:13px}
+.logtbl th{position:sticky;top:0;background:var(--raised);text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line2)}
+.logtbl td{padding:3px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.logtbl th,.logtbl td.mono{white-space:nowrap}
+.logbox{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0}
+.logfilter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.logfilter label{display:flex;flex-direction:row;gap:6px;align-items:center}
+.logwarn{color:var(--warn);font-weight:600;margin:6px 0}
 .memtag{display:inline-flex;color:var(--dim)}
 .memtag[hidden]{display:none}
 .memtag svg{width:16px;height:16px}
@@ -958,6 +966,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <input type="range" id="monVol" min="0" max="100" step="1" value="100" hidden title="Volume of the monitor in this browser (it does not change what the players send to the outputs)" aria-label="Monitor volume">
     <span id="monCount" hidden title="Browsers currently listening live"></span>
     <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M10 13v4" /> <path d="M14 13v4" /> <path d="M18 13v4" /> <path d="M2 13h20" /> <path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z" /> <path d="M6 13v4" /></svg><span class="bl">Learn</span></button>
+    <button id="btnLog" title="As-run log: which cues played and when; settings, download, delete"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg><span class="bl">Log</span></button>
     <button id="btnControls" title="MIDI and keyboard assignments"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Controls</span></button>
     <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg><span class="bl">Waveform</span></button>
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
@@ -1100,11 +1109,14 @@ function askToken() {
 }
 
 /** JSON API call. Throws Error(message). Non-GET calls carry the token; a 401 asks for it. */
+/** What triggered the calls made right now: `ui` (a click), or `midi`, `osc`, `key` while a learned control runs. */
+let triggerSrc = 'ui';
 async function api(method, path, body) {
   for (let attempt = 0; ; attempt++) {
     const headers = {};
     const opts = { method, headers };
     if (method !== 'GET' && token) headers.Authorization = 'Bearer ' + token;
+    if (method !== 'GET') headers['X-Source'] = triggerSrc;   // what pressed it: the as-run log says so
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     let res;
     try { res = await fetch('/api/v1' + path, opts); }
@@ -1534,6 +1546,87 @@ async function rawRequest(method, path, body, contentType) {
     return { status: res.status, data };
   }
 }
+
+/* ---- As-run log ---- */
+const LOGLEVEL = { start: 'Started', stop: 'Stopped by hand', end: 'Ended', panic: 'Panic' };
+const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+function logDownload(q, name) {
+  const a = document.createElement('a');
+  a.href = '/api/v1/log?' + q; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+
+async function logDialog() {
+  const [st, set] = await Promise.all([api('GET', '/log/status').catch(() => null), api('GET', '/log/settings').catch(() => null)]);
+  if (!st || !set) { toast('The log cannot be read', 'err'); return; }
+  const today = ymd(new Date());
+  const m = modal({ title: 'As-run log', cls: 'wide',
+    html: `<p class="small">Which cue of which player started and ended, when and by what. Off by default. One file per day in the state folder (log/); old days are removed by the settings below, so the log cannot fill the disk. It is not part of the saved show.</p>
+      <div id="lgState"></div>
+      <label class="setrow"><span>Record the log</span><input type="checkbox" id="lgOn"></label>
+      <label class="setrow"><span>Keep days (0 = until the size limit removes them)</span><input type="number" id="lgDays" min="0" max="3650" step="1" style="width:90px"></label>
+      <label class="setrow"><span>Size limit in MB (the oldest days go first)</span><input type="number" id="lgMax" min="1" max="10240" step="1" style="width:90px"></label>
+      <label class="setrow"><span>Stop writing when less than this many MB are free on the disk (0 = no check)</span><input type="number" id="lgFree" min="0" max="102400" step="10" style="width:90px"></label>
+      <div class="dbtns" style="justify-content:flex-start;gap:8px;flex-wrap:wrap;margin:6px 0 10px">
+        <button class="lock" id="lgSave">Save settings</button>
+        <button id="lgDlToday">Download today (CSV)</button><button id="lgDl7">Download 7 days (CSV)</button><button id="lgDlAll">Download all (CSV)</button><button id="lgDlJson">Download all (JSON)</button>
+        <button class="lock danger" id="lgDel">Delete the log …</button><button id="lgWarn">Warnings and errors …</button></div>
+      <div class="logfilter"><label>Player <select id="lgPlayer"><option value="">All players</option>${S.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+        <label>From <input type="date" id="lgFrom" value="${today}"></label><label>To <input type="date" id="lgTo" value="${today}"></label><button id="lgLoad">Show</button><span class="small" id="lgCount"></span></div>
+      <div class="logbox"><table class="logtbl"><thead><tr><th>Time</th><th>Timecode</th><th>Player</th><th>Cue</th><th>Event</th><th>By</th><th>Files</th></tr></thead><tbody id="lgRows"></tbody></table></div>`,
+    buttons: [{ label: 'Close', cls: 'primary', value: null }] });
+  const $$ = sel => $(sel, m.root);
+  const paintState = (st, set) => {
+    const mb = n => (n / 1048576).toFixed(n < 10485760 ? 2 : 1);
+    $$('#lgOn').checked = !!set.enabled; $$('#lgDays').value = set.retention_days; $$('#lgMax').value = set.max_mb; $$('#lgFree').value = set.min_free_mb;
+    $$('#lgState').innerHTML = `<p class="small"><span>${set.enabled ? 'Recording.' : 'Not recording.'}</span> <span>${st.entries} entries in ${st.files} file(s), ${esc(mb(st.bytes))} MB.</span>${st.oldest ? ` <span>From ${esc(st.oldest)} to ${esc(st.newest)}.</span>` : ''}${st.free_bytes != null ? ` <span>Free on the disk: ${esc(mb(st.free_bytes))} MB.</span>` : ''}</p>`
+      + (st.paused ? `<p class="logwarn">The log stopped writing: ${esc(st.paused)}</p>` : '');
+  };
+  paintState(st, set);
+  async function load() {
+    const q = new URLSearchParams({ from: $$('#lgFrom').value || today, to: $$('#lgTo').value || today, limit: '2000' });
+    if ($$('#lgPlayer').value) q.set('player', $$('#lgPlayer').value);
+    let r; try { r = await api('GET', '/log?' + q); } catch (e) { toast(e.message, 'err'); return; }
+    const ev = r.events.slice().reverse().slice(0, 500);
+    $$('#lgRows').innerHTML = ev.map(e => `<tr><td class="mono">${esc(e.local)}</td><td class="mono">${esc(e.tc || '')}</td><td>${esc(e.player_name)}</td><td>${esc(e.cue)} ${esc(e.cue_name)}</td><td>${esc(tr(LOGLEVEL[e.event] || e.event))}</td><td translate="no">${esc(e.source)}</td><td class="small" translate="no">${esc((e.files || []).join(', '))}</td></tr>`).join('');
+    txt($$('#lgCount'), `${r.events.length}${r.truncated ? '+' : ''} entries, newest first${r.events.length > 500 ? ' (the first 500 are shown, download for all)' : ''}`);
+  }
+  $$('#lgLoad').onclick = load;
+  $$('#lgSave').onclick = async () => {
+    const body = { enabled: $$('#lgOn').checked, retention_days: +$$('#lgDays').value, max_mb: +$$('#lgMax').value, min_free_mb: +$$('#lgFree').value };
+    const r = await call('PUT', '/log/settings', body);
+    if (!r) return;
+    toast('Log settings saved', 'ok');
+    const [st2, set2] = await Promise.all([api('GET', '/log/status'), api('GET', '/log/settings')]);
+    paintState(st2, set2);
+  };
+  $$('#lgDlToday').onclick = () => logDownload(`from=${today}&to=${today}&format=csv`, 'as-run-log.csv');
+  $$('#lgDl7').onclick = () => { const d = new Date(); d.setDate(d.getDate() - 6); logDownload(`from=${ymd(d)}&to=${today}&format=csv`, 'as-run-log.csv'); };
+  $$('#lgDlAll').onclick = () => logDownload('from=2000-01-01&format=csv', 'as-run-log.csv');
+  $$('#lgDlJson').onclick = () => logDownload('from=2000-01-01&format=json&download=true', 'as-run-log.json');
+  $$('#lgDel').onclick = async () => {
+    if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
+    if (!await ask('Delete the log?', 'All days of the log are deleted. This cannot be undone. Download it first if you need it.', 'Delete', 'danger')) return;
+    const r = await call('DELETE', '/log');
+    if (!r) return;
+    toast('Log deleted', 'ok');
+    const [st2, set2] = await Promise.all([api('GET', '/log/status'), api('GET', '/log/settings')]);
+    paintState(st2, set2); load();
+  };
+  $$('#lgWarn').onclick = logProblemsDialog;
+  applyLocks(m.root);
+  load();
+}
+
+async function logProblemsDialog() {
+  let r; try { r = await api('GET', '/log/events'); } catch (e) { toast(e.message, 'err'); return; }
+  const ev = r.events.slice().reverse();
+  modal({ title: 'Warnings and errors', cls: 'wide',
+    html: `<p class="small">The last warnings and errors of the program (kept in memory, gone after a restart), newest first.</p>`
+      + (ev.length ? `<div class="logbox"><table class="logtbl"><thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead><tbody>${ev.map(e => `<tr><td class="mono">${esc(e.local)}</td><td>${esc(e.level)}</td><td translate="no">${esc(e.message)} <span class="small">${esc(e.target)}</span></td></tr>`).join('')}</tbody></table></div>` : '<p>No warnings or errors since the start.</p>'),
+    buttons: [{ label: 'Close', cls: 'primary', value: null }] });
+}
+$('#btnLog').addEventListener('click', () => logDialog());
 
 /* ---- Save memory (cue-list player) ---- */
 async function saveMemoryDialog(p) {
@@ -5975,7 +6068,8 @@ const Controls = (() => {
       if (!sameControl(m.control, control)) continue;
       if (isLevel(m.target) && control.type === 'note') continue;
       // a CC button (127 on, 0 off) works as press and release for pads
-      run(m.target, control.type === 'cc' && m.target.kind === 'pad' ? { press: v.value >= 0.5, value: v.value } : v);
+      triggerSrc = control.type === 'key' ? 'key' : 'midi';
+      try { run(m.target, control.type === 'cc' && m.target.kind === 'pad' ? { press: v.value >= 0.5, value: v.value } : v); } finally { triggerSrc = 'ui'; }
     }
   }
 
@@ -6457,6 +6551,46 @@ const DE = {
   "Delete file?": "Datei löschen?",
   "Delete mapping": "Zuordnung löschen",
   "Delete player": "Player löschen",
+  "Which cue of which player started and ended, when and by what. Off by default. One file per day in the state folder (log/); old days are removed by the settings below, so the log cannot fill the disk. It is not part of the saved show.": "Welcher Cue welches Players wann und wodurch gestartet und beendet wurde. Standardmässig aus. Eine Datei pro Tag im State-Ordner (log/); alte Tage werden nach den Einstellungen unten entfernt, das Protokoll kann den Datenträger also nicht füllen. Es gehört nicht zur gespeicherten Show.",
+  "As-run log": "Sendeprotokoll",
+  "As-run log: which cues played and when; settings, download, delete": "Sendeprotokoll: welche Cues wann liefen; Einstellungen, Download, Löschen",
+  "Log": "Protokoll",
+  "Record the log": "Protokoll aufzeichnen",
+  "Keep days (0 = until the size limit removes them)": "Tage behalten (0 = bis die Grössenbegrenzung sie entfernt)",
+  "Size limit in MB (the oldest days go first)": "Grössenlimit in MB (die ältesten Tage gehen zuerst)",
+  "Stop writing when less than this many MB are free on the disk (0 = no check)": "Schreiben stoppen, wenn weniger als so viele MB auf dem Datenträger frei sind (0 = keine Prüfung)",
+  "Save settings": "Einstellungen speichern",
+  "Download today (CSV)": "Heute herunterladen (CSV)",
+  "Download 7 days (CSV)": "7 Tage herunterladen (CSV)",
+  "Download all (CSV)": "Alles herunterladen (CSV)",
+  "Download all (JSON)": "Alles herunterladen (JSON)",
+  "Delete the log …": "Protokoll löschen …",
+  "Warnings and errors …": "Warnungen und Fehler …",
+  "Warnings and errors": "Warnungen und Fehler",
+  "All players": "Alle Player",
+  "Player": "Player",
+  "From": "Von",
+  "To": "Bis",
+  "Show": "Anzeigen",
+  "Time": "Zeit",
+  "Cue": "Cue",
+  "Event": "Ereignis",
+  "By": "Von",
+  "Files": "Dateien",
+  "Started": "Gestartet",
+  "Stopped by hand": "Von Hand gestoppt",
+  "Ended": "Beendet",
+  "Panic": "Panic",
+  "The log cannot be read": "Das Protokoll kann nicht gelesen werden",
+  "Log settings saved": "Protokoll-Einstellungen gespeichert",
+  "Log deleted": "Protokoll gelöscht",
+  "Delete the log?": "Protokoll löschen?",
+  "All days of the log are deleted. This cannot be undone. Download it first if you need it.": "Alle Tage des Protokolls werden gelöscht. Das lässt sich nicht rückgängig machen. Zuerst herunterladen, falls nötig.",
+  "Recording.": "Aufzeichnung läuft.",
+  "Not recording.": "Keine Aufzeichnung.",
+  "The last warnings and errors of the program (kept in memory, gone after a restart), newest first.": "Die letzten Warnungen und Fehler des Programms (im Speicher, nach einem Neustart weg), neueste zuerst.",
+  "No warnings or errors since the start.": "Seit dem Start keine Warnungen oder Fehler.",
+  "Message": "Meldung",
   "Save memory …": "Speicher sparen …",
   "Save memory": "Speicher sparen",
   "Save memory: in Show mode only the cues near the standby are kept in memory": "Speicher sparen: Im Show-Modus bleiben nur die Cues in der Nähe des Standby im Speicher",
@@ -6946,6 +7080,12 @@ const DE = {
   "Downmix applied": "Downmix angewendet",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
+  ["^(\\d+) entries in (\\d+) file\\(s\\), (.*) MB\\.$", "$1 Einträge in $2 Datei(en), $3 MB.", ""],
+  ["^From (.*) to (.*)\\.$", "Von $1 bis $2.", ""],
+  ["^Free on the disk: (.*) MB\\.$", "Frei auf dem Datenträger: $1 MB.", ""],
+  ["^The log stopped writing: (.*)$", "Das Protokoll schreibt nicht mehr: $1", ""],
+  ["^(.*) entries, newest first$", "$1 Einträge, neueste zuerst", ""],
+  ["^(.*) entries, newest first \\(the first 500 are shown, download for all\\)$", "$1 Einträge, neueste zuerst (die ersten 500 werden angezeigt, für alle herunterladen)", ""],
   ["^Estimate: (.*) bpm, first beat at (.*)\\. Only an estimate: check it by ear and correct it\\.$", "Schätzung: $1 bpm, erster Schlag bei $2. Nur eine Schätzung: nach Gehör prüfen und korrigieren.", ""],
   ["^(\\d+) taps: (.*) bpm\\. Put the first beat with «At cursor»\\.$", "$1 Taps: $2 bpm. Den ersten Schlag mit «Am Cursor» setzen.", ""],
   ["^Detect: (.*)$", "Erkennen: $1", ""],

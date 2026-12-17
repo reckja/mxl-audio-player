@@ -135,7 +135,12 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/next", post(next))
         .route("/players/{id}/prev", post(prev))
         .route("/players/{id}/cues/{cue}/layers/{layer}", put(set_layer))
+        .route("/log", get(get_log).delete(delete_log))
+        .route("/log/settings", get(get_log_settings).put(put_log_settings))
+        .route("/log/status", get(get_log_status))
+        .route("/log/events", get(get_log_events))
         .layer(middleware::from_fn_with_state(state, auth))
+        .layer(middleware::from_fn(source_label))
 }
 
 /// Constant-time comparison, so the token does not leak through timing.
@@ -167,6 +172,40 @@ async fn auth(State(app): Shared, req: Request, next: Next) -> Response {
     }
 }
 
+tokio::task_local! {
+    /// What triggered the request that runs now (header `X-Source`), for the as-run log.
+    static SOURCE: String;
+}
+
+/// The label from the header `X-Source`: letters, digits, `-` and `_`, 16 at most; without one
+/// (or an unusable one) the call is `api`. The web UI sends `ui`, `midi`, `osc` or `key`.
+fn source_label_of(v: Option<&str>) -> String {
+    let clean: String = v
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(16)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if clean.is_empty() {
+        "api".into()
+    } else {
+        clean
+    }
+}
+
+async fn source_label(req: Request, next: Next) -> Response {
+    let label = source_label_of(req.headers().get("x-source").and_then(|v| v.to_str().ok()));
+    SOURCE.scope(label, next.run(req)).await
+}
+
+fn current_source() -> String {
+    SOURCE
+        .try_with(|s| s.clone())
+        .unwrap_or_else(|_| "api".into())
+}
+
 /// Run `f` on the session; afterwards tell the WebSocket clients.
 fn with_session<T>(
     app: &AppState,
@@ -174,6 +213,7 @@ fn with_session<T>(
 ) -> Result<T, ApiError> {
     let r = {
         let mut s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.set_source(&current_source());
         f(&mut s)
     };
     if r.is_ok() {
@@ -671,6 +711,147 @@ fn import_zip_blocking(
         plan,
         failed,
     })
+}
+
+// ---- As-run log ---------------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct LogQuery {
+    /// `YYYY-MM-DD` (local day), `YYYY-MM-DDTHH:MM:SSZ` or Unix time; default: today.
+    from: Option<String>,
+    to: Option<String>,
+    player: Option<String>,
+    /// `json` (default) or `csv`.
+    format: Option<String>,
+    limit: Option<usize>,
+    /// Ask the browser to save the answer as a file.
+    download: Option<bool>,
+}
+
+/// The as-run log between two points in time, also in show mode.
+async fn get_log(State(app): Shared, Query(q): Query<LogQuery>) -> Result<Response, ApiError> {
+    use crate::asrun::{csv_row, local_date, now_ms, parse_when, CSV_HEADER};
+    let csv = match q.format.as_deref() {
+        None | Some("json") => false,
+        Some("csv") => true,
+        Some(f) => return Err(Error::Invalid(format!("format: {f:?} is not json or csv")).into()),
+    };
+    let when = |v: &Option<String>, end: bool, name: &str| -> Result<Option<i64>, Error> {
+        match v.as_deref().filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(s) => parse_when(s, end)
+                .map(Some)
+                .ok_or_else(|| Error::Invalid(format!("{name}: {s:?} is not a date or time"))),
+        }
+    };
+    let today = local_date(now_ms());
+    let (from, to) = if q.from.is_none() && q.to.is_none() {
+        (parse_when(&today, false), parse_when(&today, true))
+    } else {
+        (when(&q.from, false, "from")?, when(&q.to, true, "to")?)
+    };
+    let limit = q
+        .limit
+        .unwrap_or(if csv { 1_000_000 } else { 10_000 })
+        .clamp(1, 1_000_000);
+    let player = q.player.filter(|p| !p.is_empty());
+    let log = app.asrun.clone();
+    let (events, truncated) =
+        tokio::task::spawn_blocking(move || log.read(from, to, player.as_deref(), limit))
+            .await
+            .map_err(|e| Error::Engine(e.to_string()))?;
+    if csv {
+        let mut out = String::from(CSV_HEADER);
+        out.push_str("\r\n");
+        for v in &events {
+            out.push_str(&csv_row(v));
+            out.push_str("\r\n");
+        }
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"as-run-log.csv\"".to_string(),
+                ),
+            ],
+            out,
+        )
+            .into_response());
+    }
+    let mut r = Json(json!({ "events": events, "truncated": truncated })).into_response();
+    if q.download == Some(true) {
+        r.headers_mut().insert(
+            header::CONTENT_DISPOSITION,
+            header::HeaderValue::from_static("attachment; filename=\"as-run-log.json\""),
+        );
+    }
+    Ok(r)
+}
+
+async fn get_log_settings(State(app): Shared) -> Json<Value> {
+    Json(json!(app.asrun.settings()))
+}
+
+#[derive(Deserialize)]
+struct LogSettingsBody {
+    enabled: Option<bool>,
+    retention_days: Option<u32>,
+    max_mb: Option<u64>,
+    min_free_mb: Option<u64>,
+}
+
+/// Change the as-run log settings (edit mode): on or off, days to keep, size cap, free-space limit.
+async fn put_log_settings(
+    State(app): Shared,
+    Json(b): Json<LogSettingsBody>,
+) -> Result<Json<Value>, ApiError> {
+    need_edit(&app)?;
+    let mut s = app.asrun.settings();
+    s.enabled = b.enabled.unwrap_or(s.enabled);
+    s.retention_days = b.retention_days.unwrap_or(s.retention_days);
+    s.max_mb = b.max_mb.unwrap_or(s.max_mb);
+    s.min_free_mb = b.min_free_mb.unwrap_or(s.min_free_mb);
+    app.asrun.set_settings(s).map_err(Error::Invalid)?;
+    Ok(Json(json!(s)))
+}
+
+/// Size, number of entries, oldest and newest day, free space and why the log may be stopped.
+async fn get_log_status(State(app): Shared) -> Result<Json<Value>, ApiError> {
+    let log = app.asrun.clone();
+    let v = tokio::task::spawn_blocking(move || log.status())
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct LogDelete {
+    /// Only the days before this one (`YYYY-MM-DD`); default: everything.
+    before: Option<String>,
+}
+
+/// Delete the log files (edit mode).
+async fn delete_log(
+    State(app): Shared,
+    Query(q): Query<LogDelete>,
+) -> Result<Json<Value>, ApiError> {
+    need_edit(&app)?;
+    if let Some(b) = &q.before {
+        if crate::asrun::parse_when(b, false).is_none() || b.len() != 10 {
+            return Err(Error::Invalid(format!("before: {b:?} is not YYYY-MM-DD")).into());
+        }
+    }
+    let log = app.asrun.clone();
+    let n = tokio::task::spawn_blocking(move || log.delete(q.before.as_deref()))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))?;
+    Ok(Json(json!({ "ok": true, "deleted_files": n })))
+}
+
+/// The last warnings and errors of the program (in memory, newest last).
+async fn get_log_events() -> Json<Value> {
+    Json(json!({ "events": crate::asrun::recent_problems() }))
 }
 
 /// Set the timecode (generator, LTC output, frame rate, start label, mode) of a player.
@@ -2441,6 +2622,10 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
             "/api/v1/players/{id}/import-zip": { "post": op("Import from ZIP (raw ZIP as the body; query name=<zip file name>, mode=append|replace, append_unlisted=true|false): audio files go to a library folder named after the ZIP, audio-files.csv (Number, Type, Name, File Target) gives the order and names of the cues (without it: natural file order); one cue per row on the first fitting output of the player; answers {cues_added, files_extracted, files_reused, missing, ignored_rows, skipped_types, unlisted, failed}; edit mode, player stopped", true), "parameters": id },
             "/api/v1/players/{id}/save-memory": { "put": op("«Save memory» of a cue-list player {on, window?}: in show mode only `window` cues (1 to 64, default 3: the standby cue and the ones after it) stay decoded in RAM, the next ones are decoded in the background and the ones behind are let go. A cue that is not in memory when it is started answers state `loading` and starts as soon as it is ready; state shows `loading` (cue index) and `load_error`. Edit mode", true), "parameters": id },
+            "/api/v1/log": { "get": op("As-run log (also in show mode): query from, to (YYYY-MM-DD local day, ISO time with Z or Unix time; default today), player, format=json|csv, limit, download=true; entries {t, local, ms, tc, player, player_name, cue, cue_name, files, event: start|stop|end|panic, source}; delete (edit mode): all files or ?before=YYYY-MM-DD", true), "parameters": [] },
+            "/api/v1/log/settings": { "get": op("Settings of the as-run log {enabled (default false), retention_days (30, 0 = until the size cap), max_mb (50), min_free_mb (100, 0 = no check)}; put (edit mode) changes some of them", true), "parameters": [] },
+            "/api/v1/log/status": { "get": op("Size, files, entries, oldest and newest day of the as-run log, free space, `paused` (why it stopped writing) and `dropped`", false), "parameters": [] },
+            "/api/v1/log/events": { "get": op("The last warnings and errors of the program, in memory {t, local, level, target, message}", false), "parameters": [] },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
@@ -2477,7 +2662,9 @@ pub(crate) mod tests {
     use tower::ServiceExt;
 
     pub(crate) fn app(token: Option<&str>) -> (Arc<AppState>, tempfile::TempDir) {
-        let (s, dir, _rec) = session();
+        let (mut s, dir, _rec) = session();
+        let asrun = crate::asrun::AsRun::new(&dir.path().join(".asrun-state"));
+        s.set_asrun(asrun.clone());
         let shared = s.shared();
         let app = Arc::new(AppState {
             shared,
@@ -2504,6 +2691,7 @@ pub(crate) mod tests {
             viewers: Default::default(),
             faders: Default::default(),
             control: Default::default(),
+            asrun,
         });
         (app, dir)
     }
@@ -3644,6 +3832,7 @@ mod show_api_tests {
             viewers: Default::default(),
             faders: Default::default(),
             control: Default::default(),
+            asrun: crate::asrun::AsRun::new(state.path()),
         });
         assert!(crate::state::load_show(state.path()).unwrap().is_none());
         with_session(&app, |s| s.create_player("p1", "One")).unwrap();
@@ -4685,6 +4874,227 @@ mod show_api_tests {
             app.session.lock().unwrap().clips().loaded_bytes(),
             5 * 4800 * 4
         );
+    }
+
+    #[tokio::test]
+    async fn the_as_run_log_records_through_the_api_and_can_be_read_and_deleted() {
+        let (app, _dir) = app(None);
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        stereo_out(&app).await;
+        let body = json!({"cues":[
+            {"name":"Intro, \"loud\"","layers":[{"file":"long.wav","output":"main"}]},
+            {"name":"Two","layers":[{"file":"short.wav","output":"main"}]}]});
+        call(&app, "PUT", "/api/v1/players/p1/cues", body, None).await;
+        // off by default
+        let (_, st) = call(&app, "GET", "/api/v1/log/settings", Value::Null, None).await;
+        assert_eq!(
+            st,
+            json!({"enabled":false,"retention_days":30,"max_mb":50,"min_free_mb":100})
+        );
+        raw(&app, "POST", "/api/v1/players/p1/go", &[], Vec::new()).await;
+        app.asrun.flush();
+        let (_, log) = call(&app, "GET", "/api/v1/log", Value::Null, None).await;
+        assert_eq!(
+            log["events"].as_array().unwrap().len(),
+            0,
+            "off: nothing written"
+        );
+        // bad values
+        for bad in [
+            json!({"max_mb":0}),
+            json!({"retention_days":99999}),
+            json!({"min_free_mb":u64::MAX}),
+        ] {
+            let (st, _) = call(&app, "PUT", "/api/v1/log/settings", bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
+        let (st, s) = call(
+            &app,
+            "PUT",
+            "/api/v1/log/settings",
+            json!({"enabled":true,"retention_days":7}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{s}");
+        assert_eq!(
+            (
+                s["enabled"].clone(),
+                s["retention_days"].clone(),
+                s["max_mb"].clone()
+            ),
+            (json!(true), json!(7), json!(50))
+        );
+        // a start from the UI (header), one without header, one from a console, then a stop
+        raw(&app, "POST", "/api/v1/players/p1/stop", &[], Vec::new()).await;
+        let (st0, _, b0) = raw(
+            &app,
+            "POST",
+            "/api/v1/players/p1/play",
+            &[("x-source", "UI"), ("content-type", "application/json")],
+            b"{\"cue\":0}".to_vec(),
+        )
+        .await;
+        assert_eq!(st0, StatusCode::OK, "{}", String::from_utf8_lossy(&b0));
+        raw(
+            &app,
+            "POST",
+            "/api/v1/players/p1/play",
+            &[
+                ("x-source", "console"),
+                ("content-type", "application/json"),
+            ],
+            b"{\"cue\":1}".to_vec(),
+        )
+        .await;
+        raw(
+            &app,
+            "POST",
+            "/api/v1/players/p1/go",
+            &[("x-source", "bad value!!")],
+            Vec::new(),
+        )
+        .await;
+        app.asrun.flush();
+        let (_, log) = call(&app, "GET", "/api/v1/log", Value::Null, None).await;
+        let ev = log["events"].as_array().unwrap();
+        let kinds: Vec<(String, String)> = ev
+            .iter()
+            .map(|e| {
+                (
+                    e["event"].as_str().unwrap().into(),
+                    e["source"].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+        // the stop of the cue that the first Go (log still off) had started comes first
+        assert_eq!(kinds[0], ("stop".into(), "api".into()), "{kinds:?}");
+        assert_eq!(kinds[1], ("start".into(), "ui".into()));
+        assert_eq!(kinds[2], ("start".into(), "console".into()));
+        assert_eq!(kinds[3].1, "badvalue");
+        assert_eq!(ev[1]["cue"], "1");
+        assert_eq!(ev[1]["cue_name"], "Intro, \"loud\"");
+        assert_eq!(ev[1]["files"], json!(["long.wav"]));
+        assert_eq!(ev[1]["player_name"], "One");
+        // filters
+        let (_, f) = call(&app, "GET", "/api/v1/log?player=nobody", Value::Null, None).await;
+        assert_eq!(f["events"].as_array().unwrap().len(), 0);
+        let (st, _) = call(&app, "GET", "/api/v1/log?from=garbage", Value::Null, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _) = call(&app, "GET", "/api/v1/log?format=xml", Value::Null, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (_, f) = call(
+            &app,
+            "GET",
+            "/api/v1/log?from=2000-01-01&to=2000-01-02",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(f["events"].as_array().unwrap().len(), 0);
+        let (_, f) = call(
+            &app,
+            "GET",
+            "/api/v1/log?from=2000-01-01",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert!(f["events"].as_array().unwrap().len() >= 4);
+        // CSV
+        let (st, h, csv) = raw(&app, "GET", "/api/v1/log?format=csv", &[], Vec::new()).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(h["content-type"].to_str().unwrap().starts_with("text/csv"));
+        assert!(h["content-disposition"]
+            .to_str()
+            .unwrap()
+            .contains("as-run-log.csv"));
+        let csv = String::from_utf8(csv).unwrap();
+        assert!(csv.starts_with(
+            "time_utc,time_local,timecode,player,player_name,cue,cue_name,files,event,source\r\n"
+        ));
+        assert!(csv.contains("\"Intro, \"\"loud\"\"\""), "{csv}");
+        // status
+        let (_, status) = call(&app, "GET", "/api/v1/log/status", Value::Null, None).await;
+        assert_eq!(status["files"], 1);
+        assert!(status["entries"].as_u64().unwrap() >= 4);
+        assert!(status["bytes"].as_u64().unwrap() > 0);
+        // reading works in show mode, changing does not
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(&app, "GET", "/api/v1/log", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/log/settings",
+            json!({"enabled":false}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(&app, "DELETE", "/api/v1/log", Value::Null, None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"edit"}), None).await;
+        // delete: a bad date, a day in the past (keeps today), everything
+        let (st, _) = call(
+            &app,
+            "DELETE",
+            "/api/v1/log?before=yesterday",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (_, d) = call(
+            &app,
+            "DELETE",
+            "/api/v1/log?before=2000-01-01",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(d["deleted_files"], 0);
+        let (_, d) = call(&app, "DELETE", "/api/v1/log", Value::Null, None).await;
+        assert_eq!(d["deleted_files"], 1);
+        let (_, status) = call(&app, "GET", "/api/v1/log/status", Value::Null, None).await;
+        assert_eq!(status["files"], 0);
+        // a new entry starts a new file
+        raw(&app, "POST", "/api/v1/players/p1/stop", &[], Vec::new()).await;
+        raw(
+            &app,
+            "POST",
+            "/api/v1/players/p1/play",
+            &[("content-type", "application/json")],
+            b"{\"cue\":1}".to_vec(),
+        )
+        .await;
+        app.asrun.flush();
+        let (_, status) = call(&app, "GET", "/api/v1/log/status", Value::Null, None).await;
+        assert_eq!(status["files"], 1);
+        // recent warnings and errors
+        let (st, ev) = call(&app, "GET", "/api/v1/log/events", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(ev["events"].is_array());
+    }
+
+    #[test]
+    fn the_source_label_is_cleaned() {
+        assert_eq!(source_label_of(None), "api");
+        assert_eq!(source_label_of(Some("")), "api");
+        assert_eq!(source_label_of(Some("MIDI")), "midi");
+        assert_eq!(source_label_of(Some("fader start!")), "faderstart");
+        assert_eq!(
+            source_label_of(Some("a-very-long-label-that-goes-on")),
+            "a-very-long-labe"
+        );
+        assert_eq!(source_label_of(Some("!!!")), "api");
     }
 
     #[tokio::test]
