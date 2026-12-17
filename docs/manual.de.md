@@ -102,6 +102,12 @@ Number,Type,Name,File Target
 
 Pro Zeile mit Datei ein Cue, benannt nach `Name` (leer: Dateiname). Zeilen ohne Dateiziel und Zeilen, deren `Type` nicht `audio` ist, werden übersprungen; dieselbe Datei in mehreren Zeilen wird einmal gespeichert und von jedem Cue benutzt. Das Ziel wird über den Pfad gefunden, ohne Gross-/Kleinschreibung, über das Pfadende oder den Dateinamen; Namen, die das ZIP nicht enthält, stehen im Ergebnis. Ohne CSV wird jede Audiodatei ein Cue, in natürlicher Reihenfolge (`2 …` vor `10 …`). Jeder Cue spielt auf dem ersten passenden Ausgang des Players; eine Mono-Datei auf einem Stereo-Ausgang spielt auf beiden Seiten. Danach zeigt eine Übersicht, was hinzukam und was ausgelassen wurde. Dasselbe gibt es als `POST /api/v1/players/{id}/import-zip` (siehe API-Dokument).
 
+### Speicher sparen
+
+Im Show-Modus sind alle Cues eines Players dekodiert im Speicher. Für lange Shows hat das Player-Menü (⋮) **Speicher sparen …** (Edit-Modus; standardmässig aus): Dann bleibt nur ein Fenster von Cues im Speicher, standardmässig drei (der Standby-Cue und die zwei danach; mit Repeat läuft das Fenster zum Anfang weiter), dazu die laufenden Cues und der Cue nach jedem. Während du spielst, werden die nächsten Cues im Hintergrund dekodiert und die hinter dem Fenster freigegeben. Die Prüfung beim Wechsel in den Show-Modus zählt nur das Fenster, so besteht auch eine Show, die grösser ist als der Speicher (die übrigen Dateien müssen vorhanden sein). Ein kleines Symbol auf der Player-Karte zeigt, dass die Option an ist.
+
+Springst du zu einem Cue, der noch nicht im Speicher ist, zeigt seine Zeile **Lädt …** und er startet, sobald er bereit ist; Go auf einen Cue im Fenster ändert nichts. Lässt sich eine Datei nicht dekodieren, endet das Warten und der Zustand trägt den Fehler. Player ohne die Option bleiben unberührt.
+
 ### Was am Ende eines Cues passiert
 
 Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue: **Vor diesem Cue** (sofort starten oder auf dem nächsten Beat, Takt oder Marker des laufenden Cues), **Nach diesem Cue**, «Bei Stopp von Hand: weiter mit dem nächsten Cue», **Solo** und **Loop**. Zu den bisherigen Symbolen kommen ein Pfeil nach unten («Bei Stopp von Hand weiter mit dem nächsten Cue»), ein Stoppzeichen («Stopp: der nächste Cue wartet auf GO») und ein Raster (Start auf Beat, Takt oder Marker). Ein Cue mit lauter Standardwerten zeigt kein Symbol. **Timecode-Start** steht oben neben «Cue löschen».

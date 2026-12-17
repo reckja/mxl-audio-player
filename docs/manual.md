@@ -102,6 +102,12 @@ Number,Type,Name,File Target
 
 One cue per row with a file, named by `Name` (empty: the file name). Rows without a file target and rows whose `Type` is not `audio` are skipped; the same file in several rows is stored once and used by every cue. The target is found by path, without regard to case, by the end of the path or by file name; names the ZIP does not hold are listed in the result. Without the CSV every audio file becomes a cue, in natural order (`2 …` before `10 …`). Each cue plays on the first output of the player that fits; a mono file on a stereo output plays on both sides. Afterwards a summary shows what was added and what was left out. The same is available as `POST /api/v1/players/{id}/import-zip` (see the API document).
 
+### Save memory
+
+In Show mode all cues of a player are decoded in memory. For long shows the player menu (⋮) has **Save memory …** (Edit mode; off by default): with it only a window of cues stays in memory, by default three (the standby cue and the two after it; with Repeat the window wraps round to the start), plus the running cues and the cue after each. While you play, the next cues are decoded in the background and the ones behind the window are let go. The check when you switch to Show mode counts only the window, so a show that is larger than the memory still passes (the other files must exist). A small chip on the player card shows that the option is on.
+
+If you jump to a cue that is not in memory yet, its row shows **Loading …** and it starts as soon as it is ready; with Go on a cue inside the window nothing changes. If a file cannot be decoded the wait ends and the state carries the error. Players without the option are not touched.
+
 ### What happens at the end of a cue
 
 The symbols stand at the end of the grey line of the cue. They are set in the open cue: **Before this cue** (start at once, or on the next beat, bar or marker of the running cue), **After this cue**, «When stopped by hand: continue with the next cue», **Solo** and **Loop**. Beside the existing symbols a down arrow means «continue with the next cue when stopped by hand», a stop sign means «Stop: the next cue waits for GO», and a grid means start on beat, bar or marker. A cue with all default values shows no symbol. **Timecode start** sits at the top, next to «Delete cue».
