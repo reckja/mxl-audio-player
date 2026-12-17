@@ -1863,6 +1863,64 @@ mod tests {
     }
 
     #[test]
+    fn an_edited_downmix_matrix_changes_what_the_monitor_renders() {
+        use crate::downmix::{defaults, Db};
+        let (mut core, _g) = core();
+        let _out = output(&mut core, 0, 6);
+        let rings = core.shared.take_monitor_rings().unwrap();
+        let mut ring = rings.into_iter().nth(3).unwrap();
+        // the LFE (index 3) into the left ear at 0 dB and nothing else there; right: only R
+        let mut d = defaults();
+        let off = Db(f64::NEG_INFINITY);
+        let m = d.matrices.iter_mut().find(|m| m.from == "5.1").unwrap();
+        m.gains_db[0] = vec![off, off, off, Db(0.0), off, off];
+        m.gains_db[1] = vec![off, Db(0.0), off, off, off, off];
+        d.apply(&core.shared);
+        let mut data = Vec::new();
+        for _ in 0..40 {
+            data.extend_from_slice(&[0.1f32, 0.2, 0.4, 0.9, 0.2, 0.3]);
+        }
+        let clip = Arc::new(Clip::new(6, data).unwrap());
+        core.shared.mon_on[3].store(true, Ordering::Relaxed);
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(clip, 0)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts {
+                    group: Some(3),
+                    ..PlayOpts::default()
+                },
+                quant: None,
+            },
+            0,
+        );
+        core.render(0);
+        let mut got = Vec::new();
+        while let Ok(v) = ring.pop() {
+            got.push(v);
+        }
+        assert_eq!(got.len(), COMMIT * 2);
+        assert!(
+            (got[0] - 0.9).abs() < 1e-5,
+            "left is the LFE now: {}",
+            got[0]
+        );
+        assert!((got[1] - 0.2).abs() < 1e-5, "right is R only: {}", got[1]);
+        // back to the reference: the first test's numbers again
+        defaults().apply(&core.shared);
+        core.render(COMMIT as u64);
+        let k = std::f32::consts::FRAC_1_SQRT_2;
+        let mut first = Vec::new();
+        while let Ok(v) = ring.pop() {
+            first.push(v);
+        }
+        assert!((first[0] - (0.1 + k * 0.4 + k * 0.2)).abs() < 1e-5);
+    }
+
+    #[test]
     fn a_monitored_output_gets_its_own_stereo_downmix_whoever_plays() {
         let (mut core, _g) = core();
         let _o0 = output(&mut core, 0, 6);

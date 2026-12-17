@@ -14,7 +14,7 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 | **LTC mute** | LTC stumm | Macht den Haupt-LTC-Ausgang stumm; der Timecode läuft weiter (nur vorhanden, wenn es einen Haupt-LTC gibt). Rot, solange stumm |
 | 🟢 Grüner Punkt | Verbindung | Der Browser ist mit dem Server verbunden (rot oder grau: nicht verbunden) |
 | <img src="icons/library.svg" width="20" height="20" alt=""> Bücher | Mediathek | Die Mediathek: hochladen, suchen, Dateien auf Cues und Pads ziehen |
-| <img src="icons/downmix.svg" width="20" height="20" alt=""> Zusammenlaufende Pfeile | Downmix | Stereo-Downmix für den Monitor, Preset vom Mixer importieren oder exportieren |
+| <img src="icons/downmix.svg" width="20" height="20" alt=""> Zusammenlaufende Pfeile | Downmix | Stereo-Downmix für den Monitor: Matrizen ansehen und ändern, Preset vom Mixer importieren oder exportieren |
 | <img src="icons/learn.svg" width="20" height="20" alt=""> Klaviatur | Learn | MIDI-Noten, Fader, RTP-MIDI, OSC-Nachrichten und Computertasten zuweisen: ein Bedienelement in der Oberfläche anklicken, dann eine Taste drücken oder einen Fader bewegen (Edit-Mode) |
 | <img src="icons/controls.svg" width="20" height="20" alt=""> Zahnrad | Steuerung | Sprache (EN oder DE), Liste der MIDI-, OSC- und Tastenzuweisungen, Anzeige der Netzwerk-Eingänge (RTP-MIDI, OSC), Import, Export |
 | <img src="icons/waveform.svg" width="20" height="20" alt=""> Wellenform | Wellenform | Wellenformen in den offenen Cues ein- oder ausblenden (Show-Mode) |
@@ -205,3 +205,7 @@ Ein Rahmen pro Player, in der Farbe des Players. Der obere Balken der Player-Kar
 | **Stream** | Der Pegel des eigenen Audios eines Stream-Players, vor dem Ausgang |
 | (kein Rahmen) | Ein Ausgang, den kein Player nutzt, hat kein Meter |
 | «→ Name» unter einem Ausgang | Empfänger, die mit dem Sender des Ausgangs verbunden sind (aus der NMOS-Registry), oder «nicht verbunden» |
+
+### Downmix-Matrix
+
+Der Dialog Downmix zeigt das Preset, das der Monitor nutzt, wie im Audio-Mixer: den Namen, die Wahl «Matrix von [Format] nach [stereo]» (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4) und eine Tabelle mit einer Zeile je Ausgangskanal und einer Spalte je Eingangskanal (L R C LFE Ls Rs …). Die Zellen sind Pegel in dB; **off** ist stumm. Zelle anklicken und eine Zahl von −120 bis +24 eingeben, oder `off` oder `-inf` (alles ab −120 und darunter wird off); Pfeil hoch und runter wechseln die Zeile. Zellen, die von der Referenz (ITU-R BS.775) abweichen, haben einen Rahmen, und die Zeile «Geänderte Paare» nennt die abweichenden Paare. **Anwenden** speichert und der Monitor nutzt es sofort, **Rückgängig** nimmt nicht angewendete Änderungen zurück, **Paar auf Referenz** setzt das gezeigte Paar auf die Referenz. **Exportieren** schreibt das Preset im Format des Audio-Mixers, **Importieren …** liest eines (ein Preset oder die ganzen Mixer-Einstellungen), **Zurück auf Referenz** löscht das gespeicherte Preset. Paare, die das Preset nicht enthält, nutzen die Referenz. Es ist immer nur ein Preset aktiv; aus der Referenz wird «Custom», sobald du eine Änderung anwendest. Der Monitor nutzt die Matrizen nach Stereo.

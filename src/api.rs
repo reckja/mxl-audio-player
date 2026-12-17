@@ -86,6 +86,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/downmix",
             get(get_downmix).put(put_downmix).delete(delete_downmix),
         )
+        .route("/downmix/reference", get(get_downmix_reference))
         .route("/config/export", get(config_export))
         .route("/config/import", post(config_import))
         .route("/config/package", get(package_export).post(package_import))
@@ -1250,6 +1251,11 @@ async fn get_downmix(State(app): Shared) -> Json<Value> {
     Json(serde_json::to_value(stored_downmix(&app)).unwrap_or_default())
 }
 
+/// The reference preset (ITU-R BS.775), whatever is stored: the Downmix dialog compares with it.
+async fn get_downmix_reference() -> Json<Value> {
+    Json(serde_json::to_value(crate::downmix::defaults()).unwrap_or_default())
+}
+
 async fn put_downmix(State(app): Shared, Json(v): Json<Value>) -> Reply {
     let d = crate::downmix::Downmix::from_json(v).map_err(Error::Invalid)?;
     if let Some(dir) = &app.state_dir {
@@ -2136,6 +2142,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/panel/players": { "get": op("The players offered to the control surface (query surface=<console name>: only that console's) in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
             "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
             "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only}) and sit on the speaker ring of a 3, 6, 8, 10 or 12 channel output", true), "parameters": id },
+            "/api/v1/downmix/reference": { "get": op("The reference preset (ITU-R BS.775) in the format of /downmix, whatever is stored", false) },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },
             "/api/v1/preview/{session}": { "get": op("Preview position, state and peak (0 to 1, the largest sample sent since the last call)", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
@@ -2991,6 +2998,21 @@ pub(crate) mod tests {
         let good = json!({"id":"mine","name":"Mine","matrices":[{"from":"3.0","to":"stereo","gains_db":[[0.0,"-inf",-6.0],["-inf",0.0,-6.0]]}]});
         let (st, _) = call(&app, "PUT", "/api/v1/downmix", good, None).await;
         assert_eq!(st, StatusCode::OK);
+        // the reference is always there to compare with
+        let (_, r) = call(&app, "GET", "/api/v1/downmix/reference", Value::Null, None).await;
+        assert_eq!(r["id"], "reference");
+        assert!(r["matrices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["from"] == "3.0"));
+        // too loud and not a number: refused
+        for g in [json!(24.5), json!("inf"), json!("loud")] {
+            let bad =
+                json!({"id":"x","matrices":[{"from":"mono","to":"stereo","gains_db":[[g],[0.0]]}]});
+            let (st, _) = call(&app, "PUT", "/api/v1/downmix", bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
     }
 
     #[test]
