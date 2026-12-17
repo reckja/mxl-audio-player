@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Waveform editor polish.** While the preview plays, a playhead runs through the waveform and the Level box follows the preview peak. The preview now follows the level curve of the layer. Markers are bigger (handle on the ruler, name on hover, drag from the ruler or the line). Editor keys: Space (play/pause at the cursor), 1 and 2 (zoom), M (marker); all of them, and the learned keys of the players, can be changed in Controls. The preview status of the API has `peak`; `POST /preview` takes `env`.
+
 ### Changed
 
 - **Run modes of a cue list, like a DJ CD player.** New switch **Auto Continue** (German «Durchlaufen») next to the headphones of a cue-list player and in its menu: the cues follow each other by themselves. **Repeat list** only sends the standby back to the first cue when the last one is over and no longer lets the whole list run through by itself. With both on the list runs endlessly. The per-cue setting «After this cue» is now **Like the player** (default for new cues: follows the switch), **Stop** (a hold point, also with Auto Continue), Auto-Continue and Auto-Follow. Shows and clients of older versions that say `stop` are read as «Like the player», so they behave as before while Auto Continue is off. New: `PUT /api/v1/players/{id}/auto-continue`, `auto_continue` in the state and the show, `player` and `hold` for `after`. See D20.
