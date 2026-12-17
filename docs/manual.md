@@ -110,6 +110,10 @@ In Show mode all cues of a player are decoded in memory. For long shows the play
 
 If you jump to a cue that is not in memory yet, its row shows **Loading …** and it starts as soon as it is ready; with Go on a cue inside the window nothing changes. If a file cannot be decoded the wait ends and the state carries the error. Players without the option are not touched.
 
+### Log
+
+The **Log** button in the left bar opens the as-run log (off by default). With «Record the log» on, every start, stop by hand, natural end and panic of a cue or pad is written with date and time, timecode, player, cue, file names and what triggered it (screen, API, fader, automatic, MIDI, key, or a name sent by a control surface in the `X-Source` header). The dialog sets how many days are kept (30), the size limit (50 MB, the oldest days go first) and the free space below which writing stops (100 MB), so the log can never fill the disk; if a limit is reached the log pauses and says so. You can download today, the last 7 days or everything as CSV, or everything as JSON, show a list filtered by player and date, and delete the log (Edit mode, asks first). «Warnings and errors» shows the last messages of the program. The log is kept in the state folder and is not part of the saved show.
+
 ### What happens at the end of a cue
 
 The symbols stand at the end of the grey line of the cue. They are set in the open cue: **Before this cue** (start at once, or on the next beat, bar or marker of the running cue), **After this cue**, «When stopped by hand: continue with the next cue», **Solo** and **Loop**. Beside the existing symbols a down arrow means «continue with the next cue when stopped by hand», a stop sign means «Stop: the next cue waits for GO», and a grid means start on beat, bar or marker. A cue with all default values shows no symbol. **Timecode start** sits at the top, next to «Delete cue».

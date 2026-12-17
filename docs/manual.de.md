@@ -110,6 +110,10 @@ Im Show-Modus sind alle Cues eines Players dekodiert im Speicher. Für lange Sho
 
 Springst du zu einem Cue, der noch nicht im Speicher ist, zeigt seine Zeile **Lädt …** und er startet, sobald er bereit ist; Go auf einen Cue im Fenster ändert nichts. Lässt sich eine Datei nicht dekodieren, endet das Warten und der Zustand trägt den Fehler. Player ohne die Option bleiben unberührt.
 
+### Protokoll
+
+Mit der Taste **Protokoll** in der linken Leiste öffnest du das Sendeprotokoll (standardmässig aus). Ist «Protokoll aufzeichnen» an, wird jeder Start, Handstopp, natürliches Ende und Panic eines Cues oder Pads mit Datum und Zeit, Timecode, Player, Cue, Dateinamen und Auslöser geschrieben (Bildschirm, API, Fader, automatisch, MIDI, Taste oder ein Name, den ein Pult im Header `X-Source` mitschickt). Im Dialog stellst du ein, wie viele Tage bleiben (30), das Grössenlimit (50 MB, die ältesten Tage gehen zuerst) und den freien Platz, unter dem das Schreiben stoppt (100 MB); das Protokoll kann den Datenträger also nie füllen, bei Erreichen einer Grenze pausiert es und sagt es. Heute, die letzten 7 Tage oder alles lässt sich als CSV herunterladen, alles auch als JSON; eine Liste nach Player und Datum filtern, und das Protokoll löschen (Edit-Modus, mit Rückfrage). «Warnungen und Fehler» zeigt die letzten Meldungen des Programms. Das Protokoll liegt im State-Ordner und gehört nicht zur gespeicherten Show.
+
 ### Was am Ende eines Cues passiert
 
 Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im offenen Cue: **Vor diesem Cue** (sofort starten oder auf dem nächsten Beat, Takt oder Marker des laufenden Cues), **Nach diesem Cue**, «Bei Stopp von Hand: weiter mit dem nächsten Cue», **Solo** und **Loop**. Zu den bisherigen Symbolen kommen ein Pfeil nach unten («Bei Stopp von Hand weiter mit dem nächsten Cue»), ein Stoppzeichen («Stopp: der nächste Cue wartet auf GO») und ein Raster (Start auf Beat, Takt oder Marker). Ein Cue mit lauter Standardwerten zeigt kein Symbol. **Timecode-Start** steht oben neben «Cue löschen».

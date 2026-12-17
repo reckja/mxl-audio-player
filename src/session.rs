@@ -1126,6 +1126,9 @@ pub struct Session {
     clips: Arc<ClipCache>,
     /// Decodes ahead for players with «Save memory».
     loader: crate::clip_loader::ClipLoader,
+    /// The as-run log (`None` in tests that do not need it) and what triggered the call that runs now.
+    asrun: Option<Arc<crate::asrun::AsRun>>,
+    source: String,
     mode: Mode,
     players: BTreeMap<String, Player>,
     /// The order of the players in the UI, the show and the control surface list (ids). Only a
@@ -1134,18 +1137,88 @@ pub struct Session {
     next_voice: u64,
 }
 
+/// (player id, cue, pad) of a cue or pad that a log entry is about.
+type LogItem = (String, usize, Option<(usize, usize)>);
+
 impl Session {
     pub fn new(engine: Engine, backend: Box<dyn OutputBackend>, clips: Arc<ClipCache>) -> Self {
         Self {
             engine,
             backend,
             loader: crate::clip_loader::ClipLoader::new(clips.clone()),
+            asrun: None,
+            source: "api".into(),
             clips,
             mode: Mode::Edit,
             players: BTreeMap::new(),
             order: Vec::new(),
             next_voice: 1,
         }
+    }
+
+    /// Connect the as-run log.
+    pub fn set_asrun(&mut self, log: Arc<crate::asrun::AsRun>) {
+        self.asrun = Some(log);
+    }
+
+    /// What triggers the calls that follow (`ui`, `api`, `midi`, `osc`, `key`, `fader`, `console`,
+    /// `auto`): it goes into the as-run log.
+    pub fn set_source(&mut self, source: &str) {
+        if self.source != source {
+            self.source = source.to_string();
+        }
+    }
+
+    /// One line for the as-run log: a cue (or a pad `(bank, index)`) of a player. Nothing is built
+    /// while the log is off; the writer thread does the disk work.
+    fn log_cue(&self, event: &'static str, id: &str, cue: usize, pad: Option<(usize, usize)>) {
+        let Some(log) = self.asrun.as_ref().filter(|l| l.enabled()) else {
+            return;
+        };
+        let Some(p) = self.players.get(id) else {
+            return;
+        };
+        let (number, name, def) = match pad {
+            None => match p.cues.get(cue) {
+                Some(d) => ((cue + 1).to_string(), d.name.clone(), d.clone()),
+                None => return,
+            },
+            Some((bank, index)) => {
+                match p
+                    .banks
+                    .get(bank)
+                    .and_then(|b| b.pads.iter().find(|x| x.index == index))
+                {
+                    Some(x) => (
+                        format!("{}.{}", bank + 1, index + 1),
+                        x.label.clone(),
+                        x.cue.clone(),
+                    ),
+                    None => return,
+                }
+            }
+        };
+        let mut files: Vec<String> = Vec::new();
+        for l in &def.layers {
+            if !files.contains(&l.file) {
+                files.push(l.file.clone());
+            }
+        }
+        let tc = p.timecode.as_ref().and_then(|cfg| {
+            let (value, running) = self.tc_value(cfg);
+            running.then_some(value)
+        });
+        log.record(crate::asrun::Entry {
+            ms: crate::asrun::now_ms(),
+            tc,
+            player_id: id.to_string(),
+            player: p.name.clone(),
+            number,
+            cue: name,
+            files,
+            event,
+            source: self.source.clone(),
+        });
     }
 
     /// The start configuration of a new production (`PLAYERS_JSON`, D13): makes the players and
@@ -2971,6 +3044,7 @@ impl Session {
         } else {
             index
         };
+        self.log_cue("start", id, index, None);
         Ok(voice)
     }
 
@@ -3403,6 +3477,7 @@ impl Session {
             match (pad.mode, pad.retrigger) {
                 (PadMode::Toggle, _) | (_, Retrigger::Stop) => {
                     end(self)?;
+                    self.log_cue("stop", id, 0, key);
                     return Ok(None);
                 }
                 (_, Retrigger::Ignore) => return Ok(None),
@@ -3453,6 +3528,7 @@ impl Session {
             length,
             faded: false,
         });
+        self.log_cue("start", id, 0, key);
         Ok(Some(voice))
     }
 
@@ -3461,7 +3537,11 @@ impl Session {
         let pad = self.pad(id, bank, index)?;
         if pad.mode == PadMode::Gate {
             let key = Some((bank, index));
+            let was = self.player(id)?.active.iter().any(|a| a.pad == key);
             self.fade_where(id, pad.fade_out_ms.saturating_mul(48), |a| a.pad == key)?;
+            if was {
+                self.log_cue("stop", id, 0, key);
+            }
         }
         Ok(())
     }
@@ -3566,6 +3646,7 @@ impl Session {
                 samples: STOP_FADE_SAMPLES,
             })?;
         }
+        self.log_cue("stop", id, index, None);
         let p = self.player_mut(id)?;
         p.active.retain(|a| a.pad.is_some() || a.cue != index);
         // a «continue» chain of this cue does not start the next one any more
@@ -3590,6 +3671,15 @@ impl Session {
     pub fn stop(&mut self, id: &str) -> Result<(), Error> {
         self.stop_stream(id)?;
         let voices: Vec<u64> = self.player(id)?.active.iter().map(|a| a.voice).collect();
+        let running: Vec<(usize, Option<(usize, usize)>)> = self
+            .player(id)?
+            .active
+            .iter()
+            .map(|a| (a.cue, a.pad))
+            .collect();
+        for (cue, pad) in running {
+            self.log_cue("stop", id, cue, pad);
+        }
         for v in &voices {
             self.send(Command::FadeOut {
                 id: *v,
@@ -3669,6 +3759,14 @@ impl Session {
         self.send(Command::FadeAll {
             samples: PANIC_FADE_SAMPLES,
         })?;
+        let running: Vec<LogItem> = self
+            .players
+            .iter()
+            .flat_map(|(id, p)| p.active.iter().map(move |a| (id.clone(), a.cue, a.pad)))
+            .collect();
+        for (id, cue, pad) in running {
+            self.log_cue("panic", &id, cue, pad);
+        }
         for p in self.players.values_mut() {
             p.active.clear();
             p.pending.clear();
@@ -3760,6 +3858,9 @@ impl Session {
         let mut changed = false;
         let now = Instant::now();
         let mut due: Vec<(String, usize)> = Vec::new();
+        // what the session does by itself is «auto» in the as-run log
+        self.set_source("auto");
+        let mut finished: Vec<LogItem> = Vec::new();
         for (id, p) in &mut self.players {
             let before = p.active.len();
             let mut ended: Vec<usize> = Vec::new();
@@ -3770,6 +3871,9 @@ impl Session {
                 let alive = shared.voice(a.voice).is_some() || a.since.elapsed() < SETTLE;
                 if !alive && a.pad.is_none() && !a.faded {
                     ended.push(a.cue);
+                }
+                if !alive && !a.faded {
+                    finished.push((id.clone(), a.cue, a.pad));
                 }
                 alive
             });
@@ -3815,6 +3919,9 @@ impl Session {
                     }
                 });
             }
+        }
+        for (id, cue, pad) in finished {
+            self.log_cue("end", &id, cue, pad);
         }
         for (id, cue) in due {
             match self.start_checked(&id, Some(cue), true) {
@@ -6830,5 +6937,119 @@ mod save_memory_tests {
             serde_json::from_value(serde_json::json!({"id": "p3", "name": "Old"})).unwrap();
         assert!(!p.save_memory);
         assert_eq!(p.memory_window, DEFAULT_MEMORY_WINDOW);
+    }
+}
+
+#[cfg(test)]
+mod asrun_tests {
+    use super::tests::{cue, session};
+    use super::*;
+    use crate::asrun::{AsRun, Settings};
+
+    fn logged() -> (Session, tempfile::TempDir, Arc<AsRun>, tempfile::TempDir) {
+        let (mut s, d, _r) = session();
+        let state = tempfile::tempdir().unwrap();
+        let log = AsRun::with_probe(state.path(), Box::new(|_| Some(u64::MAX)));
+        log.set_settings(Settings {
+            enabled: true,
+            ..Settings::default()
+        })
+        .unwrap();
+        s.set_asrun(log.clone());
+        for n in ["long.wav", "short.wav"] {
+            s.clips().load(n).unwrap();
+        }
+        s.create_player("p1", "Player 1").unwrap();
+        s.set_cues(
+            "p1",
+            vec![
+                cue("Intro", "long.wav", "main"),
+                cue("Sting", "short.wav", "aux"),
+            ],
+        )
+        .unwrap();
+        (s, d, log, state)
+    }
+
+    fn events(log: &AsRun) -> Vec<(String, String, String, String)> {
+        log.flush();
+        log.read(None, None, None, 1000)
+            .0
+            .iter()
+            .map(|v| {
+                let g = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                (g("event"), g("cue"), g("cue_name"), g("source"))
+            })
+            .collect()
+    }
+
+    fn wait(mut f: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timeout");
+    }
+
+    #[test]
+    fn start_stop_and_the_source_are_logged() {
+        let (mut s, _d, log, _st) = logged();
+        s.set_source("midi");
+        s.start("p1", None, true).unwrap();
+        s.set_source("ui");
+        s.stop("p1").unwrap();
+        let e = events(&log);
+        assert_eq!(
+            e,
+            [
+                ("start".into(), "1".into(), "Intro".into(), "midi".into()),
+                ("stop".into(), "1".into(), "Intro".into(), "ui".into()),
+            ]
+        );
+        let first = &log.read(None, None, None, 10).0[0];
+        assert_eq!(first["player"], "p1");
+        assert_eq!(first["player_name"], "Player 1");
+        assert_eq!(first["files"], serde_json::json!(["long.wav"]));
+        assert!(first["tc"].is_null());
+    }
+
+    #[test]
+    fn a_cue_that_ends_on_its_own_is_logged_as_auto() {
+        let (mut s, _d, log, _st) = logged();
+        s.set_source("api");
+        s.start("p1", Some(1), false).unwrap();
+        wait(|| {
+            s.poll();
+            s.player("p1").unwrap().active.is_empty()
+        });
+        let e = events(&log);
+        assert_eq!(e[0].0, "start");
+        assert_eq!(
+            e[1],
+            ("end".into(), "2".into(), "Sting".into(), "auto".into())
+        );
+        assert_eq!(e.len(), 2);
+    }
+
+    #[test]
+    fn panic_and_stop_of_one_cue_are_logged() {
+        let (mut s, _d, log, _st) = logged();
+        s.start("p1", Some(0), false).unwrap();
+        s.stop_cue("p1", 0).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.panic().unwrap();
+        let kinds: Vec<String> = events(&log).into_iter().map(|e| e.0).collect();
+        assert_eq!(kinds, ["start", "stop", "start", "panic"]);
+    }
+
+    #[test]
+    fn nothing_is_logged_while_the_log_is_off() {
+        let (mut s, _d, log, _st) = logged();
+        log.set_settings(Settings::default()).unwrap();
+        s.start("p1", None, true).unwrap();
+        assert!(events(&log).is_empty());
     }
 }

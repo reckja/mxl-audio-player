@@ -3,6 +3,7 @@
 
 pub mod analysis;
 pub mod api;
+pub mod asrun;
 pub mod bpm;
 pub mod clip_loader;
 pub mod config;
