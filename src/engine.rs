@@ -318,6 +318,8 @@ pub struct Shared {
     pub blocks: AtomicU64,
     /// Blocks where the thread woke up too late and re-synchronised.
     pub late_blocks: AtomicU64,
+    /// Longest `render` since the last read (`swap(0)` by the reader), in ns.
+    pub render_ns_peak: AtomicU64,
     /// Times the TAI clock was found to have jumped back and the thread re-synchronised.
     pub clock_jumps: AtomicU64,
     /// Sink write errors.
@@ -379,6 +381,7 @@ impl Shared {
         let shared = Self {
             blocks: AtomicU64::new(0),
             late_blocks: AtomicU64::new(0),
+            render_ns_peak: AtomicU64::new(0),
             clock_jumps: AtomicU64::new(0),
             write_errors: AtomicU64::new(0),
             rejected_commands: AtomicU64::new(0),
@@ -1618,7 +1621,13 @@ fn run(
         while let Ok(command) = commands.pop() {
             core.apply(command, start);
         }
+        // Time of one block: a monotonic clock read and two atomics, no allocation, no lock.
+        let t0 = std::time::Instant::now();
         core.render(start);
+        let used = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        core.shared
+            .render_ns_peak
+            .fetch_max(used, Ordering::Relaxed);
         start += commit;
     }
 }

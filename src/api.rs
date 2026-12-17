@@ -2093,7 +2093,7 @@ pub async fn ticker(app: Arc<AppState>) {
                 .collect();
             (
                 changed,
-                json!({ "type": "tick", "players": players, "meters": meters, "monitor_listeners": listeners }),
+                json!({ "type": "tick", "players": players, "meters": meters, "monitor_listeners": listeners, "sys": crate::sysload::current() }),
             )
         };
         if changed {
@@ -3247,6 +3247,16 @@ pub(crate) mod tests {
             let m: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
             if m["type"] == "tick" {
                 assert_eq!(m["meters"]["main"].as_array().unwrap().len(), 2);
+                // system load: always there (additive field), the values are null without a reading
+                let sys = &m["sys"];
+                assert!(sys["audio_load_pct"].is_number());
+                assert!(sys["late_blocks"].is_u64());
+                assert!(sys["preload_bytes"].is_u64());
+                assert!(
+                    sys.get("cpu_pct").is_some()
+                        && sys.get("mem_used").is_some()
+                        && sys.get("mem_limit").is_some()
+                );
                 break;
             }
         }
@@ -4565,6 +4575,7 @@ mod preload_api_tests {
             2 * 48_000 * 5 * 4 + 480 * 4
         )));
         assert!(!m.contains("mxl_audio_player_buffer_fill "));
+        assert!(m.contains("mxl_audio_player_audio_load_percent "));
         call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
         assert!(crate::server::render_metrics(&app).contains("mxl_audio_player_show_mode 1"));
         call(&app, "POST", "/api/v1/players/p1/go", json!({}), None).await;

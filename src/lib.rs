@@ -31,6 +31,7 @@ pub mod server;
 pub mod session;
 pub mod state;
 pub mod stream;
+pub mod sysload;
 pub mod timing;
 pub mod tsl;
 pub mod widgets;
