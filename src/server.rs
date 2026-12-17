@@ -51,6 +51,8 @@ pub struct AppState {
     pub faders: crate::events::FaderHub,
     /// RTP-MIDI and OSC input for the browser mappings.
     pub control: Arc<crate::control_in::ControlHub>,
+    /// The as-run log (opt-in): which cue started and ended, when and by what.
+    pub asrun: Arc<crate::asrun::AsRun>,
     /// Last block count seen by `/livez` and when it last moved.
     pub live_watch: Mutex<(u64, std::time::Instant)>,
 }
@@ -110,6 +112,7 @@ impl AppState {
         use crate::session::Transport;
         let result = {
             let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            s.set_source("fader");
             let state = s
                 .snapshot()
                 .players
