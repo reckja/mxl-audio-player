@@ -64,6 +64,7 @@ impl AppState {
         let mut v = serde_json::to_value(s.snapshot()).unwrap_or_default();
         drop(s);
         v["control_inputs"] = self.control.info();
+        v["version"] = serde_json::json!(self.version);
         let errors = self.page_errors.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(players) = v.get_mut("players").and_then(|p| p.as_array_mut()) {
             for p in players {

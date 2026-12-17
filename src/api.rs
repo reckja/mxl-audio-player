@@ -2725,6 +2725,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_state_names_the_control_inputs_and_relays_their_events() {
         let (app, _dir) = app(None);
+        assert_eq!(app.state_json()["version"], "test");
         assert_eq!(
             app.state_json()["control_inputs"],
             json!({"rtpmidi": null, "osc": null})
