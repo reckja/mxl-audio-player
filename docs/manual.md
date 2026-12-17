@@ -14,7 +14,7 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 | **LTC mute** | LTC mute | Silences the Main LTC output; the timecode keeps running (only there when a Main LTC exists). Red while muted |
 | 🟢 Green dot | Connection | The browser is connected to the server (red or grey: not connected) |
 | <img src="icons/library.svg" width="20" height="20" alt=""> Books | Library | The media library: upload, search, drag files onto cues and pads |
-| <img src="icons/downmix.svg" width="20" height="20" alt=""> Merge arrows | Downmix | Stereo downmix for the monitor, import or export a preset from the mixer |
+| <img src="icons/downmix.svg" width="20" height="20" alt=""> Merge arrows | Downmix | Stereo downmix for the monitor: view and edit the matrices, import or export a preset from the mixer |
 | <img src="icons/learn.svg" width="20" height="20" alt=""> Piano keyboard | Learn | Assign MIDI notes, faders, RTP-MIDI, OSC messages and computer keys: click a control in the UI, then press a key or move a fader (Edit mode) |
 | <img src="icons/controls.svg" width="20" height="20" alt=""> Gear | Controls | Language (EN or DE), the list of MIDI, OSC and keyboard assignments, which network inputs (RTP-MIDI, OSC) the server listens on, import, export |
 | <img src="icons/waveform.svg" width="20" height="20" alt=""> Waveform | Waveform | Show or hide the waveforms in the open cues (Show mode) |
@@ -203,3 +203,7 @@ One frame per player, in the colour of the player. The top bar of the player car
 | **Stream** | The level of a stream player's own audio, before the output |
 | (no frame) | An output that no player uses has no meter |
 | «→ name» below an output | Receivers that are connected to the sender of the output (from the NMOS registry), or «not connected» |
+
+### Downmix matrix
+
+The Downmix dialog shows the preset the monitor uses, as in the audio mixer: the name, the choice «Matrix from [format] into [stereo]» (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4) and a table with one row per output channel and one column per input channel (L R C LFE Ls Rs …). The cells are gains in dB; **off** is muted. Click a cell and type a number from −120 to +24, or `off` or `-inf` (anything at −120 or below becomes off); Arrow up and down move between the rows. Cells that differ from the reference (ITU-R BS.775) have a frame, and the line «Edited pairs» lists the pairs that differ. **Apply** saves and the monitor uses it at once, **Undo** takes back the changes that are not applied, **Pair to reference** puts the shown pair back to the reference. **Export** writes the preset in the format of the audio mixer, **Import …** reads one (a preset or the whole mixer settings), **Back to reference** deletes the stored preset. Pairs that the preset does not contain use the reference. Only one preset is active; the reference becomes «Custom» when you apply a change. The monitor uses the matrices into stereo.
