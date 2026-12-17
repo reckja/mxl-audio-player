@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Waveform editor polish.** While the preview plays, a playhead runs through the waveform and the Level box follows the preview peak. The preview now follows the level curve of the layer. Markers are bigger (handle on the ruler, name on hover, drag from the ruler or the line). Editor keys: Space (play/pause at the cursor), 1 and 2 (zoom), M (marker); all of them, and the learned keys of the players, can be changed in Controls. The preview status of the API has `peak`; `POST /preview` takes `env`.
+
 ### Changed
 
 - **Built-in MediaMTX: WHEP listener on `127.0.0.1` only.** The browser reaches it through the player's web port (`POST /api/v1/whep/…`), so port 8609 (`MEDIAMTX_WHEP_PORT`) no longer listens on all addresses and needs no opening. The ICE UDP port stays on all addresses.

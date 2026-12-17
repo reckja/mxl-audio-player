@@ -13,7 +13,7 @@ pub mod monitor;
 pub mod rtsp;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,8 @@ pub struct PreviewSpec {
     pub fade_in: u32,
     pub fade_out: u32,
     pub curve: Curve,
+    /// Gain envelope of the layer (frame in the range, dB), like `LayerSpec::env`.
+    pub env: Vec<(u32, f32)>,
     /// Listen to one channel on both ears instead of the downmix.
     pub channel: Option<usize>,
     /// Start this many frames after `in_frame`.
@@ -60,19 +62,17 @@ impl PreviewSpec {
         self.len() == 0
     }
 
-    /// One layer sample (before the downmix) with the level and fades applied.
+    /// One layer sample (before the downmix) with the level, fades and envelope applied.
     fn gain_at(&self, off: usize) -> f32 {
-        let mut g = self.gain;
-        let len = self.len() as f32;
-        let off = off as f32;
-        if self.fade_in > 0 && off < self.fade_in as f32 {
-            g *= self.curve.shape((off + 1.0) / self.fade_in as f32);
-        }
-        let left = len - off;
-        if self.fade_out > 0 && left <= self.fade_out as f32 {
-            g *= self.curve.shape(left / self.fade_out as f32);
-        }
-        g
+        self.gain
+            * crate::engine::shape_gain_of(
+                self.fade_in,
+                self.fade_out,
+                self.curve,
+                &self.env,
+                self.len() as i64,
+                off as i64,
+            )
     }
 
     /// The stereo frame (interleaved L R) that starts `pos` frames into the range.
@@ -117,6 +117,8 @@ struct Ctl {
     /// Position to jump to (frames into the range), or -1.
     seek: AtomicI64,
     pos: AtomicU64,
+    /// Largest sample (f32 bits) sent since the status was last read.
+    peak: AtomicU32,
     state: AtomicU8,
     length: u64,
     error: Mutex<String>,
@@ -147,6 +149,8 @@ pub struct Status {
     pub position: u64,
     pub length: u64,
     pub paused: bool,
+    /// Peak (linear, 0 to 1) of what was sent since the last status call: the editor's meter.
+    pub peak: f32,
     pub error: String,
 }
 
@@ -298,6 +302,7 @@ impl Previews {
             paused: AtomicBool::new(false),
             seek: AtomicI64::new(-1),
             pos: AtomicU64::new(offset),
+            peak: AtomicU32::new(0),
             state: AtomicU8::new(CONNECTING),
             length,
             error: Mutex::new(String::new()),
@@ -370,6 +375,7 @@ fn status(c: &Ctl) -> Status {
         position: c.pos.load(Ordering::Relaxed),
         length: c.length,
         paused: c.paused.load(Ordering::Relaxed),
+        peak: f32::from_bits(c.peak.swap(0, Ordering::Relaxed)),
         error: c.error.lock().map(|e| e.clone()).unwrap_or_default(),
     }
 }
@@ -458,6 +464,9 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
         }
         if let Some(spec) = &spec {
             ctl.pos.store(pos.min(spec.len()) as u64, Ordering::Relaxed);
+            // positive floats order like their bits: a max over the bits is the max sample
+            let pk = frame.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            ctl.peak.fetch_max(pk.to_bits(), Ordering::Relaxed);
         }
         let n = match encoder.encode_float(&frame[..], &mut packet) {
             Ok(n) => n,
@@ -499,6 +508,7 @@ mod tests {
             fade_in: 0,
             fade_out: 0,
             curve: Curve::Linear,
+            env: Vec::new(),
             channel: None,
             offset: 0,
         }
@@ -529,6 +539,24 @@ mod tests {
         assert!((f[1] - (0.2 + k * 0.4 + k * 0.3)).abs() < 1e-6);
         s.channel = Some(3);
         assert_eq!(&frame(&s, 0)[..2], &[0.9, 0.9]);
+    }
+
+    #[test]
+    fn the_gain_envelope_of_the_layer_is_followed() {
+        // a straight line in dB from 0 dB at the start to -20 dB at frame 4799, like a layer
+        let mut s = spec(clip(1, 6000, |_, _| 1.0));
+        s.env = vec![(0, 0.0), (4799, -20.0)];
+        let start = frame(&s, 0);
+        assert!((start[0] - 1.0).abs() < 1e-3, "0 dB at the first point");
+        let at = 4799 - (4799 % FRAME);
+        let end = frame(&s, at);
+        let want = crate::engine::shape_gain_of(0, 0, Curve::Linear, &s.env, 6000, at as i64);
+        assert!((end[0] - want).abs() < 1e-6, "same function as the layer");
+        assert!(end[0] < 0.2, "well down at the end: {}", end[0]);
+        // the level meter sees the loudest sample
+        let m = spec(clip(1, 2000, |i, _| if i == 7 { 0.5 } else { 0.1 }));
+        let f = frame(&m, 0);
+        assert!((f.iter().fold(0.0f32, |a, v| a.max(v.abs())) - 0.5).abs() < 1e-6);
     }
 
     #[test]

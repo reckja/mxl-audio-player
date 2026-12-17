@@ -954,6 +954,9 @@ struct PreviewBody {
     fade_out_ms: u32,
     #[serde(default)]
     curve: crate::model::Curve,
+    /// Gain envelope of the layer (same points as `env` of a layer): the preview follows it.
+    #[serde(default)]
+    env: Vec<crate::session::EnvKey>,
     /// Listen to one channel (0-based) on both ears instead of the downmix.
     channel: Option<usize>,
     /// Start this many frames into the range.
@@ -987,6 +990,7 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
         ))
         .into());
     }
+    crate::session::Session::check_env(&b.env, z - a)?;
     let spec = crate::preview::PreviewSpec {
         clip,
         in_frame: a,
@@ -995,6 +999,7 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
         fade_in: b.fade_in_ms * 48,
         fade_out: b.fade_out_ms * 48,
         curve: b.curve,
+        env: b.env.iter().map(|k| (k.frame, k.db)).collect(),
         channel: b.channel,
         offset: b.offset,
     };
@@ -2090,7 +2095,7 @@ async fn openapi() -> Json<Value> {
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
-            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,channel,offset}; the answer says where to WHEP-connect", true) },
+            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,channel,offset}; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
@@ -2104,7 +2109,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
             "/api/v1/players/{id}/panning": { "put": op("Panning of the player {mode: off | static | timed}: layers may then carry `pan` (key points {frame, azimuth_deg, elevation_deg, spread_pct, divergence_pct, lfe_db, lfe_only}) and sit on the speaker ring of a 3, 6, 8, 10 or 12 channel output", true), "parameters": id },
             "/api/v1/downmix": { "get": op("Stereo downmix of the monitor (JSON per channel count)", false), "put": op("Set the downmix: a preset of the audio mixer {id, name, normalise, rules, matrices: [{from, to, gains_db: [[..]]}]} (-inf as a string); the whole mixer settings with presets and settings.downmix_set are accepted, too. The monitor uses the matrices into stereo", true), "delete": op("Back to the defaults (ITU)", true) },
-            "/api/v1/preview/{session}": { "get": op("Preview position and state", false), "delete": op("Stop the preview", false) },
+            "/api/v1/preview/{session}": { "get": op("Preview position, state and peak (0 to 1, the largest sample sent since the last call)", false), "delete": op("Stop the preview", false) },
             "/api/v1/preview/{session}/keepalive": { "post": op("Sign of life, repeat every ~5 s; a stream without one stops after 15 s", false) },
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
@@ -2956,6 +2961,14 @@ pub(crate) mod tests {
         let (st, b) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK, "{b}");
         assert_eq!(b["length"], 240_000);
+        assert!(
+            b["peak"].is_number(),
+            "the editor's meter reads the peak: {b}"
+        );
+        // the gain envelope of the layer is accepted (and checked like on a layer)
+        let env = json!({"session":"abc","file":"long.wav","env":[{"frame":0,"db":0.0},{"frame":9000,"db":-12.0}]});
+        let (st, b) = call(&app, "POST", "/api/v1/preview", env, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
         let (st, _) = call(&app, "POST", "/api/v1/preview/abc/pause", json!({}), None).await;
         assert_eq!(st, StatusCode::OK);
         let (st, _) = call(
@@ -2985,6 +2998,7 @@ pub(crate) mod tests {
             json!({"session":"abc","file":"../x.wav"}),
             json!({"session":"abc","file":"long.wav","in_frame":10,"out_frame":5}),
             json!({"session":"abc","file":"long.wav","gain":99.0}),
+            json!({"session":"abc","file":"long.wav","env":[{"frame":5,"db":0.0},{"frame":5,"db":-3.0}]}),
         ] {
             let (st, _) = call(&app, "POST", "/api/v1/preview", bad, None).await;
             assert_eq!(st, StatusCode::BAD_REQUEST);
