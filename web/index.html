@@ -266,6 +266,9 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card.st .slvl>span{white-space:nowrap}
 .card.st.missing{border-color:#d3342b}
 .cmain{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
+.cmain{container-type:inline-size}
+/* A narrow card: the timecode field goes below GO and the clock instead of running into the digits */
+@container (max-width:470px){.cmain>.tc{grid-column:1/-1}.cmain{grid-template-columns:auto minmax(0,1fr)}}
 button.go{width:132px;height:96px;font-size:34px;font-weight:800;letter-spacing:.1em;background:var(--go);border-color:var(--go-line);color:#fff;flex-direction:column;gap:2px;border-radius:12px}
 button.go:hover{background:var(--go-hover)}
 button.go:active{background:var(--go-active)}
@@ -652,7 +655,7 @@ body.fixedgrid .card:not(.cw) .cues{min-height:112px}   /* the running and the n
 body.fixedgrid .cwgrid{flex:1;grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
 body.fixedgrid.edit .cwgrid{grid-template-rows:repeat(var(--rows,2),minmax(48px,1fr))}
 body.fixedgrid button.go{width:112px;height:80px;font-size:30px}
-body.fixedgrid .card:not(.cw) .remain{font-size:46px}
+body.fixedgrid .card:not(.cw) .remain{font-size:min(46px,22cqw)}
 body.fixedgrid #top{padding-top:6px;padding-bottom:6px;gap:6px 8px}
 body.fixedgrid #top button{min-height:36px;padding-left:10px;padding-right:10px;font-size:14px}
 body.fixedgrid #top .icon,body.fixedgrid #themeSwitch button{padding-left:0;padding-right:0}
@@ -1125,10 +1128,12 @@ function modal({ title, html = '', buttons = [], cls = '' }) {
   $('#modals').appendChild(root);
   return m;
 }
-const ask = (title, text, okLabel = 'OK', cls = 'primary') =>
-  modal({ title, html: `<p>${esc(text)}</p>`, buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, cls }] }).done;
+const ask = (title, text, okLabel = 'OK', cls = 'primary', extra = '') =>
+  modal({ title, html: `<p>${esc(text)}</p>${extra ? `<p>${esc(extra)}</p>` : ''}`, buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, cls }] }).done;
 
 /** Single text field dialog; resolves with the trimmed text or null. */
+/** Shown when a player with outputs is renamed or deleted: the platform plans connections by sender label. */
+const PLATFORM_NOTE = 'Outputs of this player may be connected on the platform. Renaming changes their labels, deleting removes the senders; planned connections will not find them.';
 async function askText({ title, label, value = '', okLabel = 'OK', hint = '' }) {
   const m = modal({ title, html: `<label>${esc(label)}<input type="text" id="txtIn" maxlength="60" autocomplete="off"></label>${hint ? `<p>${esc(hint)}</p>` : ''}`,
     buttons: [{ label: 'Cancel', value: null },
@@ -2257,12 +2262,12 @@ async function onPlayerClick(e) {
     case 'panelset': closePMenus(); return panelDialog(p);
     case 'faderset': closePMenus(); return faderDialog(p);
     case 'rename': {
-      const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename' });
+      const name = await askText({ title: 'Rename player', label: 'Name', value: p.name, okLabel: 'Rename', hint: outsOf(p.id).length ? PLATFORM_NOTE : '' });
       if (name && name !== p.name) done(call('PUT', base, { name }));
       return;
     }
     case 'delplayer':
-      if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger')) done(call('DELETE', base));
+      if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger', outsOf(p.id).length ? PLATFORM_NOTE : '')) done(call('DELETE', base));
       return;
     case 'delcue':
       closePop();
@@ -5840,6 +5845,7 @@ const DE = {
   "Delete mapping": "Zuordnung löschen",
   "Delete player": "Player löschen",
   "Delete player?": "Player löschen?",
+  "Outputs of this player may be connected on the platform. Renaming changes their labels, deleting removes the senders; planned connections will not find them.": "Ausgänge dieses Players können auf der Plattform verbunden sein. Beim Umbenennen ändern sich ihre Labels, beim Löschen verschwinden die Sender; geplante Verbindungen finden sie dann nicht mehr.",
   "Delete point": "Punkt löschen",
   "Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)": "Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)",
   "Done (Esc)": "Beenden (Esc)",

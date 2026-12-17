@@ -194,6 +194,8 @@ pub fn stalled(
     now.duration_since(w.1) >= limit
 }
 
+/// `/livez` means only: the process lives and the audio thread still moves its block counter. It never asks the
+/// NMOS registry, MediaMTX or the disk, so an outage on the platform cannot cause a restart loop.
 async fn livez(State(app): State<Arc<AppState>>) -> Response {
     let blocks = app
         .session

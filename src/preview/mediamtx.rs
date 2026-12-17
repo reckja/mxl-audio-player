@@ -36,7 +36,7 @@ pub fn render(config: &Config) -> String {
          hls: false\n\
          srt: false\n\
          webrtc: true\n\
-         webrtcAddress: :{whep}\n\
+         webrtcAddress: 127.0.0.1:{whep}\n\
          webrtcAllowOrigins: [\"*\"]\n\
          webrtcLocalUDPAddress: :{ice}\n\
          webrtcLocalTCPAddress: \"\"\n\
@@ -200,7 +200,7 @@ mod tests {
                 .unwrap();
         let yml = render(&c);
         assert!(yml.contains("rtspAddress: 127.0.0.1:8964\n"));
-        assert!(yml.contains("webrtcAddress: :8609\n"));
+        assert!(yml.contains("webrtcAddress: 127.0.0.1:8609\n"));
         assert!(yml.contains("webrtcLocalUDPAddress: :8209\n"));
         assert!(yml.contains("webrtcAdditionalHosts: [\"192.0.2.7\"]\n"));
         assert!(yml.contains("api: false\n") && yml.contains("hls: false\n"));
