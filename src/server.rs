@@ -119,8 +119,8 @@ impl AppState {
                 (_, None) => Ok(()),
                 (true, Some(Transport::Paused)) if cfg.on_open != OnOpen::None => s.resume(id),
                 (true, Some(Transport::Stopped)) => match cfg.on_open {
-                    OnOpen::Start => s.start(id, None, false).map(|_| ()),
-                    OnOpen::Go => s.start(id, None, true).map(|_| ()),
+                    OnOpen::Start => s.start_checked(id, None, false).map(|_| ()),
+                    OnOpen::Go => s.start_checked(id, None, true).map(|_| ()),
                     OnOpen::None => Ok(()),
                 },
                 (false, Some(Transport::Playing)) => match cfg.on_close {

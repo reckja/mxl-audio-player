@@ -892,6 +892,14 @@ struct Player {
     repeat: bool,
     /// Auto Continue: the cues of the list follow each other by themselves.
     auto_continue: bool,
+    /// «Save memory»: in show mode only the cues near the standby are kept decoded in RAM.
+    save_memory: bool,
+    /// How many cues stay in memory with «Save memory»: the standby cue and the ones after it.
+    memory_window: u8,
+    /// A start that waits for its files to be decoded (save memory): cue and Go or Play.
+    waiting: Option<Waiting>,
+    /// Why the last start of a cue could not wait for its files (they could not be decoded).
+    load_error: Option<String>,
     web: WebCfg,
     kind: PlayerKind,
     banks: Vec<Bank>,
@@ -911,6 +919,32 @@ struct Player {
     live_mute: bool,
     stream: StreamCfg,
     run: Option<StreamRun>,
+}
+
+/// A start that waits for the files of its cue to be decoded.
+#[derive(Debug, Clone, Copy)]
+struct Waiting {
+    cue: usize,
+    advance: bool,
+}
+
+/// Default and range of the window of «Save memory» (cues kept decoded, the standby included).
+pub const DEFAULT_MEMORY_WINDOW: u8 = 3;
+pub const MAX_MEMORY_WINDOW: u8 = 64;
+
+fn default_window() -> u8 {
+    DEFAULT_MEMORY_WINDOW
+}
+
+fn is_default_window(w: &u8) -> bool {
+    *w == DEFAULT_MEMORY_WINDOW
+}
+
+/// What a start did: it started a cue, or it waits for the decoding of the files of the cue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Started {
+    Voice(u64),
+    Loading,
 }
 
 #[derive(Debug, Serialize)]
@@ -947,6 +981,13 @@ pub struct PlayerState {
     /// Auto Continue: the cues of the list follow each other by themselves (a cue set to hold
     /// stops the run).
     pub auto_continue: bool,
+    /// «Save memory» and how many cues stay in memory (cue-list players).
+    pub save_memory: bool,
+    pub memory_window: u8,
+    /// The cue whose start waits for its files to be decoded («loading …»).
+    pub loading: Option<usize>,
+    /// The files of the last start could not be decoded.
+    pub load_error: Option<String>,
     /// Offered to the control surface (Fairlight console).
     pub panel: PanelCfg,
     /// Fader Start (NMOS IS-07).
@@ -1008,6 +1049,10 @@ pub struct ShowPlayer {
     pub repeat: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub auto_continue: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub save_memory: bool,
+    #[serde(default = "default_window", skip_serializing_if = "is_default_window")]
+    pub memory_window: u8,
     #[serde(default, skip_serializing_if = "PanelCfg::is_default")]
     pub panel: PanelCfg,
     #[serde(default, skip_serializing_if = "crate::events::FaderCfg::is_default")]
@@ -1079,6 +1124,8 @@ pub struct Session {
     engine: Engine,
     backend: Box<dyn OutputBackend>,
     clips: Arc<ClipCache>,
+    /// Decodes ahead for players with «Save memory».
+    loader: crate::clip_loader::ClipLoader,
     mode: Mode,
     players: BTreeMap<String, Player>,
     /// The order of the players in the UI, the show and the control surface list (ids). Only a
@@ -1092,6 +1139,7 @@ impl Session {
         Self {
             engine,
             backend,
+            loader: crate::clip_loader::ClipLoader::new(clips.clone()),
             clips,
             mode: Mode::Edit,
             players: BTreeMap::new(),
@@ -1465,6 +1513,10 @@ impl Session {
                 standby: 0,
                 repeat: false,
                 auto_continue: false,
+                save_memory: false,
+                memory_window: DEFAULT_MEMORY_WINDOW,
+                waiting: None,
+                load_error: None,
                 panel: PanelCfg::default(),
                 fader: crate::events::FaderCfg::default(),
                 active: Vec::new(),
@@ -2165,6 +2217,257 @@ impl Session {
         Ok(())
     }
 
+    /// «Save memory» of a cue-list player (edit mode): in show mode only `window` cues (the standby
+    /// cue and the ones after it) are kept decoded in RAM; the others are decoded ahead in the
+    /// background and let go when they are behind. `window` keeps its value when `None`.
+    pub fn set_save_memory(&mut self, id: &str, on: bool, window: Option<u8>) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
+        if let Some(w) = window {
+            if !(1..=MAX_MEMORY_WINDOW).contains(&w) {
+                return Err(Error::Invalid(format!(
+                    "window: 1 to {MAX_MEMORY_WINDOW} cues"
+                )));
+            }
+        }
+        let p = self.player_mut(id)?;
+        p.save_memory = on;
+        if let Some(w) = window {
+            p.memory_window = w;
+        }
+        p.waiting = None;
+        Ok(())
+    }
+
+    /// Every file of the cues of a player (for loading before a change).
+    pub fn player_files(&self, id: &str) -> Result<Vec<String>, Error> {
+        let mut f: Vec<String> = self
+            .player(id)?
+            .all_cues()
+            .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
+            .collect();
+        f.sort();
+        f.dedup();
+        Ok(f)
+    }
+
+    /// The cues of a «Save memory» player that stay in memory: the window from the standby cue
+    /// (it wraps round with Repeat), the running cues and the one after each, the ones that wait to
+    /// start by themselves and the one whose start waits for its files. In list order of need.
+    fn resident_cues(p: &Player) -> Vec<usize> {
+        let n = p.cues.len();
+        let mut out: Vec<usize> = Vec::new();
+        if n == 0 {
+            return out;
+        }
+        let mut add = |i: usize| {
+            if i < n && !out.contains(&i) {
+                out.push(i);
+            }
+        };
+        let next = |i: usize| {
+            if i + 1 < n {
+                Some(i + 1)
+            } else if p.repeat {
+                Some(0)
+            } else {
+                None
+            }
+        };
+        for k in 0..usize::from(p.memory_window.max(1)) {
+            if p.standby + k < n {
+                add(p.standby + k);
+            } else if p.repeat {
+                add((p.standby + k) % n);
+            }
+        }
+        if let Some(w) = p.waiting {
+            add(w.cue);
+        }
+        for a in p.active.iter().filter(|a| a.pad.is_none()) {
+            add(a.cue);
+            if let Some(i) = next(a.cue) {
+                add(i);
+            }
+        }
+        for &(cue, _) in &p.pending {
+            add(cue);
+        }
+        out
+    }
+
+    /// `(wanted, keep, drop)`: the files of the «Save memory» players in the order they are needed;
+    /// every file that must stay (all players); the files of «Save memory» players that may go.
+    fn memory_plan(&self) -> (Vec<String>, std::collections::HashSet<String>, Vec<String>) {
+        use std::collections::HashSet;
+        let mut wanted: Vec<String> = Vec::new();
+        let mut keep: HashSet<String> = HashSet::new();
+        let mut all_save: Vec<String> = Vec::new();
+        for p in self.players.values() {
+            if p.kind == PlayerKind::Cuelist && p.save_memory {
+                for i in Self::resident_cues(p) {
+                    for l in &p.cues[i].layers {
+                        if !wanted.contains(&l.file) {
+                            wanted.push(l.file.clone());
+                        }
+                        keep.insert(l.file.clone());
+                    }
+                }
+                all_save.extend(
+                    p.cues
+                        .iter()
+                        .flat_map(|c| c.layers.iter().map(|l| l.file.clone())),
+                );
+            } else {
+                keep.extend(
+                    p.all_cues()
+                        .flat_map(|c| c.layers.iter().map(|l| l.file.clone())),
+                );
+            }
+        }
+        all_save.sort();
+        all_save.dedup();
+        let drop = all_save.into_iter().filter(|f| !keep.contains(f)).collect();
+        (wanted, keep, drop)
+    }
+
+    /// Files the show mode needs in RAM at the start: everything of the players without «Save
+    /// memory», only the window of the others.
+    pub fn preload_files(&self) -> Vec<String> {
+        let (wanted, _, _) = self.memory_plan();
+        let mut out: Vec<String> = self
+            .players
+            .values()
+            .filter(|p| !(p.kind == PlayerKind::Cuelist && p.save_memory))
+            .flat_map(|p| p.all_cues())
+            .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
+            .collect();
+        out.extend(wanted);
+        out
+    }
+
+    /// Before the switch to show mode: let go of the clips of «Save memory» players that are not
+    /// in the window (they were loaded for editing).
+    pub fn trim_for_show(&mut self) {
+        let (_, _, drop) = self.memory_plan();
+        for f in drop {
+            self.clips.forget(&f);
+        }
+    }
+
+    /// In show mode: let go of what left the window and decode what comes next.
+    fn manage_memory(&mut self) {
+        if self.mode != Mode::Show || !self.players.values().any(|p| p.save_memory) {
+            return;
+        }
+        let (wanted, _, drop) = self.memory_plan();
+        for f in drop {
+            self.clips.forget(&f);
+        }
+        for f in wanted {
+            if self.clips.get(&f).is_none()
+                && !self.loader.busy(&f)
+                && self.loader.failure(&f).is_none()
+            {
+                self.loader.request(&f);
+            }
+        }
+    }
+
+    /// Start like [`Session::start`], but a «Save memory» cue whose files are not in memory yet is
+    /// decoded first and starts as soon as it is ready (`Started::Loading`). Nothing fails silently:
+    /// a file that cannot be decoded ends the wait with `load_error` in the state.
+    pub fn start_checked(
+        &mut self,
+        id: &str,
+        index: Option<usize>,
+        advance: bool,
+    ) -> Result<Started, Error> {
+        let p = self.player(id)?;
+        if p.kind == PlayerKind::Cuelist && p.save_memory {
+            let idx = index.unwrap_or(p.standby);
+            if let Some(def) = p.cues.get(idx) {
+                let mut missing: Vec<String> = def
+                    .layers
+                    .iter()
+                    .map(|l| l.file.clone())
+                    .filter(|f| self.clips.get(f).is_none())
+                    .collect();
+                missing.sort();
+                missing.dedup();
+                if !missing.is_empty() {
+                    for f in &missing {
+                        self.loader.request(f);
+                    }
+                    let p = self.player_mut(id)?;
+                    p.waiting = Some(Waiting { cue: idx, advance });
+                    p.load_error = None;
+                    return Ok(Started::Loading);
+                }
+            }
+        }
+        let voice = self.start(id, index, advance)?;
+        let p = self.player_mut(id)?;
+        p.waiting = None;
+        p.load_error = None;
+        Ok(Started::Voice(voice))
+    }
+
+    /// Starts that waited for their files: start them when the files are there, end the wait when
+    /// they cannot be decoded.
+    fn run_waiting(&mut self) -> bool {
+        let waits: Vec<(String, Waiting)> = self
+            .players
+            .iter()
+            .filter_map(|(id, p)| p.waiting.map(|w| (id.clone(), w)))
+            .collect();
+        let mut changed = false;
+        for (id, w) in waits {
+            let files: Vec<String> = self
+                .players
+                .get(&id)
+                .and_then(|p| p.cues.get(w.cue))
+                .map(|c| c.layers.iter().map(|l| l.file.clone()).collect())
+                .unwrap_or_default();
+            let missing: Vec<&String> = files
+                .iter()
+                .filter(|f| self.clips.get(f).is_none())
+                .collect();
+            if missing.is_empty() {
+                if let Some(p) = self.players.get_mut(&id) {
+                    p.waiting = None;
+                }
+                match self.start(&id, Some(w.cue), w.advance) {
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!(player = %id, cue = w.cue, error = %e, "start after loading failed");
+                        if let Some(p) = self.players.get_mut(&id) {
+                            p.load_error = Some(e.to_string());
+                        }
+                    }
+                }
+                changed = true;
+            } else if let Some(err) = missing.iter().find_map(|f| self.loader.failure(f)) {
+                tracing::warn!(player = %id, cue = w.cue, error = %err, "cue not started: its files cannot be decoded");
+                if let Some(p) = self.players.get_mut(&id) {
+                    p.waiting = None;
+                    p.load_error = Some(err);
+                }
+                changed = true;
+            } else {
+                // a clip that was let go while it was on its way is asked for again
+                for f in missing {
+                    if !self.loader.busy(f) {
+                        self.loader.request(f);
+                    }
+                }
+            }
+        }
+        changed
+    }
+
     /// What «Import from ZIP» needs of a cue-list player: its cues, whether anything of it plays, and
     /// its audio outputs (without LTC) in order.
     pub fn import_context(&self, id: &str) -> Result<(Vec<CueDef>, bool, Vec<OutputDef>), Error> {
@@ -2206,6 +2509,7 @@ impl Session {
         let p = self.player_mut(id)?;
         p.cues = cues;
         p.cue_point = None;
+        p.waiting = None;
         p.standby = p.standby.min(p.cues.len().saturating_sub(1));
         let keep = self.files_in_use();
         self.clips.retain(&keep);
@@ -2231,6 +2535,8 @@ impl Session {
                     standby: p.standby,
                     repeat: p.repeat,
                     auto_continue: p.auto_continue,
+                    save_memory: p.save_memory,
+                    memory_window: p.memory_window,
                     panel: p.panel.clone(),
                     fader: p.fader.clone(),
                     timecode: p.timecode.clone(),
@@ -2354,6 +2660,10 @@ impl Session {
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         repeat: p.repeat,
                         auto_continue: p.auto_continue,
+                        save_memory: p.save_memory && p.kind == PlayerKind::Cuelist,
+                        memory_window: p.memory_window.clamp(1, MAX_MEMORY_WINDOW),
+                        waiting: None,
+                        load_error: None,
                         panel: p.panel.clone(),
                         fader: p.fader.clone(),
                         active: Vec::new(),
@@ -3308,6 +3618,7 @@ impl Session {
         }
         p.active.clear();
         p.pending.clear();
+        p.waiting = None;
         Ok(())
     }
 
@@ -3361,6 +3672,7 @@ impl Session {
         for p in self.players.values_mut() {
             p.active.clear();
             p.pending.clear();
+            p.waiting = None;
             if let Some(r) = p.run.take() {
                 r.stream.stop();
             }
@@ -3505,11 +3817,13 @@ impl Session {
             }
         }
         for (id, cue) in due {
-            match self.start(&id, Some(cue), true) {
+            match self.start_checked(&id, Some(cue), true) {
                 Ok(_) => changed = true,
                 Err(e) => tracing::warn!(player = %id, cue, error = %e, "automatic start failed"),
             }
         }
+        changed |= self.run_waiting();
+        self.manage_memory();
         self.engine.drain_garbage();
         changed
     }
@@ -3562,6 +3876,10 @@ impl Session {
                         .map(|(cue, position)| CuePoint { cue, position }),
                     repeat: p.repeat,
                     auto_continue: p.auto_continue,
+                    save_memory: p.save_memory,
+                    memory_window: p.memory_window,
+                    loading: p.waiting.map(|w| w.cue),
+                    load_error: p.load_error.clone(),
                     panel: p.panel.clone(),
                     fader: p.fader.clone(),
                     state,
@@ -4765,6 +5083,8 @@ mod show_tests {
         show.players.push(ShowPlayer {
             repeat: false,
             auto_continue: false,
+            save_memory: false,
+            memory_window: DEFAULT_MEMORY_WINDOW,
             panel: PanelCfg::default(),
             fader: crate::events::FaderCfg::default(),
             panning: PanMode::Off,
@@ -6340,5 +6660,175 @@ mod routing_matrix_tests {
         s.set_cues("p1", vec![c]).unwrap();
         let wanted: Vec<OutputDef> = s.outputs().into_iter().filter(|o| &o.key != b).collect();
         assert!(s.apply_player_outputs(wanted).is_err());
+    }
+}
+
+#[cfg(test)]
+mod save_memory_tests {
+    use super::tests::{cue, session, wav};
+    use super::*;
+
+    fn wait(mut f: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timeout");
+    }
+
+    /// Six cues, each with its own file `c0.wav` … `c5.wav` (1 s mono, 192 000 bytes decoded).
+    fn six() -> (Session, tempfile::TempDir) {
+        let (mut s, d, _r) = session();
+        let mut cues = Vec::new();
+        for i in 0..6 {
+            let n = format!("c{i}.wav");
+            wav(d.path(), &n, 1, 48_000, 0.1);
+            s.clips().load(&n).unwrap();
+            cues.push(cue(&format!("cue {i}"), &n, "aux"));
+        }
+        s.create_player("p1", "One").unwrap();
+        s.set_cues("p1", cues).unwrap();
+        (s, d)
+    }
+
+    fn loaded(s: &Session) -> Vec<usize> {
+        (0..6)
+            .filter(|i| s.clips().get(&format!("c{i}.wav")).is_some())
+            .collect()
+    }
+
+    fn to_show(s: &mut Session) {
+        s.trim_for_show();
+        for f in s.preload_files() {
+            s.clips().load(&f).unwrap();
+        }
+        s.set_mode(Mode::Show);
+    }
+
+    #[test]
+    fn the_window_starts_at_the_standby_cue_and_wraps_with_repeat() {
+        let (mut s, _d) = six();
+        s.set_save_memory("p1", true, Some(3)).unwrap();
+        assert_eq!(Session::resident_cues(s.player("p1").unwrap()), [0, 1, 2]);
+        s.select("p1", 4).unwrap();
+        assert_eq!(Session::resident_cues(s.player("p1").unwrap()), [4, 5]);
+        s.set_repeat("p1", true).unwrap();
+        assert_eq!(Session::resident_cues(s.player("p1").unwrap()), [4, 5, 0]);
+        s.set_save_memory("p1", true, Some(1)).unwrap();
+        assert_eq!(Session::resident_cues(s.player("p1").unwrap()), [4]);
+        assert!(s.set_save_memory("p1", true, Some(0)).is_err());
+        assert!(s.set_save_memory("p1", true, Some(65)).is_err());
+    }
+
+    #[test]
+    fn the_preload_counts_only_the_window() {
+        let (mut s, _d) = six();
+        assert_eq!(s.preload_files().len(), 6, "without the option: all files");
+        s.set_save_memory("p1", true, None).unwrap();
+        let mut f = s.preload_files();
+        f.sort();
+        assert_eq!(f, ["c0.wav", "c1.wav", "c2.wav"]);
+        let report = crate::preload::Report::estimate(s.clips(), &s.preload_files());
+        assert_eq!(report.needed_bytes, 3 * 48_000 * 4);
+        // the clips outside the window were loaded for editing: they go before the check
+        assert_eq!(loaded(&s).len(), 6);
+        s.trim_for_show();
+        assert_eq!(loaded(&s), [0, 1, 2]);
+    }
+
+    #[test]
+    fn go_moves_the_window_and_lets_go_of_what_is_behind() {
+        let (mut s, _d) = six();
+        s.set_save_memory("p1", true, Some(2)).unwrap();
+        to_show(&mut s);
+        assert_eq!(loaded(&s), [0, 1]);
+        assert_eq!(
+            s.start_checked("p1", None, true).unwrap(),
+            Started::Voice(1)
+        );
+        // standby is 1: the window is 1 and 2, the running cue 0 and the one after it stay
+        wait(|| {
+            s.poll();
+            loaded(&s) == [0, 1, 2]
+        });
+        s.stop("p1").unwrap();
+        wait(|| {
+            s.poll();
+            s.player("p1").unwrap().active.is_empty() && loaded(&s) == [1, 2]
+        });
+    }
+
+    #[test]
+    fn a_cue_that_is_not_in_memory_waits_for_its_files_and_starts() {
+        let (mut s, _d) = six();
+        s.set_save_memory("p1", true, Some(2)).unwrap();
+        to_show(&mut s);
+        assert!(s.clips().get("c5.wav").is_none());
+        assert_eq!(
+            s.start_checked("p1", Some(5), false).unwrap(),
+            Started::Loading
+        );
+        assert_eq!(s.snapshot().players[0].loading, Some(5));
+        assert!(s.snapshot().players[0].active.is_empty());
+        wait(|| {
+            s.poll();
+            !s.snapshot().players[0].active.is_empty()
+        });
+        let snap = s.snapshot();
+        assert_eq!(snap.players[0].active[0].cue, 5);
+        assert_eq!(snap.players[0].loading, None);
+        assert_eq!(snap.players[0].load_error, None);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_decoded_ends_the_wait_with_an_error() {
+        let (mut s, d) = six();
+        s.set_save_memory("p1", true, Some(2)).unwrap();
+        to_show(&mut s);
+        std::fs::write(d.path().join("c4.wav"), b"not audio").unwrap();
+        assert_eq!(
+            s.start_checked("p1", Some(4), false).unwrap(),
+            Started::Loading
+        );
+        wait(|| {
+            s.poll();
+            s.snapshot().players[0].load_error.is_some()
+        });
+        let snap = s.snapshot();
+        assert_eq!(snap.players[0].loading, None);
+        assert!(snap.players[0].active.is_empty());
+        // Stop ends a wait too
+        let (mut s, _d) = six();
+        s.set_save_memory("p1", true, Some(2)).unwrap();
+        to_show(&mut s);
+        s.start_checked("p1", Some(5), false).unwrap();
+        s.stop("p1").unwrap();
+        assert_eq!(s.snapshot().players[0].loading, None);
+    }
+
+    #[test]
+    fn players_without_the_option_keep_everything_and_the_option_is_stored() {
+        let (mut s, _d) = six();
+        s.create_player("p2", "Two").unwrap();
+        s.set_cues("p2", vec![cue("x", "c5.wav", "main")]).unwrap();
+        s.set_save_memory("p1", true, Some(2)).unwrap();
+        // c5 is also used by p2 (no option): it stays
+        s.trim_for_show();
+        assert_eq!(loaded(&s), [0, 1, 5]);
+        let show = s.export_show();
+        assert!(show.players[0].save_memory);
+        assert_eq!(show.players[0].memory_window, 2);
+        let json = serde_json::to_value(&show).unwrap();
+        assert_eq!(json["players"][0]["memory_window"], 2);
+        assert!(json["players"][1].get("save_memory").is_none());
+        assert!(json["players"][1].get("memory_window").is_none());
+        // an old show without the fields reads as off with the default window
+        let p: ShowPlayer =
+            serde_json::from_value(serde_json::json!({"id": "p3", "name": "Old"})).unwrap();
+        assert!(!p.save_memory);
+        assert_eq!(p.memory_window, DEFAULT_MEMORY_WINDOW);
     }
 }
