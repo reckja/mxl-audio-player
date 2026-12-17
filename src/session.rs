@@ -25,6 +25,18 @@ pub const STOP_FADE_SAMPLES: u32 = 480;
 const SOLO_FADE_SAMPLES: u32 = 2400;
 const SETTLE: Duration = Duration::from_millis(250);
 pub const MAX_PLAYERS: usize = 64;
+/// Longest name of a new or renamed player (characters). Older, longer names stay as they are.
+pub const MAX_PLAYER_NAME: usize = 24;
+
+/// A new or renamed player name: at most `MAX_PLAYER_NAME` characters.
+pub fn check_player_name(name: &str) -> Result<(), Error> {
+    if name.chars().count() > MAX_PLAYER_NAME {
+        return Err(Error::Invalid(format!(
+            "player name: at most {MAX_PLAYER_NAME} characters"
+        )));
+    }
+    Ok(())
+}
 pub const MAX_CUES: usize = 1000;
 
 /// A control error with the HTTP status it maps to.
@@ -1393,6 +1405,10 @@ impl Session {
 
     pub fn rename_player(&mut self, id: &str, name: &str) -> Result<(), Error> {
         self.need_edit()?;
+        // an older, longer name may stay; a different name is checked
+        if self.player(id)?.name != name {
+            check_player_name(name)?;
+        }
         let old = std::mem::replace(&mut self.player_mut(id)?.name, name.to_string());
         if let Err(e) = self.relabel_outputs() {
             self.player_mut(id)?.name = old;
