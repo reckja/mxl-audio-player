@@ -1291,19 +1291,39 @@ fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, a
 /// Gain of the layer's own fades and gain envelope at the position `off` of its played range of
 /// `len` frames (1.0 where there are none). The export renders with the same function.
 pub fn shape_gain(layer: &LayerSpec, len: i64, off: i64) -> f32 {
+    shape_gain_of(
+        layer.fade_in,
+        layer.fade_out,
+        layer.curve,
+        &layer.env,
+        len,
+        off,
+    )
+}
+
+/// `shape_gain` from the parts: fades (in frames), fade curve and gain envelope. The preview of
+/// the editor uses it, too, so that what is heard is what the layer plays.
+pub fn shape_gain_of(
+    fade_in: u32,
+    fade_out: u32,
+    curve: crate::model::Curve,
+    env: &[(u32, f32)],
+    len: i64,
+    off: i64,
+) -> f32 {
     let mut g = 1.0;
-    if layer.fade_in > 0 || layer.fade_out > 0 {
+    if fade_in > 0 || fade_out > 0 {
         let off = off as f32;
-        if layer.fade_in > 0 && off < layer.fade_in as f32 {
-            g *= layer.curve.shape((off + 1.0) / layer.fade_in as f32);
+        if fade_in > 0 && off < fade_in as f32 {
+            g *= curve.shape((off + 1.0) / fade_in as f32);
         }
         let left = len as f32 - off;
-        if layer.fade_out > 0 && left <= layer.fade_out as f32 {
-            g *= layer.curve.shape(left / layer.fade_out as f32);
+        if fade_out > 0 && left <= fade_out as f32 {
+            g *= curve.shape(left / fade_out as f32);
         }
     }
-    if !layer.env.is_empty() {
-        g *= env_gain(&layer.env, off);
+    if !env.is_empty() {
+        g *= env_gain(env, off);
     }
     g
 }

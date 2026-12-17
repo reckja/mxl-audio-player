@@ -4,8 +4,14 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Waveform editor polish.** While the preview plays, a playhead runs through the waveform and the Level box follows the preview peak. The preview now follows the level curve of the layer. Markers are bigger (handle on the ruler, name on hover, drag from the ruler or the line). Editor keys: Space (play/pause at the cursor), 1 and 2 (zoom), M (marker); all of them, and the learned keys of the players, can be changed in Controls. The preview status of the API has `peak`; `POST /preview` takes `env`.
+
 ### Changed
 
+- **Run modes of a cue list, like a DJ CD player.** New switch **Auto Continue** (German «Durchlaufen») next to the headphones of a cue-list player and in its menu: the cues follow each other by themselves. **Repeat list** only sends the standby back to the first cue when the last one is over and no longer lets the whole list run through by itself. With both on the list runs endlessly. The per-cue setting «After this cue» is now **Like the player** (default for new cues: follows the switch), **Stop** (a hold point, also with Auto Continue), Auto-Continue and Auto-Follow. Shows and clients of older versions that say `stop` are read as «Like the player», so they behave as before while Auto Continue is off. New: `PUT /api/v1/players/{id}/auto-continue`, `auto_continue` in the state and the show, `player` and `hold` for `after`. See D20.
+- **The time on the left of the position bar is gone** (it only repeated the cue point); the remaining and total time stay on the right.
 - **Built-in MediaMTX: WHEP listener on `127.0.0.1` only.** The browser reaches it through the player's web port (`POST /api/v1/whep/…`), so port 8609 (`MEDIAMTX_WHEP_PORT`) no longer listens on all addresses and needs no opening. The ICE UDP port stays on all addresses.
 - **Rename and delete dialogs of a player with outputs** warn that the labels of its NMOS senders change or the senders go away, and that connections planned by label will not find them (the dialogs still go ahead).
 - **Menus stay inside the window** (web UI): the three-dot player menu opens downwards when there is room, upwards otherwise, is shifted into the window and scrolls when the window is very low; it is no longer cut off by the card. Esc, a click outside, scrolling or resizing close it.
@@ -16,6 +22,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- **Play, Go, MIDI and the API no longer start a second copy of a cue that already runs.** Pressing Play again stopped nothing and layered another copy on top. Now the running copy fades out and the cue starts anew (from the cue point, if one is set). Repeat list also no longer overrides «Stop» of a cue.
+- The field **Wait** in the cue popup now really hides when it does not apply (a style rule kept it visible).
 - **Big time display of a cue list card** ran into the timecode field at window widths below about 1900 px. The clock now fits its box, and in a narrow card the timecode field moves below GO and the clock.
 
 - Documentation and screenshots brought up to date with 0.8.0: new screenshots (overview in dark and light, own pages, cue popup, routing channel list and matrix, editors with the puck inside the ring, beat grid and markers, export, cartwall menu, controls, Fader Start, control surface), the monitor requirements (UDP port, `NMOS_HOST_ADDRESS`) in the manuals, removed the up and down arrows of the cue row from the symbol tables, and the OpenAPI document lists the routes `GET /routing`, `/ws`, `/openapi.json`, `/config/export`, `/config/import`, `/config/package`, `/uploads/{name}`, `POST /whep/{path}` and `PUT /players/{id}/web`.
