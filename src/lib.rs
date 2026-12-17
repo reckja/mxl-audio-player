@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod api;
 pub mod bpm;
+pub mod clip_loader;
 pub mod config;
 pub mod config_io;
 pub mod control_in;

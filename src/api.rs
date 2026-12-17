@@ -77,6 +77,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/order", put(put_order))
         .route("/players/{id}/repeat", put(put_repeat))
         .route("/players/{id}/auto-continue", put(put_auto_continue))
+        .route("/players/{id}/save-memory", put(put_save_memory))
         .route("/players/{id}/panel", put(put_panel))
         .route("/players/{id}/fader-start", put(put_fader))
         .route("/fader-start", get(get_faders))
@@ -206,11 +207,27 @@ struct ModeBody {
 async fn set_mode(State(app): Shared, Json(b): Json<ModeBody>) -> Result<Json<Value>, Response> {
     let to_show = b.mode == Mode::Show;
     if to_show && get_mode_now(&app) == Mode::Edit {
-        let (clips, files) = preload_input(&app);
-        let report =
-            tokio::task::spawn_blocking(move || crate::preload::check_and_load(&clips, &files))
-                .await
-                .map_err(|e| ApiError(Error::Engine(e.to_string())).into_response())?;
+        let (clips, files, all) = {
+            let mut s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+            s.trim_for_show();
+            (s.clips().clone(), s.preload_files(), s.files_in_use())
+        };
+        let report = tokio::task::spawn_blocking(move || {
+            let mut r = crate::preload::check_and_load(&clips, &files);
+            // files that «Save memory» decodes later must at least be there
+            let mut later: Vec<String> = all.into_iter().filter(|f| !files.contains(f)).collect();
+            later.sort();
+            later.dedup();
+            for f in later {
+                if !clips.dir().join(&f).is_file() && !r.missing.contains(&f) {
+                    r.missing.push(f);
+                }
+            }
+            r.missing.sort();
+            r
+        })
+        .await
+        .map_err(|e| ApiError(Error::Engine(e.to_string())).into_response())?;
         if let Some(body) = report.refusal() {
             app.shared
                 .preload_refused
@@ -237,7 +254,7 @@ fn get_mode_now(app: &AppState) -> Mode {
 
 fn preload_input(app: &AppState) -> (Arc<crate::session::ClipCache>, Vec<String>) {
     let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-    (s.clips().clone(), s.files_in_use())
+    (s.clips().clone(), s.preload_files())
 }
 
 /// The preload estimate for the current cues and pads (read-only, edit and show mode).
@@ -524,6 +541,10 @@ async fn import_zip(
     };
     let _ = tokio::fs::remove_file(&zip_path).await;
     let done = job.map_err(Error::Invalid)?;
+    if !replace {
+        // the cues that are there are checked again with the new ones: they must be in memory
+        load_player_files(&app, &id).await?;
+    }
     let mut cues = if replace { Vec::new() } else { old_cues };
     let added = done.cues.len();
     cues.extend(done.cues);
@@ -740,17 +761,26 @@ async fn body_or_default(body: Option<Json<CueRef>>) -> CueRef {
     body.map(|Json(b)| b).unwrap_or_default()
 }
 
+/// The answer of Go and Play: `{voice, state}`; `state` is `started`, or `loading` when the files of a
+/// «Save memory» cue are decoded first (`voice` is then null; the cue starts as soon as it is ready).
+fn started_json(s: crate::session::Started) -> Value {
+    match s {
+        crate::session::Started::Voice(v) => json!({ "voice": v, "state": "started" }),
+        crate::session::Started::Loading => json!({ "voice": null, "state": "loading" }),
+    }
+}
+
 /// Go: start the standby cue and move the standby to the next one.
 async fn go(State(app): Shared, Path(id): Path<String>) -> Reply {
-    let voice = with_session(&app, |s| s.start(&id, None, true))?;
-    Ok(Json(json!({ "voice": voice })))
+    let started = with_session(&app, |s| s.start_checked(&id, None, true))?;
+    Ok(Json(started_json(started)))
 }
 
 /// Play: start cue `cue` (or the standby cue) without moving the standby.
 async fn play(State(app): Shared, Path(id): Path<String>, body: Option<Json<CueRef>>) -> Reply {
     let cue = body_or_default(body).await.cue;
-    let voice = with_session(&app, |s| s.start(&id, cue, false))?;
-    Ok(Json(json!({ "voice": voice })))
+    let started = with_session(&app, |s| s.start_checked(&id, cue, false))?;
+    Ok(Json(started_json(started)))
 }
 
 async fn pause(State(app): Shared, Path(id): Path<String>) -> Reply {
@@ -1293,7 +1323,43 @@ async fn put_panning(
     Path(id): Path<String>,
     Json(b): Json<PanningBody>,
 ) -> Reply {
+    load_player_files(&app, &id).await?;
     with_session(&app, |s| s.set_panning(&id, b.mode))?;
+    ok()
+}
+
+/// Decode every file of the player's cues (outside the session lock): a change that checks the cues
+/// against their files needs them in memory, also with «Save memory».
+async fn load_player_files(app: &AppState, id: &str) -> Result<(), ApiError> {
+    let (clips, files) = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        (s.clips().clone(), s.player_files(id)?)
+    };
+    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct SaveMemoryBody {
+    on: bool,
+    /// Cues kept in memory (the standby cue and the ones after it), 1 to 64; default 3.
+    window: Option<u8>,
+}
+
+/// «Save memory» of a cue-list player (edit mode).
+async fn put_save_memory(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<SaveMemoryBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_save_memory(&id, b.on, b.window))?;
+    if !b.on {
+        // the cues play like those of any player again: everything must be in memory
+        load_player_files(&app, &id).await?;
+    }
+    app.publish_state();
     ok()
 }
 
@@ -2374,6 +2440,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players": { "get": op("Players", false), "post": op("Create {id,name,kind: cuelist|cartwall|stream}", true) },
             "/api/v1/players/{id}": { "put": op("Rename {name}", true), "delete": op("Delete", false), "parameters": id },
             "/api/v1/players/{id}/import-zip": { "post": op("Import from ZIP (raw ZIP as the body; query name=<zip file name>, mode=append|replace, append_unlisted=true|false): audio files go to a library folder named after the ZIP, audio-files.csv (Number, Type, Name, File Target) gives the order and names of the cues (without it: natural file order); one cue per row on the first fitting output of the player; answers {cues_added, files_extracted, files_reused, missing, ignored_rows, skipped_types, unlisted, failed}; edit mode, player stopped", true), "parameters": id },
+            "/api/v1/players/{id}/save-memory": { "put": op("«Save memory» of a cue-list player {on, window?}: in show mode only `window` cues (1 to 64, default 3: the standby cue and the ones after it) stay decoded in RAM, the next ones are decoded in the background and the ones behind are let go. A cue that is not in memory when it is started answers state `loading` and starts as soon as it is ready; state shows `loading` (cue index) and `load_error`. Edit mode", true), "parameters": id },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
@@ -4521,6 +4588,103 @@ mod show_api_tests {
         call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
         let (st, _, _) = raw(&app, "POST", url, &[], Vec::new()).await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn save_memory_limits_the_preload_and_go_reports_loading() {
+        let (app, dir) = app(None);
+        call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"p1","name":"One"}),
+            None,
+        )
+        .await;
+        stereo_out(&app).await;
+        let mut cues = Vec::new();
+        for i in 0..5 {
+            let n = format!("m{i}.wav");
+            crate::session::tests::wav(dir.path(), &n, 1, 4800, 0.1);
+            cues.push(json!({"name": format!("c{i}"), "layers":[{"file": n, "output": "main"}]}));
+        }
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/cues",
+            json!({ "cues": cues }),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, pre) = call(&app, "GET", "/api/v1/preload", Value::Null, None).await;
+        assert_eq!(pre["files_total"], 5);
+        // bad window, not a cue-list player
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/save-memory",
+            json!({"on":true,"window":0}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/save-memory",
+            json!({"on":true,"window":2}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["save_memory"], true);
+        assert_eq!(state["players"][0]["memory_window"], 2);
+        let (_, pre) = call(&app, "GET", "/api/v1/preload", Value::Null, None).await;
+        assert_eq!(pre["files_total"], 2, "only the window counts");
+        // show mode: the clips behind the window go, the missing file of a later cue is still found
+        let (st, b) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let loaded = app.session.lock().unwrap().clips().loaded_bytes();
+        assert_eq!(loaded, 2 * 4800 * 4);
+        let (st, b) = call(&app, "POST", "/api/v1/players/p1/go", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["state"], "started");
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/players/p1/play",
+            json!({"cue": 4}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["state"], "loading");
+        assert!(b["voice"].is_null());
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"edit"}), None).await;
+        // a file that is gone is found when the show mode is released, also when its cue is far away
+        std::fs::remove_file(dir.path().join("m3.wav")).unwrap();
+        let (st, b) = call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
+        assert_eq!(b["missing"], json!(["m3.wav"]));
+        // off again: every file is in memory for the cues
+        crate::session::tests::wav(dir.path(), "m3.wav", 1, 4800, 0.1);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/save-memory",
+            json!({"on":false}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, pre) = call(&app, "GET", "/api/v1/preload", Value::Null, None).await;
+        assert_eq!(pre["files_total"], 5);
+        assert_eq!(
+            app.session.lock().unwrap().clips().loaded_bytes(),
+            5 * 4800 * 4
+        );
     }
 
     #[tokio::test]
