@@ -327,6 +327,43 @@ pub fn render_metrics(app: &AppState) -> String {
         "gauge",
         u8::from(audio_cpu >= 0),
     );
+    {
+        let sys = crate::sysload::current();
+        if let Some(c) = sys.cpu_pct {
+            metric(
+                &mut out,
+                "container_cpu_percent",
+                "CPU used by the container in percent of its limit (all CPUs when it has none).",
+                "gauge",
+                format!("{c:.1}"),
+            );
+        }
+        if let Some(m) = sys.mem_used {
+            metric(
+                &mut out,
+                "container_memory_used_bytes",
+                "Memory used by the container without droppable page cache.",
+                "gauge",
+                m,
+            );
+        }
+        if let Some(m) = sys.mem_limit {
+            metric(
+                &mut out,
+                "container_memory_limit_bytes",
+                "Memory limit of the container (memory of the machine without a limit).",
+                "gauge",
+                m,
+            );
+        }
+        metric(
+            &mut out,
+            "audio_load_percent",
+            "Longest time the audio thread needed for one block in the last second, in percent of the block length.",
+            "gauge",
+            format!("{:.1}", sys.audio_load_pct),
+        );
+    }
     let (show, players, preload_bytes, limit, output_keys) = {
         let session = app.session.lock().unwrap_or_else(|e| e.into_inner());
         (
