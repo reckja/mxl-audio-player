@@ -617,6 +617,20 @@ mod tests {
     }
 
     #[test]
+    fn ui_points_out_layers_longer_than_the_master() {
+        // The hint, the button and the German texts are in the UI (the behaviour itself is checked in the browser).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "This layer is longer than the master",
+            "Set Out to master end",
+            "Out an Master anpassen",
+            "Dieser Layer ist länger als der Master",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));

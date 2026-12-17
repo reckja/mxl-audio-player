@@ -82,7 +82,7 @@
   --mt-mask:#0f1319; --mt-pk:#f2f4f7; --mt-grid:rgba(0,0,0,.45); --mt-green:#2fae6e; --mt-yellow:#e3c23a; --mt-red:#e0453d;
   /* canvas colours (read by the script, see "Theme") */
   --cv-bg:#0b0e13; --cv-mid:#1f2733; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
-  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6ea8dc; --cv-mark:#3ec9a7; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
+  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6ea8dc; --cv-mark:#3ec9a7; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
   --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#10141a; --cv-tick:#3b4553; --cv-tick2:#6a7585; --cv-lab:#9aa5b5;
   --cv-view:rgba(110,168,220,.18); --cv-mini:#0d1015;
   --pcol-0:#4fa3ff; --pcol-1:#ffb454; --pcol-2:#5fd38d; --pcol-3:#e06cd6; --pcol-4:#ef6b6b; --pcol-5:#4fd1c5; --pcol-6:#c3a6ff; --pcol-7:#d7e05a;
@@ -109,7 +109,7 @@ html[data-theme=light]{
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
   --mt-mask:#dde3ea; --mt-pk:#1a212b; --mt-grid:rgba(255,255,255,.7); --mt-green:#25a266; --mt-yellow:#d9b21c; --mt-red:#d0372f;
   --cv-bg:#fbfcfe; --cv-mid:#dde3eb; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
-  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1a68b0; --cv-mark:#0b8f6f; --cv-cursor:#1a212b; --cv-flag-text:#fff;
+  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1a68b0; --cv-mark:#0b8f6f; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
   --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#f1f4f8; --cv-tick:#b6c0cd; --cv-tick2:#7d889a; --cv-lab:#4a5565;
   --cv-view:rgba(26,104,176,.16); --cv-mini:#f1f4f8;
   --pcol-0:#1f6fd1; --pcol-1:#c0620a; --pcol-2:#168a4a; --pcol-3:#b0319f; --pcol-4:#cf3a3a; --pcol-5:#0e8a82; --pcol-6:#7248d0; --pcol-7:#8a8700;
@@ -428,6 +428,11 @@ body.show .lgrip{visibility:hidden}
 .lpl .ldly{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);white-space:nowrap}
 .lpl .ldly input{width:84px;text-align:right}
 .lpl .lprow{gap:10px 14px}
+.lmw{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 0;padding:4px 10px;border-radius:6px;font-size:12px;color:var(--text);background:color-mix(in srgb,var(--cv-master) 14%,transparent);border:1px solid color-mix(in srgb,var(--cv-master) 50%,transparent)}
+.lmw[hidden]{display:none}
+.lmw .mwi{color:var(--cv-master)}
+.lmw .mwbtn{font-size:12px;padding:2px 8px}
+.lmw .mwnote{color:var(--dim)}
 .lpbig{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .lpbig .bigwf{height:clamp(120px,30dvh,340px)}
 .lpfields{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
@@ -1955,6 +1960,47 @@ function cueFrames(c) {
   return unknown && !m ? null : m;
 }
 
+/** The played range of a layer: in-frame, out-frame (clamped to the file) and start delay in ms. */
+function ownRange(l) {
+  const f = lib.map[l.file];
+  if (!f) return null;
+  return { inF: l.in_frame || 0, outF: Math.min(l.out_frame == null ? f.frames : l.out_frame, f.frames), off: l.offset_ms | 0, frames: f.frames };
+}
+/** The top layer is the master of the cue. A lower layer may run longer (nothing is cut), but it is pointed out:
+ *  `over` = how far it ends after the master (frames); `pos` = the frame of its file where the master ends
+ *  (where Out would have to be). `own` = {inF, outF, off in ms, frames}. Null when it is not longer. */
+function masterOver(cue, j, own) {
+  if (!cue || !own || j < 1 || cue.layers.length < 2) return null;
+  const mn = layerFrames(cue.layers[0]);
+  if (mn == null) return null;
+  const mEnd = (cue.layers[0].offset_ms | 0) * 48 + mn, off = own.off * 48;
+  const over = off + (own.outF - own.inF) - mEnd;
+  if (over < 48) return null;                       // less than 1 ms: no hint
+  return { over, mEnd, pos: Math.round(own.inF + mEnd - off), inF: own.inF, frames: own.frames };
+}
+/** The hint in the layer row and in the editor: text and a button that sets Out to the end of the master. */
+function mwHtml(w, inEditor) {
+  if (!w) return '';
+  const sec = w.over / SR, txtS = (sec >= 1 ? sec.toFixed(1) : sec.toFixed(2));
+  const can = w.pos - w.inF >= WF_MINLEN;
+  return `<span class="mwi" aria-hidden="true">⚠</span><span>This layer is longer than the master (+${txtS} s)</span>`
+    + (can ? `<button type="button" class="lock mwbtn" ${inEditor ? 'data-mw="out"' : 'data-act="lmout"'} title="Sets Out of this layer so that it ends together with the master. The file is not changed.">Set Out to master end</button>`
+      : `<span class="mwnote">The master ends before the In point of this layer: Out cannot be set to it.</span>`);
+}
+function paintMW(u, j, own) {
+  const p = player(u.pid), cue = p && p.cues[u.i], el = $(`.lpop .lpl[data-l="${j}"] [data-lmw]`);
+  if (!el || !cue) return;
+  const h = mwHtml(masterOver(cue, j, own));
+  if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; }
+}
+function setOutToMaster(p, i, j) {
+  const u = ui.pop, ed = u && u.ed;
+  if (ed && ed.j === j && ed.host.api && ed.host.api.outToMaster) { ed.host.api.outToMaster(); return; }
+  const cue = p.cues[i], l = cue && cue.layers[j], own = l && ownRange(l), w = own && masterOver(cue, j, own);
+  if (!w || w.pos - w.inF < WF_MINLEN) return;
+  editCues(p.id, cues => { cues[i].layers[j].out_frame = w.pos; });
+}
+
 function rebuildCues(c, p) {
   const box = c.refs.cues, scroll = box.scrollTop;
   box.innerHTML = p.cues.length
@@ -2122,7 +2168,7 @@ function renderPop() {
   </div>
   <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j, !!wantEd && j === u.j)).join('')}</div>`;
   const slot = $('.lped-slot', body);
-  if (slot) { if (u.ed) slot.replaceWith(u.ed.host.el); else startInlineEd(slot, p, u); }
+  if (slot) { if (u.ed) { slot.replaceWith(u.ed.host.el); if (u.ed.host.api && u.ed.host.api.refresh) u.ed.host.api.refresh(); } else startInlineEd(slot, p, u); }
   body.scrollTop = scroll;
   pop.sig = popSig(p, cue); pop.dirty = false;
   paintThumbs(body, p);
@@ -2140,6 +2186,7 @@ function startInlineEd(slot, p, u) {
     const el = $(`.lpop .lpl[data-l="${u.j}"] [data-f=offset]`);
     if (el && document.activeElement !== el && el.value !== String(v)) el.value = v;
   };
+  host.onRange = o => paintMW(u, ed.j, o);      // the hint in the layer row follows the editor's working copy
   openLayerEditor({ kind: 'cue', pid: p.id, i: u.i, j: u.j }, host).then(() => {
     if (u.ed === ed) { u.ed = null; if (ui.pop === u) renderPop(); }
   });
@@ -2199,7 +2246,8 @@ function lpLayerHtml(p, l, j, big, inl) {
         <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
         ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
       </div>${l.routing && f ? rtListHtml(p, l, f) : ''}</div>` : ``;
-  return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}${more}</div>`;
+  const cueNow = ui.pop && p.cues[ui.pop.i], mwH = mwHtml(cueNow ? masterOver(cueNow, j, ownRange(l)) : null);
+  return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}<div class="lmw" data-lmw role="status"${mwH ? '' : ' hidden'}>${mwH}</div>${more}</div>`;
 }
 
 
@@ -2612,6 +2660,7 @@ async function onPlayerClick(e) {
       if (l.routing.length < 2) { toast('At least one cell is needed. «Clear routing» goes back to a single output.', 'err'); return; }
       return mutLayer(p, i, j, ly => { ly.routing = ly.routing.filter(c => !(c.file_ch === fc && c.output === chip.dataset.o && c.out_ch === +chip.dataset.c)); fixMain(ly); });
     }
+    case 'lmout': return setOutToMaster(p, i, +btn.closest('.layer').dataset.l);
     case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) popConfirmLeave().then(ok => { if (ok && ui.pop) { ui.pop.j = j; renderPop(); } }); return; }
     case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) openPMenu(pm, e.detail === 0); return; }
     case 'mon': return Mon.toggle(p.id);
@@ -4485,7 +4534,7 @@ function loadCC() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue('--cv-' + n).trim();
   Object.assign(CC, { bg: v('bg'), mid: v('mid'), in: v('in'), out: v('out'), dim: v('dim'), fadeFill: v('fade-fill'), fade: v('fade'),
     edge: v('edge'), mark: v('mark'), cursor: v('cursor'), flagText: v('flag-text'), handle: v('handle'), handleLine: v('handle-line'), ruler: v('ruler'),
-    tick: v('tick'), tick2: v('tick2'), lab: v('lab'), view: v('view') });
+    tick: v('tick'), tick2: v('tick2'), lab: v('lab'), view: v('view'), master: v('master') || '#d96bd6' });
 }
 loadCC();
 
@@ -4603,6 +4652,18 @@ function drawWave(cv, o) {
         const lab = k.name || ('M' + (i + 1)), tw = g.measureText(lab).width + 10;
         g.fillRect(Math.round(xm), 20, tw, 18);
         g.fillStyle = CC.flagText; g.fillText(lab, Math.round(xm) + 5, 29);
+      }
+    }
+  }
+  if (o.master != null) {                  // where the master of the cue ends (only in a lower layer that runs longer)
+    const xm = X(o.master);
+    if (xm >= -1 && xm <= w + 1) {
+      g.fillStyle = CC.master; g.fillRect(Math.round(xm) - 1, 0, 2, h);
+      if (o.markLabels) {
+        g.font = '600 12px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
+        const tw = g.measureText('Master').width + 10;
+        g.fillRect(Math.round(xm) - tw, 42, tw, 18);
+        g.fillStyle = CC.flagText; g.fillText('Master', Math.round(xm) - tw + 5, 51);
       }
     }
   }
@@ -4733,6 +4794,9 @@ async function openLayerEditor(t, host) {
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
   let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
+  /** Where the master of the cue ends in this file (null: not a lower layer, or not longer than the master). */
+  let mwW = null;
+  const mwNow = () => { const c = t.kind === 'cue' ? ((player(t.pid) || {}).cues || [])[t.i] : null; return c ? masterOver(c, t.j, { inF: E.inF, outF: E.outF, off: E.off | 0, frames }) : null; };
   const running = p.state !== 'stopped' || (p.active && p.active.length);
 
   const collectUpd = () => {
@@ -4790,6 +4854,7 @@ async function openLayerEditor(t, host) {
           <label>Length<span class="mono ro" id="edLen"></span></label></div>
         <div class="frow3"><label title="The layer starts this long after the start of the cue (silence in front of it)">Start delay (ms)<input type="number" id="edOff" min="0" max="3600000" step="10"></label>
           <label>&nbsp;<button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split at cursor</button></label></div>
+        <div class="lmw" id="edMW" role="status" hidden></div>
         </div>
       <div class="edbox"><h4>Fades and curve</h4>
         <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
@@ -4940,9 +5005,9 @@ async function openLayerEditor(t, host) {
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
     drawRuler(ruler, view.from, view.to, E.mk);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, grid: E.grid, markLabels: true, playhead: ph, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null, grid: E.grid, markLabels: true, playhead: ph, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
-    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph });
+    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
     const a = view.from / frames * w, b = view.to / frames * w;
     g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);
@@ -5019,6 +5084,9 @@ async function openLayerEditor(t, host) {
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
     setVal(R('edOff'), E.off);
     if (host && host.onOff) host.onOff(E.off);
+    mwW = mwNow();
+    { const h = mwHtml(mwW, true), el = R('edMW'); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; } }
+    if (host && host.onRange) host.onRange({ inF: E.inF, outF: E.outF, off: E.off | 0, frames });
     R('edSplit').disabled = t.kind !== 'cue' || E.cursor == null || E.cursor < E.inF + WF_MINLEN || E.cursor > E.outF - WF_MINLEN;
     R('edEnv').setAttribute('aria-pressed', String(E.envOn && E.cm === 'gain'));
     R('edPanC').setAttribute('aria-pressed', String(E.envOn && E.cm !== 'gain')); R('edPanC').disabled = !canPan;
@@ -5152,7 +5220,8 @@ async function openLayerEditor(t, host) {
     if (!ptrs.has(e.pointerId)) {
       if (e.pointerType === 'mouse') {
         const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' || w === 'mk' ? 'grab' : 'ew-resize') : 'crosshair';
-        const mk = mkNear(p.x, 6); wave.title = mk ? mkTitle(mk) : '';
+        const mk = mkNear(p.x, 6);
+        wave.title = mk ? mkTitle(mk) : mwW && mwW.pos >= 0 && mwW.pos <= frames && Math.abs(xf(mwW.pos) - p.x) < 6 ? tr('The master ends here') + ' · ' + fmtHMS(mwW.pos / SR) : '';
       }
       return;
     }
@@ -5385,7 +5454,8 @@ async function openLayerEditor(t, host) {
   Mk.drop(L0.file);
   Mk.get(L0.file).then(list => { E.mk = list.map(k => ({ ...k })); renderMk(); });
 
-  R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); if (host && host.onOff) host.onOff(E.off); };
+  R('edMW').addEventListener('click', e => { if (e.target.closest('[data-mw=out]')) { const w = mwNow(); if (w && w.pos - E.inF >= WF_MINLEN) { setOut(w.pos); normMsg = ''; sync(); } } });
+  R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); if (host && host.onOff) host.onOff(E.off); sync(); };
   R('edSplit').onclick = async () => {
     const c = Math.round(E.cursor);
     if (running) { m.error('The player is running: the server rejects saving while anything is playing. Stop it first.'); return; }
@@ -5469,7 +5539,9 @@ async function openLayerEditor(t, host) {
   if (host) {
     const base = JSON.stringify(collectUpd());
     host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base,
-      setOff: v => { E.off = clamp(v | 0, 0, 3600000); sync(); } };
+      setOff: v => { E.off = clamp(v | 0, 0, 3600000); sync(); },
+      refresh: () => sync(),
+      outToMaster: () => { const w = mwNow(); if (!w || w.pos - E.inF < WF_MINLEN) return; setOut(w.pos); normMsg = ''; sync(); } };
   }
   const saved = await m.done;
   clearTimeout(fetchT); seq++;
@@ -6958,6 +7030,10 @@ const DE = {
   "Short, 20 ms": "Kurz, 20 ms",
   "The fade-out of the running cue": "Das Ausblenden des laufenden Cues",
   "Master": "Master",
+  "Set Out to master end": "Out an Master anpassen",
+  "Sets Out of this layer so that it ends together with the master. The file is not changed.": "Setzt den Out-Punkt dieses Layers so, dass er zusammen mit dem Master endet. Die Datei bleibt unverändert.",
+  "The master ends before the In point of this layer: Out cannot be set to it.": "Der Master endet vor dem In-Punkt dieses Layers: Out kann nicht darauf gesetzt werden.",
+  "The master ends here": "Hier endet der Master",
   "The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.": "Der oberste Layer ist der Master des Cues: sein Beat-Raster und seine Marker gelten für «Auf dem nächsten Schlag/Takt/Marker starten» beim nächsten Cue. Layer per Ziehen umsortieren, um den Master zu wechseln. Die anderen Layer starten zusammen mit ihm; eine Startverzögerung lässt einen später beginnen.",
   "Start on the next bar of the running cue": "Auf dem nächsten Takt des laufenden Cues starten",
   "Start on the next marker of the running cue": "Auf dem nächsten Marker des laufenden Cues starten",
@@ -7181,6 +7257,7 @@ const DE_ACT = { Resume: 'Weiter', Stop: 'Stopp', 'Next cue': 'Nächster Cue', '
 const DE_TC = { 'Free-run': 'Free-Run', locked: 'gekoppelt', 'follows playback': 'folgt der Wiedergabe', running: 'läuft', stopped: 'gestoppt' };
 /** Patterns that need code: decimal commas, plurals, parts that are translated on their own. */
 const DE_MANUAL = [
+  [/^This layer is longer than the master \(\+(\d+(?:\.\d+)?) s\)$/, m => `Dieser Layer ist länger als der Master (+${m[1].replace('.', ',')} s)`],
   [/^(\d+(?:\.\d+)?) MB$/, m => `${m[1].replace('.', ',')} MB`],
   [/^(\S+(?: DF)?) fps · (Free-run|locked|follows playback) · (running|stopped)$/, m => `${m[1].replace('.', ',')} fps · ${DE_TC[m[2]]} · ${DE_TC[m[3]]}`],
   [/^(.*) \(maximum \+12 dB\)$/s, m => `${trDe(m[1])} (Maximum +12 dB)`],
