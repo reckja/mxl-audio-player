@@ -260,6 +260,39 @@ mod tests {
     }
 
     #[test]
+    fn an_edited_preset_survives_export_and_import_unchanged() {
+        let mut d = defaults();
+        d.id = "mine".into();
+        d.name = "Mine".into();
+        // 5.1: the LFE into the left ear at -6 dB, the centre muted on the right
+        let m = d.matrices.iter_mut().find(|m| m.from == "5.1").unwrap();
+        m.gains_db[0][3] = Db(-6.0);
+        m.gains_db[1][2] = Db(f64::NEG_INFINITY);
+        let text = serde_json::to_string_pretty(&d).unwrap();
+        assert!(text.contains("\"-inf\""), "muted cells are the string -inf");
+        let back = Downmix::from_json(serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!(back, d);
+        // inside the mixer's whole settings as well
+        let whole = serde_json::json!({"presets":[serde_json::to_value(&d).unwrap()],"settings":{"downmix_set":"mine"}});
+        assert_eq!(Downmix::from_json(whole).unwrap(), d);
+    }
+
+    #[test]
+    fn gains_that_are_too_loud_or_not_numbers_are_refused() {
+        let bad = |g: &str| {
+            let s = format!(
+                r#"{{"matrices":[{{"from":"mono","to":"stereo","gains_db":[[{g}],[0]]}}]}}"#
+            );
+            Downmix::from_json(serde_json::from_str(&s).unwrap()).is_err()
+        };
+        assert!(bad("24.5"));
+        assert!(bad("\"inf\""));
+        assert!(bad("\"loud\""));
+        assert!(!bad("24"));
+        assert!(!bad("\"-INF\""));
+    }
+
+    #[test]
     fn wrong_presets_are_refused() {
         let bad = |s: &str| Downmix::from_json(serde_json::from_str(s).unwrap()).is_err();
         assert!(bad(

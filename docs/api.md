@@ -142,7 +142,7 @@ Preview (PFL) and monitor deliver audio to the browser through WHEP. Both need t
 - `GET /preview`, `POST /preview` `{session,file,in_frame?,out_frame?,gain?,fade_in_ms?,fade_out_ms?,curve?,env?}` (`env`: the level curve of the layer, `{frame,db}` points in frames into the range, followed by the preview), `GET`/`DELETE /preview/{session}` (the status has `state`, `position`, `length`, `paused`, `error` and `peak`, the highest sample since the last poll, linear 0 to 1), `POST /preview/{session}/keepalive|pause|resume|seek`
 - `POST /whep/{stream path}` with the SDP offer (`application/sdp`): passed to the built-in MediaMTX, the answer comes back (`404` while the stream is not there yet, `503` while MediaMTX is not up; `404` with a shared MediaMTX, see `PREVIEW_WHEP_URL`). On an own port it is allowed, too.
 - `GET /monitor`, `PUT /monitor/{session}` `{all?:bool, players?:[id], outputs?:[key]}` (`outputs`: the stereo downmix of those outputs as they go out, several add up with a soft limiter; an unknown key is `400`; `GET /monitor` also lists `outputs: {key: listeners}`), `DELETE /monitor/{session}`; keepalive through `/preview/{session}/keepalive`
-- Downmix for the monitor: `GET`/`PUT`/`DELETE /downmix`, same format as in the audio mixer
+- Downmix for the monitor: `GET`/`PUT`/`DELETE /downmix`, same format as in the audio mixer (a preset with one matrix per format pair, `gains_db[output][input]`, `"-inf"` is off). `GET /downmix/reference` returns the reference preset (ITU-R BS.775) whatever is stored. A gain is a number up to +24 dB or `"-inf"`; anything else (`"inf"`, text, +24.5, wrong matrix size) is `400`. The monitor uses the stored matrices to stereo
 
 ## Own web page per player
 

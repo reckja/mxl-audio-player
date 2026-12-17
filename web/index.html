@@ -432,6 +432,19 @@ body.show .lgrip{visibility:hidden}
 .rtchip button .i{width:12px;height:12px}
 .rtcells .rtadd{width:auto;flex:0 0 auto;min-height:30px;font-size:12px}
 @media (max-width:700px){.rtrow{grid-template-columns:1fr}.rtstrip{height:24px}}
+.dialog.dmdlg{width:min(980px,100%)}
+.dmwrap{overflow:auto;border:1px solid var(--line);border-radius:var(--radius);margin:8px 0;max-height:calc(100dvh - 330px);overscroll-behavior:contain}
+.dmt{border-collapse:separate;border-spacing:0;font-size:12px}
+.dmt th,.dmt td{padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
+.dmt thead th{position:sticky;top:0;z-index:2;background:var(--panel2);height:30px;min-width:52px;font-weight:500;color:var(--dim)}
+.dmt .corner{left:0;z-index:4;min-width:96px;text-align:left;padding:0 8px;white-space:nowrap;font-weight:600;color:var(--fg)}
+.dmt .rowh{position:sticky;left:0;z-index:1;background:var(--panel2);text-align:left;padding:0 8px;font-weight:600}
+.dmt td.on{background:color-mix(in srgb,var(--run) 16%,transparent)}
+.dmt td.chg{outline:2px solid var(--warn);outline-offset:-2px}
+.dmt input.dmc{width:52px;height:36px;min-height:0;padding:0 2px;border:0;border-radius:0;background:transparent;text-align:center;font:12px var(--mono);color:var(--fg)}
+.dmt td.off input.dmc{color:var(--dim)}
+.dmt input.dmc.bad{outline:2px solid var(--danger)}
+.dmt .dmnone{padding:14px;color:var(--dim);text-align:left}
 .dialog.mxdlg{width:min(1400px,100%)}
 .mxbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mxbar select{width:auto;min-width:0}
@@ -3839,24 +3852,124 @@ $('#meters').addEventListener('click', e => { const b = e.target.closest('.mhp')
 $('#btnLtcMute').addEventListener('click', async () => { try { await api('PUT', '/ltc-mute', { on: !S.ltc_mute }); refreshState(); } catch (e) { toast(e.message, 'err'); } });
 $('#monVol').addEventListener('input', e => Mon.setVolume(+e.target.value / 100));
 
-/* ---- Downmix of the monitor: a preset in the format of the audio mixer (AMX) ---- */
+/* ---- Downmix of the monitor: a preset in the format of the audio mixer (AMX), shown and editable as matrices ---- */
+const DM_CH = {
+  mono: ['M'], stereo: ['L', 'R'], '3.0': ['L', 'R', 'C'], '5.1': ['L', 'R', 'C', 'LFE', 'Ls', 'Rs'],
+  '7.1': ['L', 'R', 'C', 'LFE', 'Lss', 'Rss', 'Lrs', 'Rrs'],
+  '5.1.4': ['L', 'R', 'C', 'LFE', 'Ls', 'Rs', 'Ltf', 'Rtf', 'Ltr', 'Rtr'],
+  '7.1.4': ['L', 'R', 'C', 'LFE', 'Lss', 'Rss', 'Lrs', 'Rrs', 'Ltf', 'Rtf', 'Ltr', 'Rtr'],
+};
+const DM_FORMATS = Object.keys(DM_CH);
+/** A gain of the file format (a number or the string "-inf") as a number. */
+const dmNum = v => (typeof v === 'string' && v.trim().toLowerCase() === '-inf') ? -Infinity : Number(v);
+/** And back: -inf as the string, the rest rounded to a thousandth of a dB. */
+const dmSer = n => n === -Infinity ? '-inf' : Math.round(n * 1000) / 1000;
+const dmShow = v => { const n = dmNum(v); return n === -Infinity ? 'off' : String(Math.round(n * 100) / 100); };
+/** What a cell may hold: a number up to +24 dB, 'off' or '-inf' (also anything at or below -120 dB). null = not valid. */
+function dmParse(text) {
+  const t = String(text).trim().replace('\u2212', '-').replace(',', '.');
+  if (/^(off|-?inf|-\u221e)?$/i.test(t)) return -Infinity;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n > 24) return null;
+  return n <= -120 ? -Infinity : n;
+}
+const dmSame = (a, b) => { const x = dmNum(a), y = dmNum(b); return x === y || Math.abs(x - y) < 0.01; };
+const dmFind = (d, from, to) => (d.matrices || []).find(m => m.from === from && m.to === to);
+const dmEqual = (m, r) => !!r && m.gains_db.every((row, i) => row.every((g, j) => dmSame(g, r.gains_db[i]?.[j])));
+
 $('#btnDownmix').addEventListener('click', async () => {
-  let cur;
-  try { cur = await api('GET', '/downmix'); } catch (e) { toast(e.message, 'err'); return; }
-  const pairs = (cur.matrices || []).filter(m => m.to === 'stereo').map(m => m.from).join(', ');
-  const m = modal({ title: 'Monitor downmix',
-    html: `<p>Active: <b>${esc(cur.name || cur.id || '–')}</b>${pairs ? ` (to stereo from: ${esc(pairs)})` : ''}.</p>
-      <p class="small">The format is the one of the audio mixer: a preset with one matrix per format pair, <code>gains_db[output][input]</code>, muted as <code>"-inf"</code>. The monitor uses the matrices to <code>stereo</code>; for other formats the reference applies (ITU-R BS.775). The complete mixer settings with <code>presets</code> and <code>settings.downmix_set</code> are read as well.</p>
+  let cur, ref;
+  try { [cur, ref] = await Promise.all([api('GET', '/downmix'), api('GET', '/downmix/reference')]); }
+  catch (e) { toast(e.message, 'err'); return; }
+  let applied = JSON.parse(JSON.stringify(cur)), work = JSON.parse(JSON.stringify(cur));
+  if (!Array.isArray(work.matrices)) work.matrices = [];
+  let from = work.matrices.find(m => m.to === 'stereo' && m.from === '7.1.4') ? '7.1.4' : (work.matrices.find(m => m.to === 'stereo')?.from || '7.1.4');
+  let to = 'stereo';
+  const dirty = () => JSON.stringify(work) !== JSON.stringify(applied);
+  const m = modal({ title: 'Monitor downmix', cls: 'dmdlg',
+    html: `<p class="small">A preset in the format of the audio mixer: one matrix per pair of formats, in dB, «off» is muted. The monitor uses the matrices into stereo; where the preset has none, the reference (ITU-R BS.775) applies.</p>
+      <div class="mxbar"><label class="mxto">Preset <input type="text" id="dmName" maxlength="40" autocomplete="off" style="width:220px"></label>
+        <label class="mxto">Matrix from <select id="dmFrom"></select></label>
+        <label class="mxto">into <select id="dmTo"></select></label></div>
+      <div class="dmwrap"><table class="dmt" id="dmTab"></table></div>
+      <div class="mxbar"><button id="dmApply" class="primary">Apply</button><button id="dmUndo">Undo</button><button id="dmPair">Pair to reference</button></div>
+      <p class="small" id="dmInfo"></p><p class="small" id="dmOther"></p>
       <input type="file" id="dmFile" accept="application/json,.json" hidden>`,
-    buttons: [{ label: 'Close', value: null },
-      { label: 'Export', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(cur, null, 2)], { type: 'application/json' })); a.download = `downmix-${cur.id || 'preset'}.json`; a.click(); } },
+    buttons: [{ label: 'Close', onclick: async m => { if (!dirty() || await ask('Monitor downmix', 'Discard the changes that are not applied?', 'Discard', 'danger')) m.close(null); } },
+      { label: 'Export', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(work, null, 2)], { type: 'application/json' })); a.download = `downmix-${work.id || 'preset'}.json`; a.click(); } },
       { label: 'Back to reference', onclick: async () => { try { await api('DELETE', '/downmix'); toast('Downmix: reference (ITU-R BS.775)', 'ok'); m.close(true); } catch (e) { m.error(e.message); } } },
       { label: 'Import …', cls: 'primary', onclick: () => $('#dmFile', m.root).click() }] });
-  $('#dmFile', m.root).onchange = async e => {
+  const R = sel => $(sel, m.root);
+  const fillSelects = () => {
+    const tos = [...new Set(['stereo', ...work.matrices.map(x => x.to)])];
+    R('#dmFrom').innerHTML = DM_FORMATS.map(f => `<option value="${f}"${f === from ? ' selected' : ''}>${f}</option>`).join('');
+    R('#dmTo').innerHTML = tos.map(f => `<option value="${f}"${f === to ? ' selected' : ''}>${f}</option>`).join('');
+  };
+  /** The rows to show: the matrix of the preset, else the reference (only into stereo). */
+  const rowsOf = () => (dmFind(work, from, to) || (to === 'stereo' ? dmFind(ref, from, to) : null));
+  const render = () => {
+    R('#dmName').value = work.name || '';
+    const mx = rowsOf(), ins = DM_CH[from] || [], outs = DM_CH[to] || [];
+    const own = dmFind(work, from, to), rm = to === 'stereo' ? dmFind(ref, from, to) : null;
+    if (!mx) { R('#dmTab').innerHTML = `<tbody><tr><td class="dmnone">This pair has no matrix in the preset; the monitor does not use it.</td></tr></tbody>`; }
+    else {
+      R('#dmTab').innerHTML = `<thead><tr><th class="corner" translate="no">${esc(to)} \u2190 ${esc(from)}</th>${ins.map(n => `<th translate="no">${esc(n)}</th>`).join('')}</tr></thead><tbody>${
+        outs.map((o, i) => `<tr><th class="rowh" translate="no">${esc(o)}</th>${ins.map((n, j) => {
+          const g = mx.gains_db[i][j], off = dmNum(g) === -Infinity, ch = !!rm && !dmSame(g, rm.gains_db[i][j]);
+          return `<td class="${off ? 'off' : 'on'}${ch ? ' chg' : ''}"><input class="dmc" data-i="${i}" data-j="${j}" value="${esc(dmShow(g))}" inputmode="decimal" autocomplete="off" aria-label="${esc(`${o} \u2190 ${n}`)}"></td>`;
+        }).join('')}</tr>`).join('')}</tbody>`;
+    }
+    const edited = work.matrices.filter(x => x.to === 'stereo' && !dmEqual(x, dmFind(ref, x.from, x.to))).map(x => `${x.from} \u2192 ${x.to}`);
+    const other = work.matrices.filter(x => x.to !== 'stereo').length;
+    R('#dmInfo').textContent = edited.length ? `Edited pairs: ${edited.join(', ')}` : 'No pair differs from the reference.';
+    R('#dmOther').textContent = other ? `${other} more not used by the monitor` : '';
+    R('#dmApply').disabled = !dirty();
+    R('#dmUndo').disabled = !dirty();
+    R('#dmPair').disabled = !(own && rm && !dmEqual(own, rm)) && !(own && !rm);
+  };
+  const edit = (i, j, v) => {
+    let mx = dmFind(work, from, to);
+    if (!mx) {
+      if (to !== 'stereo') return;
+      mx = JSON.parse(JSON.stringify(dmFind(ref, from, to))); work.matrices.push(mx);
+    }
+    mx.gains_db[i][j] = dmSer(v);
+  };
+  R('#dmTab').addEventListener('change', e => {
+    const inp = e.target.closest('input.dmc'); if (!inp) return;
+    const v = dmParse(inp.value);
+    if (v === null) { m.error('A gain is a number from −120 to +24 dB, or «off».'); inp.classList.add('bad'); inp.focus(); return; }
+    m.error(''); edit(+inp.dataset.i, +inp.dataset.j, v); render();
+    const next = R(`#dmTab input[data-i="${inp.dataset.i}"][data-j="${inp.dataset.j}"]`); if (next && document.activeElement === document.body) next.focus();
+  });
+  R('#dmTab').addEventListener('keydown', e => {
+    const inp = e.target.closest('input.dmc'); if (!inp || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    const i = +inp.dataset.i + (e.key === 'ArrowDown' ? 1 : -1), t = R(`#dmTab input[data-i="${i}"][data-j="${inp.dataset.j}"]`);
+    if (t) { e.preventDefault(); t.focus(); t.select(); }
+  });
+  R('#dmTab').addEventListener('focusin', e => { if (e.target.matches('input.dmc')) e.target.select(); });
+  R('#dmFrom').onchange = e => { from = e.target.value; render(); };
+  R('#dmTo').onchange = e => { to = e.target.value; render(); };
+  R('#dmName').oninput = e => { work.name = e.target.value.slice(0, 40); R('#dmApply').disabled = !dirty(); R('#dmUndo').disabled = !dirty(); };
+  R('#dmUndo').onclick = () => { work = JSON.parse(JSON.stringify(applied)); m.error(''); fillSelects(); render(); };
+  R('#dmPair').onclick = () => {
+    const rm = to === 'stereo' ? dmFind(ref, from, to) : null;
+    work.matrices = work.matrices.filter(x => !(x.from === from && x.to === to));
+    if (rm) work.matrices.push(JSON.parse(JSON.stringify(rm)));
+    m.error(''); render();
+  };
+  R('#dmApply').onclick = async () => {
+    const out = JSON.parse(JSON.stringify(work));
+    if (out.id === 'reference' || !out.id) { out.id = 'custom'; if (!out.name || out.name === ref.name) out.name = 'Custom'; }
+    try { await api('PUT', '/downmix', out); applied = JSON.parse(JSON.stringify(out)); work = JSON.parse(JSON.stringify(out)); cur = out; m.error(''); toast('Downmix applied', 'ok'); render(); }
+    catch (err) { m.error(err.message); }
+  };
+  R('#dmFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { await api('PUT', '/downmix', JSON.parse(await f.text())); toast(`Downmix «${f.name}» loaded`, 'ok'); m.close(true); }
     catch (err) { m.error(err.message); }
   };
+  fillSelects(); render();
 });
 
 /* ---- Editor keys: the keys of the waveform editor, the same for every player; kept in this browser ---- */
@@ -6525,6 +6638,17 @@ const DE = {
   "tap again!": "nochmal tippen!",
   "tap twice": "doppelt tippen",
   "▶ Preview": "▶ Vorhören",
+  "A preset in the format of the audio mixer: one matrix per pair of formats, in dB, «off» is muted. The monitor uses the matrices into stereo; where the preset has none, the reference (ITU-R BS.775) applies.": "Ein Preset im Format des Audio-Mixers: eine Matrix pro Formatpaar, in dB, «off» ist stumm. Der Monitor nutzt die Matrizen nach Stereo; wo das Preset keine hat, gilt die Referenz (ITU-R BS.775).",
+  "Matrix from": "Matrix von",
+  "into": "nach",
+  "Undo": "Rückgängig",
+  "Pair to reference": "Paar auf Referenz",
+  "This pair has no matrix in the preset; the monitor does not use it.": "Dieses Paar hat im Preset keine Matrix; der Monitor nutzt es nicht.",
+  "No pair differs from the reference.": "Kein Paar weicht von der Referenz ab.",
+  "Discard the changes that are not applied?": "Die Änderungen verwerfen, die nicht angewendet sind?",
+  "Discard": "Verwerfen",
+  "A gain is a number from −120 to +24 dB, or «off».": "Ein Pegel ist eine Zahl von −120 bis +24 dB oder «off».",
+  "Downmix applied": "Downmix angewendet",
 };
 const DE_PATTERNS = [   // [regex source, German template ($1 = first captured value), captured values that are translated themselves]
   ["^Estimate: (.*) bpm, first beat at (.*)\\. Only an estimate: check it by ear and correct it\\.$", "Schätzung: $1 bpm, erster Schlag bei $2. Nur eine Schätzung: nach Gehör prüfen und korrigieren.", ""],
@@ -6588,6 +6712,8 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^(.*?) removed$", "$1 entfernt", ""],
   ["^Waveform of (.*?)$", "Wellenform von $1", ""],
   ["^Downmix «(.*?)» loaded$", "Downmix «$1» geladen", ""],
+  ["^Edited pairs: (.+)$", "Geänderte Paare: $1", ""],
+  ["^(\\d+) more not used by the monitor$", "$1 weitere vom Monitor nicht genutzt", ""],
   ["^«(.*?)» as cue$", "«$1» als Cue", ""],
   ["^Pad (.*?) · Settings$", "Kachel $1 · Einstellungen", ""],
   ["^File for pad (.*?)$", "Datei für Kachel $1", ""],
