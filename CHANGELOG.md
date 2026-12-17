@@ -14,6 +14,11 @@ All notable changes are listed here. The release text is taken from the section 
 - **The time on the left of the position bar is gone** (it only repeated the cue point); the remaining and total time stay on the right.
 - **Built-in MediaMTX: WHEP listener on `127.0.0.1` only.** The browser reaches it through the player's web port (`POST /api/v1/whep/…`), so port 8609 (`MEDIAMTX_WHEP_PORT`) no longer listens on all addresses and needs no opening. The ICE UDP port stays on all addresses.
 - **Rename and delete dialogs of a player with outputs** warn that the labels of its NMOS senders change or the senders go away, and that connections planned by label will not find them (the dialogs still go ahead).
+- **Menus stay inside the window** (web UI): the three-dot player menu opens downwards when there is room, upwards otherwise, is shifted into the window and scrolls when the window is very low; it is no longer cut off by the card. Esc, a click outside, scrolling or resizing close it.
+- **Narrow cards** (web UI): the cartwall header wraps (the bank tabs move to their own line and scroll sideways) instead of overlapping the timecode field; in cue lists the name keeps the row and the time and state sit under it.
+- **Transport buttons are icons only** at every width (tooltip and accessible name stay), sharing the card width evenly with at least 44 px touch targets.
+- **Hints removed**: no text next to «+ Cue» under the cue list; the cartwall hint under the grid shows only while the cartwall has no file at all.
+- **Player and cartwall names** may have at most 24 characters when created or renamed (API: 400). Names that already exist stay as they are; long names are cut with «…» and shown in full as tooltip.
 
 ### Fixed
 

@@ -323,6 +323,7 @@ struct NewPlayer {
 }
 
 async fn create_player(State(app): Shared, Json(b): Json<NewPlayer>) -> Reply {
+    crate::session::check_player_name(&b.name)?;
     with_session(&app, |s| s.create_player_of(&b.id, &b.name, b.kind))?;
     ok()
 }
@@ -2260,6 +2261,53 @@ pub(crate) mod tests {
         let b: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
         assert_eq!(b["source"], "rtpmidi");
         assert_eq!(b["status"], 144);
+    }
+
+    #[tokio::test]
+    async fn new_and_renamed_player_names_have_at_most_24_characters() {
+        let (app, _d) = app(None);
+        let long = "x".repeat(25);
+        let ok24 = "ä".repeat(24);
+        let (st, b) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"a","name":long}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{b}");
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"a","name":ok24}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "24 characters (not bytes) are fine");
+        let (st, _) = call(&app, "PUT", "/api/v1/players/a", json!({"name":long}), None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // an older, longer name stays valid: the same name again is accepted
+        with_session(&app, |s| s.create_player("old", &"y".repeat(40))).unwrap();
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/old",
+            json!({"name":"y".repeat(40)}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/old",
+            json!({"name":"y".repeat(41)}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

@@ -27,7 +27,7 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 
 ## Player-Karte
 
-Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Durchlaufen und Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
+Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Durchlaufen und Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte. Das Menü öffnet nach unten, wenn dort Platz ist, sonst nach oben. Es bleibt im Fenster und scrollt, wenn das Fenster sehr niedrig ist. Jedes Menü schliesst mit Esc oder einem Klick daneben.
 
 Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie (Mono, Stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Jeder Ausgang ist ein NMOS-Sender, benannt nach dem Player («Band Backing 5.1», «Band Backing Stereo 2»). Ein Player spielt nur auf seine eigenen Ausgänge; gemischt wird im Audio-Mixer.
 
@@ -36,10 +36,10 @@ Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie 
 | <img src="icons/monitor.svg" width="16" height="16" alt=""> Kopfhörer (mit Zahl) | Monitor | Diesen Player im Browser mithören. Die Zahl zeigt, wie viele Browser ihn mithören |
 | **Live stumm** | Live stumm | Der Player wird von den Ausgängen genommen, bleibt aber im Monitor hörbar |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Drei Punkte | Player-Menü | Umbenennen, Ausgänge, Panning, Timecode, Webseite, Player löschen |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen. Auf einer Plattform ändern sich damit die Labels seiner Ausgänge, und geplante Verbindungen finden ihre Sender über das Label: der Dialog warnt, wenn der Player Ausgänge hat |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen (neue Namen haben höchstens 24 Zeichen; schon vorhandene längere Namen bleiben unverändert). Auf einer Plattform ändern sich damit die Labels seiner Ausgänge, und geplante Verbindungen finden ihre Sender über das Label: der Dialog warnt, wenn der Player Ausgänge hat |
 | <img src="icons/c-x.svg" width="16" height="16" alt=""> Kreuz | Löschen | Den Player oder einen Cue löschen (fragt vorher nach) |
 | **GO** | Go | Startet den Standby-Cue und setzt den Standby auf den nächsten |
-| <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Vorheriger Cue, Play, Pause, Stop, nächster Cue |
+| <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Vorheriger Cue, Play, Pause, Stop, nächster Cue. Bei jeder Breite nur Symbole, der Name steht im Tooltip. Die fünf Knöpfe teilen sich die Breite der Karte gleichmässig und sind mindestens 44 px breit und hoch |
 
 Badges: **Gestoppt**, **Läuft**, **Pausiert** zeigen den Zustand des Players. **Web · n** zeigt, wie viele Browser die eigene Seite offen haben.
 
@@ -158,6 +158,8 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 **Vorschau und Tasten des Editors.** Während die Vorschau läuft, wandert eine rote Abspiellinie durch die Wellenform (die Ansicht folgt), und das Feld Pegel zeigt die Spitze der Vorschau. Leertaste startet oder pausiert die Vorschau am Cursor (beim Stopp springt der Cursor dorthin), **1** und **2** zoomen hinaus und hinein, **M** setzt einen Marker am Cursor. Marker haben einen Griff auf dem Lineal; beim Darüberfahren erscheint der Name, ziehen verschiebt sie. Die Tasten stehen in der Steuerung unter «Editor-Tasten» und lassen sich dort ändern (gilt für alle Player); gelernte MIDI-, OSC- und Tastenzuweisungen haben in Edit einen Knopf «Taste ändern».
 
 ## Cartwall
+
+Eine Datei aus der Mediathek auf eine Kachel ziehen, um sie zu füllen (Edit-Modus). Eine Kachel im Edit-Modus antippen öffnet ihre Einstellungen; das Dreieck auf der Kachel spielt sie zur Probe. Ein kurzer Hinweis unter dem Raster nennt diese Schritte nur, solange die Cartwall noch keine Datei enthält. Unter einer Cue-Liste steht kein solcher Hinweis; eine leere Liste zeigt «Keine Cues. Datei aus der Mediathek hierher ziehen oder + Cue drücken».
 
 | Symbol oder Farbe | Bedeutung |
 | --- | --- |

@@ -27,7 +27,7 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 
 ## Player card
 
-The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Auto Continue and Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
+The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Auto Continue and Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card. The menu opens downwards when there is room and upwards otherwise, it stays inside the window and scrolls when the window is very low; any menu closes with Esc or a click outside.
 
 The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
 
@@ -36,10 +36,10 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 | <img src="icons/monitor.svg" width="16" height="16" alt=""> Headphones (with a number) | Monitor | Listen to this player in the browser. The number is how many browsers listen to it |
 | **Live mute** | Live mute | The player is taken off the outputs but stays audible in the monitor |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Three dots | Player menu | Rename, Outputs, Panning, Timecode, Web page, Delete player |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Rename | Rename the player. On a platform the labels of its outputs change with the name, and planned connections find their senders by label: the dialog warns when the player has outputs |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Rename | Rename the player (new names have at most 24 characters; longer names that already exist stay as they are). On a platform the labels of its outputs change with the name, and planned connections find their senders by label: the dialog warns when the player has outputs |
 | <img src="icons/c-x.svg" width="16" height="16" alt=""> Cross | Delete | Delete the player or a cue (asks first) |
 | **GO** | Go | Starts the standby cue and moves the standby to the next one |
-| <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Previous cue, play, pause, stop, next cue |
+| <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Previous cue, play, pause, stop, next cue. Icons only at every width; the name is the tooltip. The five buttons share the width of the card evenly and are at least 44 px wide and high |
 
 Badges: **Stopped**, **Running**, **Paused** show the state of the player. **Web · n** shows how many browsers have the own page open.
 
@@ -158,6 +158,8 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 **Preview and keys of the editor.** While the preview plays, a red playhead runs through the waveform (it follows the view) and the Level box shows the peak of the preview. Space starts or pauses the preview at the cursor (on stop the cursor moves to where it stopped), **1** and **2** zoom out and in, **M** sets a marker at the cursor. Markers have a handle on the ruler; hover shows the name, drag moves them. The keys are in Controls under «Editor keys» and can be changed there (the same keys for all players); learned MIDI, OSC and key assignments have a «Change key» button in Edit mode.
 
 ## Cartwall
+
+Drag a file from the library onto a tile to fill it (edit mode). Tap a tile in edit mode for its settings; the triangle on the tile plays it as a test. A short hint under the grid shows these steps only while the cartwall has no file at all. A cue list has no such hint under its list; an empty list shows «No cues. Drag a file from the library here or press + Cue».
 
 | Symbol or colour | Meaning |
 | --- | --- |
