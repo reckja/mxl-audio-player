@@ -495,6 +495,9 @@ body.nowf .wfrow{display:none}
 body.show .wfthumb{cursor:default}
 .wfbtn{min-height:60px;padding:0 12px;font-size:13px;white-space:normal;text-align:center;max-width:130px}
 .dialog.editor{width:min(1060px,100%)}
+.dialog.editor.inline{width:auto;max-height:none;box-shadow:none;border:0;border-radius:0;background:none}
+.dialog.editor.inline .dbody{padding:0;overflow:visible}
+.dialog.editor.inline .dbtns{padding:8px 0 0}
 .editor .dbody{gap:10px}
 .editor .dbody>*{flex-shrink:0}
 .edhead{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;color:var(--dim);font-size:13px}
@@ -995,6 +998,7 @@ const ICONS = {
   prev:  '<path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/>',
   next:  '<path d="M15.5 5H18v14h-2.5zM5 5l9.5 7L5 19z"/>',
   up:    '<path d="M12 7l7 9H5z"/>',
+  advance:'<path d="M12 4v14M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   down:  '<path d="M12 17L5 8h14z"/>',
   more:  '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
   chev:  '<path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
@@ -1158,6 +1162,23 @@ function modal({ title, html = '', buttons = [], cls = '' }) {
     $('.dbtns', root).appendChild(el);
   }
   $('#modals').appendChild(root);
+  return m;
+}
+/** Like modal(), but the dialog body is drawn into `el` (no overlay): used by the layer editor inside the cue popup. */
+function inlineModal(el, { html = '', buttons = [] }) {
+  el.className = 'dialog editor inline';
+  el.innerHTML = `<div class="dbody">${html}</div><div class="derr" hidden></div><div class="dbtns"></div>`;
+  const m = { root: el, body: $('.dbody', el) };
+  const err = $('.derr', el);
+  m.error = msg => { err.textContent = msg || ''; err.hidden = !msg; };
+  m.done = new Promise(res => { m.close = v => { el.remove(); res(v); }; });
+  for (const b of buttons) {
+    const bt = document.createElement('button');
+    bt.textContent = b.label;
+    if (b.cls) bt.className = b.cls;
+    bt.onclick = () => b.onclick ? b.onclick(m, bt) : m.close(b.value);
+    $('.dbtns', el).appendChild(bt);
+  }
   return m;
 }
 const ask = (title, text, okLabel = 'OK', cls = 'primary', extra = '') =>
@@ -1732,6 +1753,11 @@ function rebuildCues(c, p) {
 const AFTER_TITLE = {
   continue: 'Auto-Continue: the next cue starts together with this one',
   follow: 'Auto-Follow: the next cue starts when this one has ended',
+  hold: 'Stop: the next cue waits for GO, even when the player has Auto Continue on',
+  stopadv: 'When stopped by hand the standby moves on to the next cue',
+  beat: 'Starts on the next beat of the running cue',
+  bar: 'Starts on the next bar of the running cue',
+  marker: 'Starts on the next marker of the running cue',
 };
 /** Symbols for what a cue does at its end: loop, solo, auto-continue, auto-follow. */
 function cueFlags(cue, dup) {
@@ -1742,6 +1768,9 @@ function cueFlags(cue, dup) {
   if (cue.after === 'continue' || cue.after === 'follow') {
     out.push(`<span class="fl" title="${esc(AFTER_TITLE[cue.after])}">${ic(cue.after === 'continue' ? 'cont' : 'follow')}${esc(w)}</span>`);
   }
+  if (cue.stop_advance) out.push(`<span class="fl" title="${esc(AFTER_TITLE.stopadv)}">${ic('advance')}</span>`);
+  if (cue.after === 'hold') out.push(`<span class="fl" title="${esc(AFTER_TITLE.hold)}">${ic('stop')}</span>`);
+  if (cue.start_quant && cue.start_quant !== 'immediate') out.push(`<span class="fl" title="${esc(AFTER_TITLE[cue.start_quant])}">${ic('grid')}</span>`);
   if (cue.tc_start) out.push(`<span class="fl mono" title="The timecode starts at ${esc(cue.tc_start)} with this cue">TC ${esc(cue.tc_start)}</span>`);
   if (dup) out.push('<span class="fl" style="color:#e8a33d" title="Another cue starts the timecode at the same value">⚠</span>');
   return out.join('');
@@ -1797,7 +1826,7 @@ function popEl() {
   return pop.el = el;
 }
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && ui.pop && !$('#modals').children.length) closePop();
+  if (e.key === 'Escape' && ui.pop && !$('#modals').children.length) popConfirmLeave().then(ok => { if (ok) closePop(); });
 });
 
 function openPop(pid, i, j) {
@@ -1809,6 +1838,7 @@ function openPop(pid, i, j) {
   const d = $('.lpdlg', el); d.tabIndex = -1; d.focus();
 }
 function closePop() {
+  closeInlineEd();
   ui.pop = null; pop.sig = '';
   if (pop.el) pop.el.hidden = true;
   document.body.classList.remove('lp-open');
@@ -1839,38 +1869,62 @@ function renderPop() {
   el.dataset.pid = p.id;
   $('.lpdlg', el).dataset.i = u.i;
   $('#lpTitle', el).innerHTML = `<span>Cue</span> ${u.i + 1} · <span translate="no">${esc(cue.name)}</span>`;
+  // the waveform editor lives inside the big layer: keep it while the rest is redrawn
+  const wantEd = isEdit() && cue.layers[u.j] && lib.map[cue.layers[u.j].file];
+  if (u.ed && (!wantEd || u.ed.i !== u.i || u.ed.j !== u.j || u.ed.file !== cue.layers[u.j].file)) closeInlineEd();
+  if (u.ed) u.ed.host.el.remove();
   body.innerHTML = `<div class="panel lpcue" data-i="${u.i}">
     <div class="phead">
       <label>Name<input type="text" class="lock" data-f="cname" value="${esc(cue.name)}" maxlength="80"></label>
+      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, u.i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
       <button class="lock danger" data-act="delcue">${ic('x')} Delete cue</button>
     </div>
     <div class="pafter">
+      <label title="While another cue of this player plays, this cue can start exactly on its next beat or bar (the file needs a beat grid in the editor) or on its next marker. Without a running cue, a grid or markers it starts at once. Not for live music.">Before this cue<select class="lock" data-f="startq">
+        <option value="immediate"${!cue.start_quant || cue.start_quant === 'immediate' ? ' selected' : ''}>Start at once</option>
+        <option value="beat"${cue.start_quant === 'beat' ? ' selected' : ''}>Start on the next beat of the running cue</option>
+        <option value="bar"${cue.start_quant === 'bar' ? ' selected' : ''}>Start on the next bar of the running cue</option>
+        <option value="marker"${cue.start_quant === 'marker' ? ' selected' : ''}>Start on the next marker of the running cue</option></select></label>
       <label>After this cue<select class="lock" data-f="after">
         <option value="player"${!cue.after || cue.after === 'player' || cue.after === 'stop' ? ' selected' : ''}>Like the player</option>
         <option value="hold"${cue.after === 'hold' ? ' selected' : ''}>Stop: the next cue waits for GO</option>
         <option value="continue"${cue.after === 'continue' ? ' selected' : ''}>Auto-Continue: next starts together</option>
         <option value="follow"${cue.after === 'follow' ? ' selected' : ''}>Auto-Follow: next starts at the end</option></select></label>
       <label${cue.after === 'continue' || cue.after === 'follow' || ((!cue.after || cue.after === 'player') && p.auto_continue) ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
-      <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
-      ${advHtml('cue', `
-      <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
       <label title="When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself."><input type="checkbox" class="lock" data-f="stopadv"${cue.stop_advance ? ' checked' : ''}> When stopped by hand: continue with the next cue</label>
-      <label title="While another cue of this player plays, this cue can start exactly on its next beat or bar (the file needs a beat grid in the editor) or on its next marker. Without a running cue, a grid or markers it starts at once. Not for live music.">Start<select class="lock" data-f="startq">
-        <option value="immediate"${!cue.start_quant || cue.start_quant === 'immediate' ? ' selected' : ''}>At once</option>
-        <option value="beat"${cue.start_quant === 'beat' ? ' selected' : ''}>On the next beat of the running cue</option>
-        <option value="bar"${cue.start_quant === 'bar' ? ' selected' : ''}>On the next bar of the running cue</option>
-        <option value="marker"${cue.start_quant === 'marker' ? ' selected' : ''}>On the next marker of the running cue</option></select></label>
-      ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when this cue plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start <input type="text" class="lock mono" data-f="tcstart" size="12" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(cue.tc_start || '')}"></label>${tcDup(p, u.i) ? '<span class="small" style="color:#e8a33d">⚠ Another cue starts at the same timecode</span>' : ''}` : ''}
-      `, !!(cue.solo || cue.stop_advance || (cue.start_quant && cue.start_quant !== 'immediate') || cue.tc_start))}
+      <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
+      <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
     </div>
   </div>
-  <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j)).join('')}</div>`;
+  <div class="lplist">${cue.layers.map((l, j) => lpLayerHtml(p, l, j, j === u.j, !!wantEd && j === u.j)).join('')}</div>`;
+  const slot = $('.lped-slot', body);
+  if (slot) { if (u.ed) slot.replaceWith(u.ed.host.el); else startInlineEd(slot, p, u); }
   body.scrollTop = scroll;
   pop.sig = popSig(p, cue); pop.dirty = false;
   paintThumbs(body, p);
   paintRtStrips(body, p);
   paintLayers(body, cue, p.id, u.i);
   applyLocks(el);
+}
+
+/** The waveform editor drawn into the big layer of the cue popup (no second dialog). */
+function startInlineEd(slot, p, u) {
+  const host = { el: document.createElement('div'), api: null };
+  slot.replaceWith(host.el);
+  const ed = u.ed = { host, i: u.i, j: u.j, file: p.cues[u.i].layers[u.j].file };
+  openLayerEditor({ kind: 'cue', pid: p.id, i: u.i, j: u.j }, host).then(() => {
+    if (u.ed === ed) { u.ed = null; if (ui.pop === u) renderPop(); }
+  });
+}
+function closeInlineEd() {
+  const u = ui.pop, ed = u && u.ed;
+  if (!ed) return;
+  u.ed = null;
+  if (ed.host.api) ed.host.api.close(false); else ed.host.el.remove();
+}
+const edDirty = () => !!(ui.pop && ui.pop.ed && ui.pop.ed.host.api && ui.pop.ed.host.api.dirty());
+async function popConfirmLeave() {
+  return !edDirty() || ask('Discard changes?', 'The waveform editor has changes that are not saved. Discard them?', 'Discard', 'danger');
 }
 
 /** A collapsible «Advanced» section for rarely used fields. Open when `force` (a field has a value that is not
@@ -1885,7 +1939,7 @@ document.addEventListener('toggle', e => {
   if (d && d.matches && d.matches('details.adv')) { try { localStorage.setItem('mxl-adv-' + d.dataset.adv, d.open ? '1' : '0'); } catch (x) { /* ignore */ } }
 }, true);
 
-function lpLayerHtml(p, l, j, big) {
+function lpLayerHtml(p, l, j, big, inl) {
   const f = lib.map[l.file], files = lib.files.filter(x => x.playable).map(x => x.name);
   if (!files.includes(l.file)) files.unshift(l.file);
   const nch = l.channels ? l.channels.length : f ? f.channels : 0;
@@ -1904,17 +1958,17 @@ function lpLayerHtml(p, l, j, big) {
       ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}
     </div>`;
   const more = big ? `<div class="lpbig">
-      <div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>
+      ${inl ? '<div class="lped-slot"></div>' : `<div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
       <div class="lpfields">
-        <button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button>
+        ${inl ? '' : `<button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button>
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
-          Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>
+          Out <input type="number" step="0.001" min="0" data-f="out" placeholder="${f ? (f.frames / SR).toFixed(3) : ''}" value="${l.out_frame != null ? l.out_frame / SR : ''}"> s</div>`}
         ${l.routing ? `<button class="lock" data-act="rtmatrix" title="All file channels against all outputs of the player">${ic('grid')} Matrix …</button>
           <button class="lock" data-act="rtclear" title="Back to a single output with the channel field">Clear routing</button>`
         : `${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
         ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
         <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
-        <div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>
+        ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>'}
       </div>${l.routing && f ? rtListHtml(p, l, f) : ''}</div>` : ``;
   return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}${more}</div>`;
 }
@@ -2310,7 +2364,7 @@ async function onPlayerClick(e) {
     case 'playcue': e.stopPropagation(); return done(call('POST', base + '/play', { cue: i }));
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
     case 'expand': e.stopPropagation(); return openPop(p.id, i, 0);
-    case 'lpclose': return closePop();
+    case 'lpclose': return popConfirmLeave().then(ok => { if (ok) closePop(); });
     case 'rtenable': return routingEnable(p, i, +btn.closest('.layer').dataset.l);
     case 'rtclear': { const j = +btn.closest('.layer').dataset.l; return mutLayer(p, i, j, ly => { delete ly.routing; }); }
     case 'rtmatrix': return routeMatrix(p.id, i, +btn.closest('.layer').dataset.l);
@@ -2319,7 +2373,7 @@ async function onPlayerClick(e) {
       if (l.routing.length < 2) { toast('At least one cell is needed. «Clear routing» goes back to a single output.', 'err'); return; }
       return mutLayer(p, i, j, ly => { ly.routing = ly.routing.filter(c => !(c.file_ch === fc && c.output === chip.dataset.o && c.out_ch === +chip.dataset.c)); fixMain(ly); });
     }
-    case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) { ui.pop.j = j; renderPop(); } return; }
+    case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) popConfirmLeave().then(ok => { if (ok && ui.pop) { ui.pop.j = j; renderPop(); } }); return; }
     case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) openPMenu(pm, e.detail === 0); return; }
     case 'mon': return Mon.toggle(p.id);
     case 'panset': return panModeDialog(p.id);
@@ -4389,7 +4443,7 @@ async function saveLayerEdit(t, file, upd) {
   });
 }
 
-async function openLayerEditor(t) {
+async function openLayerEditor(t, host) {
   const L0 = layerOf(t), p = player(t.pid);
   if (!L0 || !p) return false;
   const fmeta = lib.map[L0.file];
@@ -4481,7 +4535,7 @@ async function openLayerEditor(t) {
         <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Level"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Level in dB"><span class="mono">dB</span>
           <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
         <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
-        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div></div></div>
+        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div><div class="lvlt"><span id="edLvlL"></span></div></div></div>
       <div class="edcol"><div class="edbox"><h4>Normalize</h4>
         <div class="row"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
           <label>Value<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
@@ -4491,15 +4545,16 @@ async function openLayerEditor(t) {
         <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div>
     <div class="edwarn" id="edWarn"></div></div></div>`;
 
-  const m = modal({ title: 'Edit layer', html, cls: 'editor', buttons: [
-    { label: 'Cancel', value: false },
+  const edButtons = [
+    { label: host ? 'Revert' : 'Cancel', value: false },
     { label: 'Save', cls: 'primary', onclick: async (m, btn) => {
       if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
       const upd = collectUpd();
       m.error(''); btn.disabled = true;
       try { if (await saveLayerEdit(t, L0.file, upd)) { clearTimeout(fetchT); m.close(true); } else btn.disabled = false; }
       catch (e) { m.error(e.message); btn.disabled = false; }
-    } }] });
+    } }];
+  const m = host ? inlineModal(host.el, { html, buttons: edButtons }) : modal({ title: 'Edit layer', html, cls: 'editor', buttons: edButtons });
   // a click beside the dialog must not throw the work away (Escape and "Cancel" still do)
   m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
   const R = id => $('#' + id, m.root);
@@ -4688,6 +4743,8 @@ async function openLayerEditor(t) {
     const pos = lv == null ? 0 : clamp((lv + 60) / 66, 0, 1);
     R('edLvlMask').style.width = ((1 - pos) * 100).toFixed(1) + '%';
     txt(R('edLvlT'), E.mute ? 'muted' : !isFinite(gdb) ? 'Level off (−∞ dB)' : pk == null ? 'File peak unknown' : `Peak after level: ${dbStr(lv)} dBFS`);
+    { const lu = stats && stats.lufs != null && isFinite(gdb) && !E.mute ? stats.lufs + gdb : null;
+      txt(R('edLvlL'), lu == null ? 'Loudness: –' : `Loudness: ${dbStr(lu)} LUFS`); }
     // warnings
     const w = [];
     if (E.outF - E.inF < WF_MINLEN) w.push(['bad', 'The range is empty: Out must come after In.']);
@@ -5144,6 +5201,10 @@ async function openLayerEditor(t) {
     m.error('Could not load the waveform: ' + e.message);
   }
   sync();
+  if (host) {
+    const base = JSON.stringify(collectUpd());
+    host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base };
+  }
   const saved = await m.done;
   clearTimeout(fetchT); seq++;
   return !!saved;
@@ -6548,6 +6609,21 @@ const DE = {
   "Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)": "Liste wiederholen: nach dem letzten Cue geht der Standby zurück auf den ersten Cue (mit «Durchlaufen» läuft die Liste endlos)",
   "Auto Continue": "Durchlaufen",
   "Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point": "Durchlaufen: die Cues folgen von selbst aufeinander. Ein Cue auf «Stopp» ist ein Haltepunkt",
+  "Stop: the next cue waits for GO, even when the player has Auto Continue on": "Stopp: der nächste Cue wartet auf GO, auch wenn der Player Auto Continue an hat",
+  "When stopped by hand the standby moves on to the next cue": "Bei Stopp von Hand rückt die Bereitschaft zum nächsten Cue vor",
+  "Starts on the next beat of the running cue": "Startet auf dem nächsten Beat des laufenden Cues",
+  "Starts on the next bar of the running cue": "Startet auf dem nächsten Takt des laufenden Cues",
+  "Starts on the next marker of the running cue": "Startet auf dem nächsten Marker des laufenden Cues",
+  "Before this cue": "Vor diesem Cue",
+  "Start at once": "Sofort starten",
+  "Start on the next beat of the running cue": "Auf dem nächsten Beat des laufenden Cues starten",
+  "Start on the next bar of the running cue": "Auf dem nächsten Takt des laufenden Cues starten",
+  "Start on the next marker of the running cue": "Auf dem nächsten Marker des laufenden Cues starten",
+  "Loudness: –": "Lautheit: –",
+  "Discard changes?": "Änderungen verwerfen?",
+  "The waveform editor has changes that are not saved. Discard them?": "Der Wellenform-Editor hat nicht gespeicherte Änderungen. Verwerfen?",
+  "Discard": "Verwerfen",
+  "Revert": "Zurücksetzen",
   "Like the player": "Wie der Player",
   "Start delay (ms)": "Startverzögerung (ms)",
   "Split at cursor": "Am Cursor teilen",
@@ -6697,6 +6773,7 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^Peak (.*?) · Loudness (.*?) \\(whole file\\)$", "Spitze $1 · Lautheit $2 (ganze Datei)", ""],
   ["^(.*?) ← (.*?)$", "$1 ← $2", "12"],
   ["^«(.*?)» is on pad (.*?)$", "«$1» liegt auf Kachel $2", ""],
+  ["^Loudness: (.*?) LUFS$", "Lautheit: $1 LUFS", ""],
   ["^Peak after level: (.*?) dBFS$", "Spitze nach Pegel: $1 dBFS", ""],
   ["^Mapping (.*?): control invalid$", "Zuordnung $1: Steuerelement ungültig", ""],
   ["^Surround pan: (.*?)$", "Surround-Pan: $1", ""],

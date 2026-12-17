@@ -23,6 +23,11 @@ All notable changes are listed here. The release text is taken from the section 
 - **Hints removed**: no text next to «+ Cue» under the cue list; the cartwall hint under the grid shows only while the cartwall has no file at all.
 - **Player and cartwall names** may have at most 24 characters when created or renamed (API: 400). Names that already exist stay as they are; long names are cut with «…» and shown in full as tooltip.
 
+- **Cue popup regrouped.** Name, Timecode start and «Delete cue» on top; below them the dropdowns **Before this cue** (start at once / on the next beat / bar / marker of the running cue) and **After this cue**, then «When stopped by hand: continue with the next cue», **Solo** and **Loop** as plain switches. The «Advanced» section of the cue is gone.
+- **The waveform editor is part of the cue popup** (in the big layer, no second dialog). «Cancel» became «Revert»; switching layer or closing with unsaved changes asks first. The In/Out and level fields of the big layer are the editor's.
+- **Cue rows show more properties:** a down arrow (continue when stopped by hand), a stop sign (explicit «Stop») and a grid (start on beat, bar or marker), each with a tooltip.
+- The level box of the editor also shows the **loudness (LUFS)** of the whole file after the layer's level.
+
 ### Fixed
 
 - **Play, Go, MIDI and the API no longer start a second copy of a cue that already runs.** Pressing Play again stopped nothing and layered another copy on top. Now the running copy fades out and the cue starts anew (from the cue point, if one is set). Repeat list also no longer overrides «Stop» of a cue.
