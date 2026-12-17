@@ -6,6 +6,13 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Built-in MediaMTX: WHEP listener on `127.0.0.1` only.** The browser reaches it through the player's web port (`POST /api/v1/whep/…`), so port 8609 (`MEDIAMTX_WHEP_PORT`) no longer listens on all addresses and needs no opening. The ICE UDP port stays on all addresses.
+- **Rename and delete dialogs of a player with outputs** warn that the labels of its NMOS senders change or the senders go away, and that connections planned by label will not find them (the dialogs still go ahead).
+
+### Fixed
+
+- **Big time display of a cue list card** ran into the timecode field at window widths below about 1900 px. The clock now fits its box, and in a narrow card the timecode field moves below GO and the clock.
+
 - Documentation and screenshots brought up to date with 0.8.0: new screenshots (overview in dark and light, own pages, cue popup, routing channel list and matrix, editors with the puck inside the ring, beat grid and markers, export, cartwall menu, controls, Fader Start, control surface), the monitor requirements (UDP port, `NMOS_HOST_ADDRESS`) in the manuals, removed the up and down arrows of the cue row from the symbol tables, and the OpenAPI document lists the routes `GET /routing`, `/ws`, `/openapi.json`, `/config/export`, `/config/import`, `/config/package`, `/uploads/{name}`, `POST /whep/{path}` and `PUT /players/{id}/web`.
 
 

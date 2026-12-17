@@ -36,7 +36,7 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 | <img src="icons/monitor.svg" width="16" height="16" alt=""> Headphones (with a number) | Monitor | Listen to this player in the browser. The number is how many browsers listen to it |
 | **Live mute** | Live mute | The player is taken off the outputs but stays audible in the monitor |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Three dots | Player menu | Rename, Outputs, Panning, Timecode, Web page, Delete player |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Rename | Rename the player |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Rename | Rename the player. On a platform the labels of its outputs change with the name, and planned connections find their senders by label: the dialog warns when the player has outputs |
 | <img src="icons/c-x.svg" width="16" height="16" alt=""> Cross | Delete | Delete the player or a cue (asks first) |
 | **GO** | Go | Starts the standby cue and moves the standby to the next one |
 | <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Previous cue, play, pause, stop, next cue |

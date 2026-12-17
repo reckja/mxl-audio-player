@@ -36,7 +36,7 @@ Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie 
 | <img src="icons/monitor.svg" width="16" height="16" alt=""> Kopfhörer (mit Zahl) | Monitor | Diesen Player im Browser mithören. Die Zahl zeigt, wie viele Browser ihn mithören |
 | **Live stumm** | Live stumm | Der Player wird von den Ausgängen genommen, bleibt aber im Monitor hörbar |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Drei Punkte | Player-Menü | Umbenennen, Ausgänge, Panning, Timecode, Webseite, Player löschen |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen. Auf einer Plattform ändern sich damit die Labels seiner Ausgänge, und geplante Verbindungen finden ihre Sender über das Label: der Dialog warnt, wenn der Player Ausgänge hat |
 | <img src="icons/c-x.svg" width="16" height="16" alt=""> Kreuz | Löschen | Den Player oder einen Cue löschen (fragt vorher nach) |
 | **GO** | Go | Startet den Standby-Cue und setzt den Standby auf den nächsten |
 | <img src="icons/c-prev.svg" width="16" height="16" alt=""> <img src="icons/c-play.svg" width="16" height="16" alt=""> <img src="icons/c-pause.svg" width="16" height="16" alt=""> <img src="icons/c-stop.svg" width="16" height="16" alt=""> <img src="icons/c-next.svg" width="16" height="16" alt=""> | Transport | Vorheriger Cue, Play, Pause, Stop, nächster Cue |
