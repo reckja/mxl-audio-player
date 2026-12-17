@@ -33,7 +33,6 @@ Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie 
 
 | Symbol | Name | Was es macht |
 | --- | --- | --- |
-| <img src="icons/monitor.svg" width="16" height="16" alt=""> Kopfhörer (mit Zahl) | Monitor | Diesen Player im Browser mithören. Die Zahl zeigt, wie viele Browser ihn mithören |
 | **Live stumm** | Live stumm | Der Player wird von den Ausgängen genommen, bleibt aber im Monitor hörbar |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Drei Punkte | Player-Menü | Umbenennen, Ausgänge, Panning, Timecode, Webseite, Player löschen |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Umbenennen | Den Player umbenennen (neue Namen haben höchstens 24 Zeichen; schon vorhandene längere Namen bleiben unverändert). Auf einer Plattform ändern sich damit die Labels seiner Ausgänge, und geplante Verbindungen finden ihre Sender über das Label: der Dialog warnt, wenn der Player Ausgänge hat |
@@ -155,7 +154,7 @@ Ein Layer kann jeden Kanal seiner Datei auf jeden Kanal jedes Ausgangs des Playe
 | **Am Cursor teilen** | Schneidet den Layer am Cursor in zwei Cues (Cue-List-Player). Den Cursor setzt man mit einem Klick auf die Wellenform (bei ausgeschalteter Level-Kurve). Der zweite Cue heisst «Name 2». Eine Level-Kurve wird mitgeschnitten |
 
 
-**Vorschau und Tasten des Editors.** Während die Vorschau läuft, wandert eine rote Abspiellinie durch die Wellenform (die Ansicht folgt), und das Feld Pegel zeigt die Spitze der Vorschau. Leertaste startet oder pausiert die Vorschau am Cursor (beim Stopp springt der Cursor dorthin), **1** und **2** zoomen hinaus und hinein, **M** setzt einen Marker am Cursor. Marker haben einen Griff auf dem Lineal; beim Darüberfahren erscheint der Name, ziehen verschiebt sie. Die Tasten stehen in der Steuerung unter «Editor-Tasten» und lassen sich dort ändern (gilt für alle Player); gelernte MIDI-, OSC- und Tastenzuweisungen haben in Edit einen Knopf «Taste ändern».
+**Vorschau und Tasten des Editors.** Während die Vorschau läuft, wandert eine rote Abspiellinie durch die Wellenform (die Ansicht folgt), und das Feld Pegel zeigt die Spitze der Vorschau. Leertaste startet oder pausiert die Vorschau am Cursor (beim Stopp springt der Cursor dorthin), **1** und **2** zoomen hinaus und hinein, **M** setzt einen Marker am Cursor. Marker haben einen Griff auf dem Lineal; beim Darüberfahren erscheint der Name, ziehen verschiebt sie. Abspiellinie und Pegel werden um die gemessene Verzögerung des Audios (WebRTC-Statistik) hinter der Serverposition gezeichnet, passend zu dem, was du hörst; der Schalter «Verzögerung ausgleichen» neben Vorhören schaltet das ab, um den Unterschied zu hören (er zeigt die Schätzung, zum Beispiel «≈ 180 ms»); die Steuerung hat eine optionale «Verzögerung der Vorschau (ms)» zum Von-Hand-Einstellen. Die Tasten stehen in der Steuerung unter «Editor-Tasten» und lassen sich dort ändern (gilt für alle Player); gelernte MIDI-, OSC- und Tastenzuweisungen haben in Edit einen Knopf «Taste ändern».
 
 ## Cartwall
 
@@ -199,6 +198,7 @@ Ein Rahmen pro Player, in der Farbe des Players. Der obere Balken der Player-Kar
 | Kanalnamen | Unter den Balken: M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = L R C LFE Lss Rss Lrs Rrs, dazu Ltf Rtf Ltr Rtr bei 5.1.4 und 7.1.4; andere Kanalzahlen sind nummeriert |
 | Balken | Ein Balken pro Kanal, Skala −60 bis 0 dBFS, weisse Linie = Peak-Hold |
 | Grün, gelb, rot | Normaler Pegel, hoher Pegel, nahe Vollaussteuerung |
+| Kopfhörer neben dem Ausgangsnamen | Diesen Ausgang im Browser abhören: sein Stereo-Downmix, wie er hinausgeht (der Downmix aus dem Dialog Downmix; 7.1.4 und andere Mehrkanal-Ausgänge werden auf Stereo gefaltet, ein Mono-Ausgang wie LTC kommt auf beiden Seiten). Mehrere Ausgänge können zugleich an sein; sie werden addiert, ein weicher Limiter hält die Summe unter Vollaussteuerung. Es ist das Signal des Ausgangs: ein Player auf «Live stumm» ist dort nicht zu hören. Der allgemeine Kopfhörer links hört weiterhin alles, was die Players spielen |
 | Ausgangsname über den Balken | Eine Gruppe pro Ausgang des Players |
 | **Stream** | Der Pegel des eigenen Audios eines Stream-Players, vor dem Ausgang |
 | (kein Rahmen) | Ein Ausgang, den kein Player nutzt, hat kein Meter |

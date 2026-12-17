@@ -1579,6 +1579,13 @@ impl Session {
             .collect()
     }
 
+    /// Engine slot of an output (for listening to it).
+    pub fn output_slot(&self, key: &str) -> Result<usize, Error> {
+        self.backend
+            .slot(key)
+            .ok_or_else(|| Error::Invalid(format!("output {key} does not exist")))
+    }
+
     /// Monitor group slot of a player.
     pub fn group_of(&self, id: &str) -> Result<u8, Error> {
         Ok(self.player(id)?.group)

@@ -247,6 +247,20 @@ impl Previews {
             .ok_or_else(|| Error::Engine("the monitor is not available".into()))
     }
 
+    /// Listening browsers, per monitor group and per output slot how many listen to it.
+    pub fn listeners_all(&self) -> (usize, Vec<u32>, Vec<u32>) {
+        self.hub.get().and_then(|h| h.as_ref()).map_or_else(
+            || {
+                (
+                    0,
+                    vec![0; crate::engine::MAX_GROUPS],
+                    vec![0; crate::engine::MAX_OUTPUTS],
+                )
+            },
+            |h| h.listeners_all(),
+        )
+    }
+
     /// Listening browsers and, per monitor group, how many listen to it (zeros before the hub ran).
     pub fn listeners(&self) -> (usize, Vec<u32>) {
         self.hub

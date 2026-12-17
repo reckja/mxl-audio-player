@@ -33,7 +33,6 @@ The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0
 
 | Symbol | Name | What it does |
 | --- | --- | --- |
-| <img src="icons/monitor.svg" width="16" height="16" alt=""> Headphones (with a number) | Monitor | Listen to this player in the browser. The number is how many browsers listen to it |
 | **Live mute** | Live mute | The player is taken off the outputs but stays audible in the monitor |
 | <img src="icons/c-more.svg" width="16" height="16" alt=""> Three dots | Player menu | Rename, Outputs, Panning, Timecode, Web page, Delete player |
 | <img src="icons/c-edit.svg" width="16" height="16" alt=""> Pencil | Rename | Rename the player (new names have at most 24 characters; longer names that already exist stay as they are). On a platform the labels of its outputs change with the name, and planned connections find their senders by label: the dialog warns when the player has outputs |
@@ -155,7 +154,7 @@ Opens with <img src="icons/c-wave.svg" width="16" height="16" alt=""> **Waveform
 | **Split at cursor** | Cuts the layer at the cursor into two cues (cue-list player). Set the cursor by clicking on the waveform (with the level curve off). The second cue is named «name 2». A level curve is cut with it |
 
 
-**Preview and keys of the editor.** While the preview plays, a red playhead runs through the waveform (it follows the view) and the Level box shows the peak of the preview. Space starts or pauses the preview at the cursor (on stop the cursor moves to where it stopped), **1** and **2** zoom out and in, **M** sets a marker at the cursor. Markers have a handle on the ruler; hover shows the name, drag moves them. The keys are in Controls under «Editor keys» and can be changed there (the same keys for all players); learned MIDI, OSC and key assignments have a «Change key» button in Edit mode.
+**Preview and keys of the editor.** While the preview plays, a red playhead runs through the waveform (it follows the view) and the Level box shows the peak of the preview. Space starts or pauses the preview at the cursor (on stop the cursor moves to where it stopped), **1** and **2** zoom out and in, **M** sets a marker at the cursor. Markers have a handle on the ruler; hover shows the name, drag moves them. The playhead and the level are drawn behind the server position by the measured delay of the audio (WebRTC statistics), so they match what you hear; the switch «Compensate delay» next to Preview turns it off to hear the difference (it shows the estimate, for example «≈ 180 ms»); Controls has an optional «Preview latency (ms)» to set it by hand. The keys are in Controls under «Editor keys» and can be changed there (the same keys for all players); learned MIDI, OSC and key assignments have a «Change key» button in Edit mode.
 
 ## Cartwall
 
@@ -199,6 +198,7 @@ One frame per player, in the colour of the player. The top bar of the player car
 | Channel names | Under the bars: M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = L R C LFE Lss Rss Lrs Rrs, plus Ltf Rtf Ltr Rtr for 5.1.4 and 7.1.4; other channel counts are numbered |
 | Bars | One bar per channel, scale −60 to 0 dBFS, white line = peak hold |
 | Green, yellow, red | Normal level, high level, close to full scale |
+| Headphones next to the output name | Listen to this output in the browser: its stereo downmix as it goes out (the downmix of the Downmix dialog; 7.1.4 and other multichannel outputs are folded to stereo, a mono output such as LTC comes on both sides). Several outputs can be on at once; they are added, and a soft limiter keeps the sum below full scale. It is the signal of the output: a player on «Live mute» is not heard there. The general headphones on the left still listen to everything the players play |
 | Output name above the bars | One group per output of the player |
 | **Stream** | The level of a stream player's own audio, before the output |
 | (no frame) | An output that no player uses has no meter |
