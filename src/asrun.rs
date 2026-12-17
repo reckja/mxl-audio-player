@@ -49,8 +49,14 @@ pub struct Settings {
     /// Stop writing below this much free space on the disk (MiB); 0 = no check.
     #[serde(default = "d_min_free")]
     pub min_free_mb: u64,
+    /// Write only while the program is in Show mode (default on).
+    #[serde(default = "d_show_only")]
+    pub show_only: bool,
 }
 
+fn d_show_only() -> bool {
+    true
+}
 fn d_retention() -> u32 {
     DEFAULT_RETENTION_DAYS
 }
@@ -68,6 +74,7 @@ impl Default for Settings {
             retention_days: DEFAULT_RETENTION_DAYS,
             max_mb: DEFAULT_MAX_MB,
             min_free_mb: DEFAULT_MIN_FREE_MB,
+            show_only: true,
         }
     }
 }
@@ -389,6 +396,7 @@ enum Msg {
 struct Shared {
     settings: Mutex<Settings>,
     enabled: AtomicBool,
+    show_only: AtomicBool,
     /// Why the writer does not write at the moment.
     paused: Mutex<Option<String>>,
     dropped: std::sync::atomic::AtomicU64,
@@ -579,6 +587,7 @@ impl AsRun {
         let shared = Arc::new(Shared {
             settings: Mutex::new(settings),
             enabled: AtomicBool::new(settings.enabled),
+            show_only: AtomicBool::new(settings.show_only),
             ..Default::default()
         });
         let dir = state_dir.join(LOG_DIR);
@@ -624,6 +633,11 @@ impl AsRun {
         self.shared.enabled.load(Ordering::Relaxed)
     }
 
+    /// Only entries made in Show mode are wanted (setting «show_only», default on).
+    pub fn show_only(&self) -> bool {
+        self.shared.show_only.load(Ordering::Relaxed)
+    }
+
     /// Hand an entry to the writer (never waits for the disk).
     pub fn record(&self, e: Entry) {
         if self.enabled() {
@@ -653,6 +667,7 @@ impl AsRun {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = s;
         self.shared.enabled.store(s.enabled, Ordering::Relaxed);
+        self.shared.show_only.store(s.show_only, Ordering::Relaxed);
         if s.enabled {
             // the next entry looks at the files again, and tries again after a stop
             *self.shared.paused.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1001,6 +1016,24 @@ mod tests {
         a.flush();
         assert!(a.status()["paused"].as_str().unwrap().contains("size cap"));
         assert_eq!(a.status()["entries"].as_u64().unwrap(), 0);
+    }
+
+    #[test]
+    fn show_only_defaults_to_on_and_an_old_settings_file_counts_as_on() {
+        assert!(Settings::default().show_only);
+        let old: Settings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(old.show_only);
+        let d = tempfile::tempdir().unwrap();
+        let a = AsRun::with_probe(d.path(), Box::new(|_| None));
+        assert!(a.show_only());
+        a.set_settings(Settings {
+            show_only: false,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(!a.show_only());
+        let b = AsRun::with_probe(d.path(), Box::new(|_| None));
+        assert!(!b.show_only(), "stored");
     }
 
     #[test]

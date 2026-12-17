@@ -1572,6 +1572,7 @@ async function logDialog() {
     html: `<p class="small">Which cue of which player started and ended, when and by what. Off by default. One file per day in the state folder (log/); old days are removed by the settings below, so the log cannot fill the disk. It is not part of the saved show.</p>
       <div id="lgState"></div>
       <label class="setrow"><span>Record the log</span><input type="checkbox" id="lgOn"></label>
+      <label class="setrow"><span>Only log in Show mode</span><input type="checkbox" id="lgShow"></label>
       <label class="setrow"><span>Keep days (0 = until the size limit removes them)</span><input type="number" id="lgDays" min="0" max="3650" step="1" style="width:90px"></label>
       <label class="setrow"><span>Size limit in MB (the oldest days go first)</span><input type="number" id="lgMax" min="1" max="10240" step="1" style="width:90px"></label>
       <label class="setrow"><span>Stop writing when less than this many MB are free on the disk (0 = no check)</span><input type="number" id="lgFree" min="0" max="102400" step="10" style="width:90px"></label>
@@ -1586,8 +1587,8 @@ async function logDialog() {
   const $$ = sel => $(sel, m.root);
   const paintState = (st, set) => {
     const mb = n => (n / 1048576).toFixed(n < 10485760 ? 2 : 1);
-    $$('#lgOn').checked = !!set.enabled; $$('#lgDays').value = set.retention_days; $$('#lgMax').value = set.max_mb; $$('#lgFree').value = set.min_free_mb;
-    $$('#lgState').innerHTML = `<p class="small"><span>${set.enabled ? 'Recording.' : 'Not recording.'}</span> <span>${st.entries} entries in ${st.files} file(s), ${esc(mb(st.bytes))} MB.</span>${st.oldest ? ` <span>From ${esc(st.oldest)} to ${esc(st.newest)}.</span>` : ''}${st.free_bytes != null ? ` <span>Free on the disk: ${esc(mb(st.free_bytes))} MB.</span>` : ''}</p>`
+    $$('#lgOn').checked = !!set.enabled; $$('#lgShow').checked = set.show_only !== false; $$('#lgDays').value = set.retention_days; $$('#lgMax').value = set.max_mb; $$('#lgFree').value = set.min_free_mb;
+    $$('#lgState').innerHTML = `<p class="small"><span>${set.enabled ? (set.show_only !== false && S.mode !== 'show' ? 'Waiting for Show mode.' : 'Recording.') : 'Not recording.'}</span> <span>${st.entries} entries in ${st.files} file(s), ${esc(mb(st.bytes))} MB.</span>${st.oldest ? ` <span>From ${esc(st.oldest)} to ${esc(st.newest)}.</span>` : ''}${st.free_bytes != null ? ` <span>Free on the disk: ${esc(mb(st.free_bytes))} MB.</span>` : ''}</p>`
       + (st.paused ? `<p class="logwarn">The log stopped writing: ${esc(st.paused)}</p>` : '');
   };
   paintState(st, set);
@@ -1601,7 +1602,7 @@ async function logDialog() {
   }
   $$('#lgLoad').onclick = load;
   $$('#lgSave').onclick = async () => {
-    const body = { enabled: $$('#lgOn').checked, retention_days: +$$('#lgDays').value, max_mb: +$$('#lgMax').value, min_free_mb: +$$('#lgFree').value };
+    const body = { enabled: $$('#lgOn').checked, show_only: $$('#lgShow').checked, retention_days: +$$('#lgDays').value, max_mb: +$$('#lgMax').value, min_free_mb: +$$('#lgFree').value };
     const r = await call('PUT', '/log/settings', body);
     if (!r) return;
     toast('Log settings saved', 'ok');
@@ -6671,6 +6672,8 @@ const DE = {
   "All days of the log are deleted. This cannot be undone. Download it first if you need it.": "Alle Tage des Protokolls werden gelöscht. Das lässt sich nicht rückgängig machen. Zuerst herunterladen, falls nötig.",
   "Recording.": "Aufzeichnung läuft.",
   "Not recording.": "Keine Aufzeichnung.",
+  "Only log in Show mode": "Nur im Show-Modus protokollieren",
+  "Waiting for Show mode.": "Wartet auf den Show-Modus.",
   "The last warnings and errors of the program (kept in memory, gone after a restart), newest first.": "Die letzten Warnungen und Fehler des Programms (im Speicher, nach einem Neustart weg), neueste zuerst.",
   "No warnings or errors since the start.": "Seit dem Start keine Warnungen oder Fehler.",
   "Message": "Meldung",

@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **As-run log: only in Show mode.** New setting «Only log in Show mode» (German «Nur im Show-Modus protokollieren», on by default; `show_only` in `GET/PUT /api/v1/log/settings` and `log-settings.json`, a missing field counts as on): cues and pads are written only while the program is in Show mode, so rehearsing in Edit mode leaves no entries. The log dialog shows «Waiting for Show mode» while the log is on but the program is in Edit mode. Set it off to log in both modes as before.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added

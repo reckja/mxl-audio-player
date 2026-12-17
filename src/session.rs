@@ -1175,6 +1175,9 @@ impl Session {
         let Some(log) = self.asrun.as_ref().filter(|l| l.enabled()) else {
             return;
         };
+        if log.show_only() && self.mode != Mode::Show {
+            return;
+        }
         let Some(p) = self.players.get(id) else {
             return;
         };
@@ -6952,6 +6955,7 @@ mod asrun_tests {
         let log = AsRun::with_probe(state.path(), Box::new(|_| Some(u64::MAX)));
         log.set_settings(Settings {
             enabled: true,
+            show_only: false,
             ..Settings::default()
         })
         .unwrap();
@@ -6992,6 +6996,37 @@ mod asrun_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("timeout");
+    }
+
+    #[test]
+    fn show_only_logs_pads_and_cues_in_show_mode_only() {
+        let (mut s, _d, log, _st) = logged();
+        log.set_settings(Settings {
+            enabled: true,
+            show_only: true,
+            ..Settings::default()
+        })
+        .unwrap();
+        // edit mode: nothing is written
+        s.start("p1", None, true).unwrap();
+        s.stop("p1").unwrap();
+        assert!(events(&log).is_empty());
+        // show mode: written
+        s.set_mode(Mode::Show);
+        s.start("p1", None, true).unwrap();
+        s.stop("p1").unwrap();
+        let e: Vec<String> = events(&log).into_iter().map(|x| x.0).collect();
+        assert_eq!(e, ["start", "stop"]);
+        // the switch off writes in edit mode again
+        log.set_settings(Settings {
+            enabled: true,
+            show_only: false,
+            ..Settings::default()
+        })
+        .unwrap();
+        s.set_mode(Mode::Edit);
+        s.start("p1", None, true).unwrap();
+        assert_eq!(events(&log).len(), 3);
     }
 
     #[test]

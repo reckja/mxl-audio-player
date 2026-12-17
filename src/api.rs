@@ -799,6 +799,7 @@ struct LogSettingsBody {
     retention_days: Option<u32>,
     max_mb: Option<u64>,
     min_free_mb: Option<u64>,
+    show_only: Option<bool>,
 }
 
 /// Change the as-run log settings (edit mode): on or off, days to keep, size cap, free-space limit.
@@ -812,6 +813,7 @@ async fn put_log_settings(
     s.retention_days = b.retention_days.unwrap_or(s.retention_days);
     s.max_mb = b.max_mb.unwrap_or(s.max_mb);
     s.min_free_mb = b.min_free_mb.unwrap_or(s.min_free_mb);
+    s.show_only = b.show_only.unwrap_or(s.show_only);
     app.asrun.set_settings(s).map_err(Error::Invalid)?;
     Ok(Json(json!(s)))
 }
@@ -2623,7 +2625,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/import-zip": { "post": op("Import from ZIP (raw ZIP as the body; query name=<zip file name>, mode=append|replace, append_unlisted=true|false): audio files go to a library folder named after the ZIP, audio-files.csv (Number, Type, Name, File Target) gives the order and names of the cues (without it: natural file order); one cue per row on the first fitting output of the player; answers {cues_added, files_extracted, files_reused, missing, ignored_rows, skipped_types, unlisted, failed}; edit mode, player stopped", true), "parameters": id },
             "/api/v1/players/{id}/save-memory": { "put": op("«Save memory» of a cue-list player {on, window?}: in show mode only `window` cues (1 to 64, default 3: the standby cue and the ones after it) stay decoded in RAM, the next ones are decoded in the background and the ones behind are let go. A cue that is not in memory when it is started answers state `loading` and starts as soon as it is ready; state shows `loading` (cue index) and `load_error`. Edit mode", true), "parameters": id },
             "/api/v1/log": { "get": op("As-run log (also in show mode): query from, to (YYYY-MM-DD local day, ISO time with Z or Unix time; default today), player, format=json|csv, limit, download=true; entries {t, local, ms, tc, player, player_name, cue, cue_name, files, event: start|stop|end|panic, source}; delete (edit mode): all files or ?before=YYYY-MM-DD", true), "parameters": [] },
-            "/api/v1/log/settings": { "get": op("Settings of the as-run log {enabled (default false), retention_days (30, 0 = until the size cap), max_mb (50), min_free_mb (100, 0 = no check)}; put (edit mode) changes some of them", true), "parameters": [] },
+            "/api/v1/log/settings": { "get": op("Settings of the as-run log {enabled (default false), retention_days (30, 0 = until the size cap), max_mb (50), min_free_mb (100, 0 = no check), show_only (true: write only in Show mode)}; put (edit mode) changes some of them", true), "parameters": [] },
             "/api/v1/log/status": { "get": op("Size, files, entries, oldest and newest day of the as-run log, free space, `paused` (why it stopped writing) and `dropped`", false), "parameters": [] },
             "/api/v1/log/events": { "get": op("The last warnings and errors of the program, in memory {t, local, level, target, message}", false), "parameters": [] },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
@@ -4897,7 +4899,7 @@ mod show_api_tests {
         let (_, st) = call(&app, "GET", "/api/v1/log/settings", Value::Null, None).await;
         assert_eq!(
             st,
-            json!({"enabled":false,"retention_days":30,"max_mb":50,"min_free_mb":100})
+            json!({"enabled":false,"retention_days":30,"max_mb":50,"min_free_mb":100,"show_only":true})
         );
         raw(&app, "POST", "/api/v1/players/p1/go", &[], Vec::new()).await;
         app.asrun.flush();
@@ -4920,11 +4922,14 @@ mod show_api_tests {
             &app,
             "PUT",
             "/api/v1/log/settings",
-            json!({"enabled":true,"retention_days":7}),
+            json!({"enabled":true,"retention_days":7,"show_only":false}),
             None,
         )
         .await;
         assert_eq!(st, StatusCode::OK, "{s}");
+        assert_eq!(s["show_only"], false);
+        let (_, again) = call(&app, "GET", "/api/v1/log/settings", Value::Null, None).await;
+        assert_eq!(again["show_only"], false);
         assert_eq!(
             (
                 s["enabled"].clone(),
