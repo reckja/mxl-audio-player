@@ -329,7 +329,7 @@ body.learning #learnBar{display:flex}
 .mklist{display:flex;flex-direction:column;gap:6px;max-height:170px;overflow:auto}
 .mkrow{display:grid;grid-template-columns:auto 128px minmax(0,1fr) auto;gap:8px;align-items:center}
 .mkrow input{min-width:0}
-.pos .t{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font:12px var(--mono);color:var(--text);mix-blend-mode:normal;pointer-events:none}
+.pos .t{position:absolute;inset:0;display:flex;justify-content:flex-end;align-items:center;padding:0 10px;font:12px var(--mono);color:var(--text);mix-blend-mode:normal;pointer-events:none}
 .transport{display:flex;gap:8px}
 .transport button{flex:1;min-height:52px}
 .transport button .lbl{font-size:13px}
@@ -358,6 +358,7 @@ body.learning #learnBar{display:flex}
 .panel .pafter .advbody{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .panel .pafter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 2px 10px}
 .panel .pafter label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
+.panel .pafter label[hidden]{display:none}
 .panel .pafter input[type=number]{width:72px}
 .cue .cdur{font:13px var(--mono);color:var(--dim);text-align:right}
 .cue .clayers{font-size:12px;line-height:1.3;color:var(--dim);display:flex;align-items:center;gap:8px;min-width:0}
@@ -791,6 +792,10 @@ body.fixedgrid .pos{min-height:0}
 }
 ul.plist{margin:4px 0 10px;padding-left:20px;max-height:30vh;overflow:auto;font-size:13px}
 #monCount{font-size:12px;color:var(--run);white-space:nowrap}
+button.tgl{min-width:36px;padding:0 8px}
+button.tgl.on{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
+body.show button.tgl.lock{opacity:.6}
+body.show button.tgl.lock.on{opacity:1}
 button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
 button.lm.on{background:#d3342b;border-color:#ff7a70;color:#fff;font-weight:600}
 .chead .badge{white-space:nowrap;flex:0 0 auto}
@@ -1484,15 +1489,17 @@ function createCard(p) {
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
       <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
+      <button class="icon tgl lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">${ic('follow')}</button>
+      <button class="icon tgl lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">${ic('loop')}</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
-      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat the list: cues that end on their own are followed by the next one, and after the last one the list starts again at the top">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock" data-act="faderset" title="Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)">Fader Start</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
+      <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="panset" title="Panning of this player: off, fixed position or over time">Panning</button><button class="lock" data-act="tcset" title="Set up timecode and LTC output">Timecode</button><button class="lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">Auto Continue</button><button class="lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">Repeat list</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock" data-act="faderset" title="Fader Start: start and stop this player when a mixer fader opens and closes (NMOS IS-07)">Fader Start</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
     <div class="cmain">
       <button class="go" data-act="go" title="Start the standby cue">GO<small data-r="gonext"></small></button>
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="elapsed">0:00.0</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue">${ic('play')}<span class="lbl">Play</span></button>
@@ -1786,7 +1793,7 @@ function closePop() {
 function popSig(p, cue) {
   return JSON.stringify([ui.pop.j, cue.name, cue.after, cue.after_wait_ms, cue.looping, cue.solo, !!cue.stop_advance, cue.start_quant || '', cue.tc_start || '',
     cue.layers.map(l => { const { gain, mute, ...rest } = l; return rest; }),
-    S.outputs.map(o => [o.key, o.label, o.channels]), p.panning, p.timecode ? [p.timecode.mode, p.timecode.start] : null, lib.files.length, lib.loaded]);
+    S.outputs.map(o => [o.key, o.label, o.channels]), p.panning, !!p.auto_continue, p.timecode ? [p.timecode.mode, p.timecode.start] : null, lib.files.length, lib.loaded]);
 }
 function syncPop(p, force) {
   const u = ui.pop, cue = p.cues[u.i];
@@ -1813,10 +1820,11 @@ function renderPop() {
     </div>
     <div class="pafter">
       <label>After this cue<select class="lock" data-f="after">
-        <option value="stop"${!cue.after || cue.after === 'stop' ? ' selected' : ''}>Stop: the next cue waits for GO</option>
+        <option value="player"${!cue.after || cue.after === 'player' || cue.after === 'stop' ? ' selected' : ''}>Like the player</option>
+        <option value="hold"${cue.after === 'hold' ? ' selected' : ''}>Stop: the next cue waits for GO</option>
         <option value="continue"${cue.after === 'continue' ? ' selected' : ''}>Auto-Continue: next starts together</option>
         <option value="follow"${cue.after === 'follow' ? ' selected' : ''}>Auto-Follow: next starts at the end</option></select></label>
-      <label${cue.after === 'continue' || cue.after === 'follow' ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
+      <label${cue.after === 'continue' || cue.after === 'follow' || ((!cue.after || cue.after === 'player') && p.auto_continue) ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
       ${advHtml('cue', `
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
@@ -2110,8 +2118,12 @@ function paintMon(c, p) {
   if (m) { const on = Mon.has(p.id); m.setAttribute('aria-pressed', String(on)); m.classList.toggle('on', on); txt($('.mt', m), p.monitoring ? String(p.monitoring) : ''); }
   if (l) { l.setAttribute('aria-pressed', String(!!p.live_mute)); l.classList.toggle('on', !!p.live_mute); }
   c.el.classList.toggle('livemuted', !!p.live_mute);
-  const rp = c.el.querySelector('[data-act=repeat]');
-  if (rp) { rp.setAttribute('aria-pressed', String(!!p.repeat)); const rt = (p.repeat ? '✓ ' : '') + tr('Repeat list'); if (rp.textContent !== rt) rp.textContent = rt; }
+  for (const [act, on, name] of [['repeat', !!p.repeat, 'Repeat list'], ['autocont', !!p.auto_continue, 'Auto Continue']]) {
+    for (const b of c.el.querySelectorAll(`[data-act=${act}]`)) {
+      b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on);
+      if (!b.classList.contains('tgl')) { const t = (on ? '✓ ' : '') + tr(name); if (b.textContent !== t) b.textContent = t; }
+    }
+  }
 }
 function paintPlayer(c, p, full) {
   c.el.style.setProperty('--pc', playerColor(p.id));
@@ -2144,7 +2156,7 @@ function paintPlayer(c, p, full) {
     r.pos.className = 'pos' + wl;
     txt(r.cuename, `${a.cue + 1} · ${(p.cues[a.cue] || {}).name || ''}`);
     r.posfill.style.width = a.length ? (100 * a.position / a.length).toFixed(2) + '%' : '0';
-    txt(r.elapsed, fmtTime(a.position / SR)); txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
+    txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
     paintMarks(r.mks, cueMarks(p, a.cue), a.length);
   } else {
     const d = sb ? cueFrames(sb) : null;
@@ -2154,7 +2166,7 @@ function paintPlayer(c, p, full) {
     r.pos.className = 'pos';
     txt(r.cuename, sb ? `Standby ${p.standby + 1} · ${sb.name}` : '');
     r.posfill.style.width = cp && d ? (100 * cp / d).toFixed(2) + '%' : '0';
-    txt(r.elapsed, fmtTime(cp / SR)); txt(r.total, cp && d ? '−' + fmtTime((d - cp) / SR, false) + ' / ' + fmtTime(d / SR, false) : '');
+    txt(r.total, cp && d ? '−' + fmtTime((d - cp) / SR, false) + ' / ' + fmtTime(d / SR, false) : '');
     paintMarks(r.mks, d ? cueMarks(p, p.standby) : [], d || 0);
   }
   // rows: standby / running highlight and progress fill
@@ -2257,6 +2269,7 @@ async function onPlayerClick(e) {
     case 'tcbig': return tcBigDialog(p.id);
     case 'tcset': return tcSettingsDialog(p.id);
     case 'repeat': closePMenus(); return done(call('PUT', base + '/repeat', { on: !p.repeat }));
+    case 'autocont': closePMenus(); return done(call('PUT', base + '/auto-continue', { on: !p.auto_continue }));
     case 'outset': return playerOutputsDialog(p.id);
     case 'webset': return webDialog(p);
     case 'panelset': closePMenus(); return panelDialog(p);
@@ -2338,7 +2351,7 @@ function onFieldChange(e) {
   if (f === 'cname') editCues(p.id, cues => { cues[i].name = v.trim() || cues[i].name; });
   else if (f === 'after') editCues(p.id, cues => { cues[i].after = v; if (v === 'follow') cues[i].looping = false; });
   else if (f === 'after-wait') editCues(p.id, cues => { cues[i].after_wait_ms = Math.max(0, Math.min(600000, Math.round((parseFloat(v) || 0) * 1000))); });
-  else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'stop'; });
+  else if (f === 'loop') editCues(p.id, cues => { cues[i].looping = e.target.checked; if (e.target.checked && cues[i].after === 'follow') cues[i].after = 'player'; });
   else if (f === 'solo') editCues(p.id, cues => { cues[i].solo = e.target.checked; });
   else if (f === 'stopadv') editCues(p.id, cues => { cues[i].stop_advance = e.target.checked; });
   else if (f === 'startq') editCues(p.id, cues => { if (v === 'immediate') delete cues[i].start_quant; else cues[i].start_quant = v; });
@@ -2402,7 +2415,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
 /* =====================================================================
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
-const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after || 'stop', after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.start_quant && c.start_quant !== 'immediate' ? { start_quant: c.start_quant } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
+const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after === 'stop' ? 'player' : (c.after || 'player'), after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.start_quant && c.start_quant !== 'immediate' ? { start_quant: c.start_quant } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
 const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.routing && l.routing.length
@@ -6162,7 +6175,10 @@ const DE = {
   "Left only": "Nur links",
   "Both channels": "Beide Kanäle",
   "Otherwise it is heard on the left only. You can change this later in the layer under «Channels».": "Sonst ist sie nur links zu hören. Du kannst das später im Layer unter «Kanäle» ändern.",
-  "Repeat the list: cues that end on their own are followed by the next one, and after the last one the list starts again at the top": "Liste wiederholen: Cues, die von selbst enden, werden vom nächsten abgelöst; nach dem letzten startet die Liste wieder oben",
+  "Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)": "Liste wiederholen: nach dem letzten Cue geht der Standby zurück auf den ersten Cue (mit «Durchlaufen» läuft die Liste endlos)",
+  "Auto Continue": "Durchlaufen",
+  "Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point": "Durchlaufen: die Cues folgen von selbst aufeinander. Ein Cue auf «Stopp» ist ein Haltepunkt",
+  "Like the player": "Wie der Player",
   "Start delay (ms)": "Startverzögerung (ms)",
   "Split at cursor": "Am Cursor teilen",
   "Export …": "Exportieren …",
