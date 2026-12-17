@@ -187,6 +187,17 @@ button[data-act=mon] .mt:empty{display:none}
 #btnLtcMute small{font-size:10px;font-weight:500;letter-spacing:.04em}
 #btnLtcMute[aria-pressed=true]{background:#d3342b;border-color:#ff7a70;color:#fff}
 #btnLtcMute[hidden]{display:none}
+/* system load (side bar only): CPU and RAM of the container, load of the audio thread */
+#sysload{display:none;flex-direction:column;gap:6px;padding:6px 4px 2px;border-top:1px solid var(--line);font:10px/1.1 var(--mono);color:var(--dim)}
+#sysload .sl{display:flex;flex-direction:column;gap:2px}
+#sysload .sl>span{display:flex;justify-content:space-between;gap:4px}
+#sysload .sl em{font-style:normal;color:var(--text)}
+#sysload .sl>i{display:block;height:5px;border-radius:3px;background:var(--inset);overflow:hidden;border:1px solid var(--line)}
+#sysload .sl>i>b{display:block;height:100%;width:0;background:var(--run);transition:width .3s}
+#sysload .sl.warn>i>b{background:var(--warn)}
+#sysload .sl.bad>i>b{background:var(--danger)}
+#sysload .sl.bad em{color:var(--danger-text)}
+#sysload .sl.na{opacity:.45}
 @media (max-width:900px){#top.open #tools .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
 .menu-only{display:none}
 .rail-only{display:none}
@@ -400,13 +411,17 @@ body.show .lgrip{visibility:hidden}
 .lstrip .wfthumb{height:36px;width:100%}
 .lpop .lpl .lgain{flex:1 1 170px;min-width:120px;display:flex;gap:8px;align-items:center}
 .lpl .lgain input[type=range]{flex:1;min-width:0;accent-color:var(--run)}
-.lpl .lgain .db{width:62px;font:12px var(--mono);text-align:right}
+.lpl .lgain .dbn,.lpfields .dbn{width:72px;flex:0 0 auto;font:12px var(--mono);text-align:right}
+.lpl .dbu{font-size:12px;color:var(--dim)}
+.lpl .ldly{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);white-space:nowrap}
+.lpl .ldly input{width:84px;text-align:right}
+.lpl .lprow{gap:10px 14px}
 .lpbig{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .lpbig .bigwf{height:clamp(120px,30dvh,340px)}
 .lpfields{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .lpfields .gain{flex:1 1 260px;display:flex;gap:10px;align-items:center}
 .lpfields .gain input[type=range]{flex:1;height:36px;accent-color:var(--run)}
-.lpfields .db{font:13px var(--mono);width:74px;text-align:right}
+.lpfields .dbn{font-size:13px;width:78px}
 @media (max-width:700px){
   .lpop{padding:0;align-items:stretch}
   .lpop .lpdlg{width:100%;height:100vh;height:100dvh;border-radius:0;border-width:0}
@@ -414,7 +429,7 @@ body.show .lgrip{visibility:hidden}
   .lpbody{padding:10px 12px 14px}
   .lpl .lfile,.lpl .lout{flex-basis:100%}
   .lstrip{flex-basis:100%}
-  .lpl .lprow button,.lpl .lprow select{min-height:44px}
+  .lpl .lprow button,.lpl .lprow select,.lpl .lprow input[type=number]{min-height:44px}
 }
 /* routing: channel list and matrix */
 .rtlist{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;background:var(--bg)}
@@ -581,6 +596,19 @@ body.show .tile{touch-action:none}
 .tile .tbtns button{min-height:38px;min-width:38px;width:38px;padding:0;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.35);color:#fff}
 .tile .tbtns button:hover{background:rgba(0,0,0,.65)}
 body.edit .tile.has .tinfo{padding-right:86px}
+.tile{container-type:inline-size}
+.tile .tlabel{word-break:normal;overflow-wrap:break-word;hyphens:auto}
+/* narrow tiles (small card, many columns): no reserved button strip beside the info line, buttons smaller and in the top corner */
+@container (max-width:150px){
+  .tile{padding:8px 8px 14px}
+  .tile .tbtns{position:static;justify-content:flex-end;gap:4px}
+  .tile .tbtns button{min-height:30px;min-width:30px;width:30px}
+  body.edit .tile.has .tinfo{padding-right:0}
+  .tile .tinfo{flex-wrap:wrap;gap:2px 6px}
+}
+.tile .tdur{white-space:nowrap}
+}
+}
 .tile.missing{background:repeating-linear-gradient(135deg,var(--tile-miss-a) 0 10px,var(--tile-miss-b) 10px 20px);color:var(--tile-miss-fg);border:3px dashed var(--tile-miss-line)}
 .tile.missing .tstate{color:var(--tile-reason);opacity:1}
 .tile.empty{background:transparent;border:2px dashed var(--line2);color:var(--faint);align-items:center;justify-content:center}
@@ -862,6 +890,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   #top .brand b{font-size:17px;letter-spacing:.02em;text-transform:none}
   #top .brand span{font-size:10px;letter-spacing:.04em}
   #top .seg{flex-direction:column}
+  #top #sysload{display:flex}
   #top .seg button,body.fixedgrid #top .seg button{min-width:0;width:100%;padding:0 4px;font-size:12px}
   #top #panic{min-width:0;width:100%;min-height:56px}
   #top .spacer{display:block;flex:1 1 0;min-height:4px}
@@ -914,6 +943,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   </div>
   <button id="panic" title="Tap twice: stop everything"><span>PANIC</span><small>tap twice</small></button>
   <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="bl">Monitor</span></button>
+  <div id="sysload" role="group" aria-label="System load"><div class="sl" data-k="cpu"><span><b>CPU</b><em>–</em></span><i><b></b></i></div><div class="sl" data-k="mem"><span><b>RAM</b><em>–</em></span><i><b></b></i></div><div class="sl" data-k="aud"><span><b>Audio</b><em>–</em></span><i><b></b></i></div></div>
   <button id="btnLtcMute" class="lm" aria-pressed="false" hidden title="LTC mute: silence the Main LTC output (the timecode keeps running)"><span>LTC</span><small>mute</small></button>
   <div class="spacer"></div>
   <div id="conn" class="wait"><i></i><span>connecting …</span></div>
@@ -1282,6 +1312,32 @@ function applyTick(m) {
   }
   paintMeters(m.meters || {});
   Mon.listeners(m.monitor_listeners || 0);
+  if (m.sys) paintSys(m.sys);
+}
+
+/** System load in the side bar: bars amber from 70 %, red from 90 %; the numbers are in the tooltip. */
+const fmtBytes = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB';
+function paintSys(s) {
+  const box = $('#sysload');
+  if (!box) return;
+  const memPct = s.mem_used != null && s.mem_limit ? s.mem_used / s.mem_limit * 100 : null;
+  const rows = { cpu: s.cpu_pct, mem: memPct, aud: s.audio_load_pct };
+  for (const k of Object.keys(rows)) {
+    const row = $(`.sl[data-k=${k}]`, box), v = rows[k];
+    row.classList.toggle('na', v == null);
+    row.classList.toggle('warn', v != null && v >= 70 && v < 90);
+    row.classList.toggle('bad', v != null && v >= 90);
+    $('b', $('i', row)).style.width = (v == null ? 0 : Math.min(100, v)) + '%';
+    txt($('em', row), v == null ? '–' : Math.round(v) + '%');
+  }
+  const tip = [
+    tr('CPU of the container') + ': ' + (s.cpu_pct == null ? '–' : s.cpu_pct.toFixed(0) + ' %'),
+    tr('Memory') + ': ' + (s.mem_used == null ? '–' : fmtBytes(s.mem_used) + (s.mem_limit ? ' / ' + fmtBytes(s.mem_limit) : '')),
+    tr('Audio load (longest block of the last second)') + ': ' + s.audio_load_pct.toFixed(0) + ' %',
+    tr('Late blocks since start') + ': ' + s.late_blocks,
+    tr('Audio kept in RAM for the cues') + ': ' + fmtBytes(s.preload_bytes) + (s.preload_limit != null ? ' / ' + fmtBytes(s.preload_limit) : ''),
+  ].join('\n');
+  if (box.title !== tip) box.title = tip;
 }
 
 /* ---- WebSocket with automatic reconnect ---- */
@@ -1863,6 +1919,7 @@ function popEl() {
   el.addEventListener('click', onPlayerClick);
   el.addEventListener('change', onFieldChange);
   el.addEventListener('input', onFieldInput);
+  el.addEventListener('dblclick', onSliderDbl);
   el.addEventListener('pointerup', onSliderUp);
   el.addEventListener('pointerdown', lpGripDown);
   el.addEventListener('focusout', () => setTimeout(() => {
@@ -1966,6 +2023,10 @@ function startInlineEd(slot, p, u) {
   const host = { el: document.createElement('div'), api: null };
   slot.replaceWith(host.el);
   const ed = u.ed = { host, i: u.i, j: u.j, file: p.cues[u.i].layers[u.j].file };
+  host.onOff = v => {      // the editor's start delay shows in the layer row too
+    const el = $(`.lpop .lpl[data-l="${u.j}"] [data-f=offset]`);
+    if (el && document.activeElement !== el && el.value !== String(v)) el.value = v;
+  };
   openLayerEditor({ kind: 'cue', pid: p.id, i: u.i, j: u.j }, host).then(() => {
     if (u.ed === ed) { u.ed = null; if (ui.pop === u) renderPop(); }
   });
@@ -2002,11 +2063,12 @@ function lpLayerHtml(p, l, j, big, inl) {
       <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
       <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ''}
       <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <label class="ldly" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)">Delay <input type="number" class="lock num mono" data-f="offset" min="0" max="3600000" step="10" value="${l.offset_ms | 0}" aria-label="Start delay in ms"> ms</label>
       <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
       ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
       ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
         : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
-      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>'}
+      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
       <button class="mute" data-act="mute" title="Mute this layer">Mute</button>
       <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
       ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}
@@ -2022,7 +2084,7 @@ function lpLayerHtml(p, l, j, big, inl) {
         : `${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
         ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
         <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
-        ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level"><span class="db mono"></span></div>'}
+        ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
       </div>${l.routing && f ? rtListHtml(p, l, f) : ''}</div>` : ``;
   return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}${more}</div>`;
 }
@@ -2383,6 +2445,11 @@ function followRunning(c, p) {
   box.scrollTo({ top: y, behavior: 'smooth' });
 }
 
+/** The dB number field of a layer row (not while it is being typed in). */
+function setDbUi(layerEl, db, off) {
+  const n = $('.dbn', layerEl);
+  if (n && document.activeElement !== n) n.value = off || db <= -60 ? '-60' : (+db.toFixed(1)).toString();
+}
 /** Sync gain / mute controls of an open cue panel from the state (not while the user drags). */
 function paintLayers(row, cue, pid, i) {
   $$('.layer', row).forEach(el => {
@@ -2392,7 +2459,9 @@ function paintLayers(row, cue, pid, i) {
     if (!sl) return;
     const db = Math.max(-60, Math.min(12, gainToDb(l.gain)));
     if (document.activeElement !== sl && !sl._busy) sl.value = isFinite(db) ? db : -60;
-    txt($('.db', el), fmtDb(gainToDb(l.gain)));
+    setDbUi(el, db, !isFinite(gainToDb(l.gain)));
+    { const od = $('[data-f=offset]', el), ed = ui.pop && ui.pop.ed;
+      if (od && document.activeElement !== od && !(ed && ed.j === +el.dataset.l)) od.value = l.offset_ms | 0; }   // the open editor's value counts for its layer
     $('.mute', el).classList.toggle('on', !!l.mute);
   });
 }
@@ -2551,18 +2620,39 @@ function onFieldChange(e) {
   else if (f === 'in') editCues(p.id, cues => { cues[i].layers[j].in_frame = secs(v); });
   else if (f === 'out') editCues(p.id, cues => { cues[i].layers[j].out_frame = secs(v); });
   else if (f === 'gain') { e.target._busy = false; sendGain(p, i, j, e.target, true); }
+  else if (f === 'gainn') {
+    const sl = $('[data-f=gain]', layerEl), g = parseFloat(v);
+    if (!sl || !isFinite(g)) { paintLayers(wrap, p.cues[i], p.id, i); return; }
+    const db = Math.max(-60, Math.min(12, g));
+    sl.value = db; e.target.value = +db.toFixed(1);
+    sendGain(p, i, j, sl, true);
+  }
+  else if (f === 'offset') {
+    const ms = Math.max(0, Math.min(3600000, parseInt(v, 10) || 0));
+    e.target.value = ms;
+    const ed = ui.pop && ui.pop.ed;
+    if (ed && ed.j === j && ed.host.api && ed.host.api.setOff) ed.host.api.setOff(ms);     // the open editor holds the working copy
+    else editCues(p.id, cues => { if (ms > 0) cues[i].layers[j].offset_ms = ms; else delete cues[i].layers[j].offset_ms; });
+  }
 }
 function onFieldInput(e) {
   if (e.target.dataset.f !== 'gain') return;
   const card = e.target.closest('[data-pid]'), p = player(card.dataset.pid), i = +e.target.closest('.cuewrap').dataset.i, j = +e.target.closest('.layer').dataset.l;
   e.target._busy = true;
-  txt($('.db', e.target.closest('.layer')), fmtDb(+e.target.value));
+  setDbUi(e.target.closest('.layer'), +e.target.value);
   sendGain(p, i, j, e.target, false);
 }
 const onSliderUp = e => { if (e.target._busy) setTimeout(() => { e.target._busy = false; }, 300); };
 host.addEventListener('change', onFieldChange);
 host.addEventListener('input', onFieldInput);
 host.addEventListener('pointerup', onSliderUp);
+function onSliderDbl(e) {            // double-click on a layer's level slider: 0 dB
+  const sl = e.target.closest && e.target.closest('[data-f=gain]');
+  if (!sl || !sl.closest('.layer') || !sl.closest('.cuewrap')) return;
+  const card = sl.closest('[data-pid]'), p = player(card.dataset.pid), i = +sl.closest('.cuewrap').dataset.i, j = +sl.closest('.layer').dataset.l;
+  sl.value = 0; setDbUi(sl.closest('.layer'), 0); sendGain(p, i, j, sl, true);
+}
+host.addEventListener('dblclick', onSliderDbl);
 
 /** Gain slider -> PUT, at most one call per 80 ms while dragging, plus a final one on release. */
 function sendGain(p, i, j, input, final) {
@@ -4811,6 +4901,7 @@ async function openLayerEditor(t, host) {
     const html = w.map(x => `<div class="${x[0]}">${esc(x[1])}</div>`).join('');
     if (R('edWarn')._h !== html) { R('edWarn')._h = html; R('edWarn').innerHTML = html; }
     setVal(R('edOff'), E.off);
+    if (host && host.onOff) host.onOff(E.off);
     R('edSplit').disabled = t.kind !== 'cue' || E.cursor == null || E.cursor < E.inF + WF_MINLEN || E.cursor > E.outF - WF_MINLEN;
     R('edEnv').setAttribute('aria-pressed', String(E.envOn && E.cm === 'gain'));
     R('edPanC').setAttribute('aria-pressed', String(E.envOn && E.cm !== 'gain')); R('edPanC').disabled = !canPan;
@@ -5177,7 +5268,7 @@ async function openLayerEditor(t, host) {
   Mk.drop(L0.file);
   Mk.get(L0.file).then(list => { E.mk = list.map(k => ({ ...k })); renderMk(); });
 
-  R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); };
+  R('edOff').oninput = () => { E.off = clamp(parseInt(R('edOff').value, 10) || 0, 0, 3600000); if (host && host.onOff) host.onOff(E.off); };
   R('edSplit').onclick = async () => {
     const c = Math.round(E.cursor);
     if (running) { m.error('The player is running: the server rejects saving while anything is playing. Stop it first.'); return; }
@@ -5260,7 +5351,8 @@ async function openLayerEditor(t, host) {
   sync();
   if (host) {
     const base = JSON.stringify(collectUpd());
-    host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base };
+    host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base,
+      setOff: v => { E.off = clamp(v | 0, 0, 3600000); sync(); } };
   }
   const saved = await m.done;
   clearTimeout(fetchT); seq++;
@@ -5846,7 +5938,7 @@ const Controls = (() => {
         l.gain = g;
         putLayer(p, t.cue, t.layer, g, l.mute, true);
         const sl = $(`[data-pid="${p.id}"] .cuewrap[data-i="${t.cue}"] .layer[data-l="${t.layer}"] [data-f=gain]`);
-        if (sl) { sl.value = Math.round(db * 2) / 2; txt($('.db', sl.closest('.layer')), fmtDb(db)); }
+        if (sl) { sl.value = Math.round(db * 2) / 2; setDbUi(sl.closest('.layer'), db); }
       }
     }
   }
@@ -6711,6 +6803,17 @@ const DE = {
   "Revert": "Zurücksetzen",
   "Like the player": "Wie der Player",
   "Start delay (ms)": "Startverzögerung (ms)",
+  "Delay": "Verzögerung",
+  "System load": "Systemlast",
+  "CPU of the container": "CPU des Containers",
+  "Memory": "Speicher",
+  "Audio load (longest block of the last second)": "Audiolast (längster Block der letzten Sekunde)",
+  "Late blocks since start": "Verspätete Blöcke seit dem Start",
+  "Audio kept in RAM for the cues": "Audio im RAM für die Cues",
+  "Start delay: this layer starts this long after the start of the cue (silence in front of it)": "Startverzögerung: Dieser Layer startet so lange nach dem Start des Cues (Stille davor)",
+  "Start delay in ms": "Startverzögerung in ms",
+  "Level in dB: type a value and press Enter": "Pegel in dB: Wert eingeben und Enter drücken",
+  "Level (double-click: 0 dB)": "Pegel (Doppelklick: 0 dB)",
   "Split at cursor": "Am Cursor teilen",
   "Export …": "Exportieren …",
   "Download": "Herunterladen",

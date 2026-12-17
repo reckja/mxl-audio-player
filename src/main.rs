@@ -350,6 +350,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
         app.sync_faders();
     }
     let ticker = tokio::spawn(api::ticker(app.clone()));
+    let sysload = tokio::spawn(mxl_audio_player::sysload::run(app.clone()));
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     let mediamtx_task = mediamtx_builtin.then(|| {
         tokio::spawn(preview::mediamtx::supervise(
@@ -409,6 +410,7 @@ async fn run(cpus: rt::CpuPlan) -> ExitCode {
     // Stop playing, end the flows, then leave the registry (V8).
     let shutdown = async {
         ticker.abort();
+        sysload.abort();
         previews.stop_all();
         session.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         node.shutdown(config.shutdown_timeout).await;
