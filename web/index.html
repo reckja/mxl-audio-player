@@ -589,6 +589,10 @@ body.cwfull #lib{z-index:5}
 .mgrp{border-top:3px solid var(--pc,transparent);padding-top:3px}
 .pdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 .card{border-top:3px solid var(--pc,transparent)}
+.mlh{display:flex;align-items:center;gap:4px;max-width:100%}
+#meters .mhp{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;min-width:24px;min-height:20px;padding:0;border-radius:5px;font-size:0}
+#meters .mhp .i{width:13px;height:13px}
+#meters .mhp.on{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
 .mgrp .ml{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mroute{font-size:11px;color:var(--dim);max-width:180px;min-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mroute.none{color:var(--faint)}
@@ -1488,7 +1492,6 @@ function createCard(p) {
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button class="icon tgl lock" data-act="autocont" aria-pressed="false" title="Auto Continue: the cues follow each other by themselves. A cue set to «Stop» is a hold point">${ic('follow')}</button>
       <button class="icon tgl lock" data-act="repeat" aria-pressed="false" title="Repeat list: after the last cue the standby goes back to the first cue (with Auto Continue the list runs endlessly)">${ic('loop')}</button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
@@ -2810,7 +2813,6 @@ function createCw(p) {
       <div class="cwbar"><div class="cwtabs" role="tablist" data-r="tabs"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><span class="v" data-r="tcv">--:--:--:--</span></div>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <button class="cw-stop" data-act="stop" title="Stop everything on this cartwall">${ic('stop')} Stop</button>
       <button class="cw-exit" data-cw="exit" title="Exit fullscreen (Esc)">${ic('x')} Close</button>
@@ -2832,7 +2834,6 @@ function createStream(p) {
     <div class="chead">
       <h3 data-r="name" translate="no"></h3><span class="badge" data-r="badge">stopped</span>
       <span class="badge viewers" data-r="viewers" hidden title="Own web pages of this player that are open right now">Web · 0</span>
-      <button data-act="mon" aria-pressed="false" title="Listen to this player in the browser (it keeps playing live)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="mt"></span></button>
       <button data-act="livemute" class="lm" aria-pressed="false" title="Live mute: the player is removed from the outputs but still audible here">Live mute</button>
       <span class="pm"><button class="icon" data-act="pmenu" aria-haspopup="true" aria-expanded="false" title="Player menu: rename, outputs, panning, timecode, web page, delete">${ic('more')}</button><div class="pmenu" role="menu" hidden><button class="lock" data-act="rename" title="Rename the player">Rename</button><button class="lock" data-act="outset" title="Outputs of this player: add or remove (each is an NMOS sender)">Outputs</button><button class="lock" data-act="webset" title="Own web page of this player: on or off, port, password">Web page</button><button class="lock" data-act="panelset" title="Show this player on a control surface such as the Fairlight console: on or off, display name, order">Control surface</button><button class="lock danger" data-act="delplayer" title="Delete this player and its outputs">Delete player</button></div></span>
     </div>
@@ -3726,6 +3727,7 @@ const Mon = (() => {
   const session = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('') + '-mon';
   let pc = null, audio = null, ka = 0, all = false;
   const ids = new Set();
+  const outs = new Set();                        // output keys listened to as they go out (headphone on the meter bridge)
   let busy = Promise.resolve();
   let vol = 1;                                   // volume of this browser only, kept in the browser
   try { const v = parseFloat(localStorage.getItem('mxl-mon-volume')); if (v >= 0 && v <= 1) vol = v; } catch (e) { /* private mode */ }
@@ -3759,13 +3761,15 @@ const Mon = (() => {
     const b = $('#btnMonAll'); if (b) b.setAttribute('aria-pressed', String(all));
     const v = volEl(); if (v) { v.hidden = !(all || ids.size); v.value = String(Math.round(vol * 100)); }
     for (const [id, c] of cards) { const p = player(id); if (p) paintMon(c, p); }
+    for (const b of $$('.mhp', $('#meters'))) { const on = outs.has(b.dataset.key); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }
   }
-  function reset() { teardown(); all = false; ids.clear(); paint(); }
+  function reset() { teardown(); all = false; ids.clear(); outs.clear(); paint(); }
   async function sync() {
     for (const id of [...ids]) if (!player(id)) ids.delete(id);
+    for (const k of [...outs]) if (!S.outputs.some(o => o.key === k)) outs.delete(k);
     try {
-      if (!all && !ids.size) { teardown(); await api('PUT', `/monitor/${session}`, {}); return; }
-      const ep = await api('PUT', `/monitor/${session}`, { all, players: all ? [] : [...ids] });
+      if (!all && !ids.size && !outs.size) { teardown(); await api('PUT', `/monitor/${session}`, {}); return; }
+      const ep = await api('PUT', `/monitor/${session}`, { all, players: all ? [] : [...ids], outputs: [...outs] });
       if (!pc) {
         await connect(ep);
         ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => { toast('Monitor: stream ended', 'err'); reset(); }), 5000);
@@ -3775,13 +3779,18 @@ const Mon = (() => {
   const queue = () => { busy = busy.then(sync); return busy; };
   return {
     has: id => all || ids.has(id),
+    hasOut: key => outs.has(key),
+    toggleOut(key) { outs.has(key) ? outs.delete(key) : outs.add(key); paint(); return queue(); },
+    // outputs that went away (the slot may belong to another output now): drop them and tell the server
+    prune() { if ([...outs].some(k => !S.outputs.some(o => o.key === k))) { for (const k of [...outs]) if (!S.outputs.some(o => o.key === k)) outs.delete(k); paint(); return queue(); } },
     toggle(id) { if (all) { all = false; ids.clear(); for (const p of S.players) if (p.id !== id) ids.add(p.id); } else ids.has(id) ? ids.delete(id) : ids.add(id); paint(); return queue(); },
-    toggleAll() { all = !all; if (all) ids.clear(); paint(); return queue(); },
+    toggleAll() { all = !all; if (all) { ids.clear(); outs.clear(); } paint(); return queue(); },
     setVolume(x) { vol = Math.max(0, Math.min(1, x)); if (audio) audio.volume = vol; try { localStorage.setItem('mxl-mon-volume', String(vol)); } catch (e) { /* private mode */ } },
     listeners(n) { const e = $('#monCount'); if (e) { e.hidden = n < 1; txt(e, `● ${n} listening live`); } },
   };
 })();
 $('#btnMonAll').addEventListener('click', () => Mon.toggleAll());
+$('#meters').addEventListener('click', e => { const b = e.target.closest('.mhp'); if (b) Mon.toggleOut(b.dataset.key); });
 $('#btnLtcMute').addEventListener('click', async () => { try { await api('PUT', '/ltc-mute', { on: !S.ltc_mute }); refreshState(); } catch (e) { toast(e.message, 'err'); } });
 $('#monVol').addEventListener('input', e => Mon.setVolume(+e.target.value / 100));
 
@@ -3848,6 +3857,29 @@ const PFL = (() => {
   let pc = null, audio = null, ka = 0, poll = 0, onState = () => {}, active = false;
   const state = { playing: false, position: 0, length: 0, peak: 0, error: '' };
   const emit = () => onState({ ...state, active });
+  /* How far the sound that arrives is behind the server position: the average time audio waits in the
+   * receiver's jitter buffer plus half the round trip of the connection (both from getStats()), smoothed.
+   * The playhead and the peak meter are drawn this much later. A setting in Controls («Preview latency»)
+   * replaces the estimate; without stats the delay is 0 (the plain server position). */
+  const LKEY = 'mxl-preview-latency';
+  let lat = 0, lastJb = null;
+  const override = () => { try { const v = parseFloat(localStorage.getItem(LKEY)); return v >= 0 && v <= 3000 ? v : null; } catch (e) { return null; } };
+  async function measure() {
+    if (!pc || !pc.getStats) return;
+    try {
+      let jb = null, rtt = 0;
+      (await pc.getStats()).forEach(r => {
+        if (r.type === 'inbound-rtp' && r.kind === 'audio' && r.jitterBufferEmittedCount > 0 && r.jitterBufferDelay >= 0) jb = [r.jitterBufferDelay, r.jitterBufferEmittedCount];
+        if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime > 0) rtt = r.currentRoundTripTime;
+      });
+      if (!jb) return;
+      // average over the last interval (cumulative counters), the first sample over the whole time
+      const d = lastJb && jb[1] > lastJb[1] ? (jb[0] - lastJb[0]) / (jb[1] - lastJb[1]) : jb[0] / jb[1];
+      lastJb = jb;
+      const ms = (d + rtt / 2) * 1000;
+      if (isFinite(ms)) lat = lat ? lat * 0.8 + ms * 0.2 : ms;
+    } catch (e) { /* no stats: keep the last value */ }
+  }
   async function connect(url) {
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -3875,7 +3907,7 @@ const PFL = (() => {
   }
   /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, channel, offset} */
   async function start(spec) {
-    teardown(); state.error = ''; state.playing = false; active = true; emit();
+    teardown(); state.error = ''; state.playing = false; active = true; lat = 0; lastJb = null; emit();
     try {
       const info = await api('GET', '/preview');
       if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX is not running');
@@ -3885,6 +3917,7 @@ const PFL = (() => {
       ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => {}), 5000);
       poll = setInterval(async () => {
         try {
+          measure();
           const st = await api('GET', `/preview/${session}`);
           state.position = st.position; state.length = st.length; state.peak = st.peak || 0; state.paused = !!st.paused; state.at = performance.now();
           if (st.error) state.error = st.error;
@@ -3898,7 +3931,14 @@ const PFL = (() => {
     teardown(); active = false; state.playing = false; emit();
     if (tellServer) { try { await api('DELETE', `/preview/${session}`); } catch (e) { /* already gone */ } }
   }
-  return { start, stop, session, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+  /** Estimated delay of what is heard behind the server position, in ms. */
+  const CKEY = 'mxl-preview-compensate';
+  const comp = () => { try { return localStorage.getItem(CKEY) !== '0'; } catch (e) { return true; } };
+  const setComp = on => { try { localStorage.setItem(CKEY, on ? '1' : '0'); } catch (e) { /* private mode */ } };
+  /** Estimated delay (ms), also when the compensation is off. */
+  const estimate = () => { const o = override(); return o != null ? o : lat; };
+  const latency = () => comp() ? estimate() : 0;
+  return { start, stop, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
@@ -4247,6 +4287,7 @@ async function openLayerEditor(t) {
       <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
       <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
+      <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp"> Compensate delay <span class="small mono" id="edLat"></span></label>
       <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
@@ -4306,14 +4347,15 @@ async function openLayerEditor(t) {
   const R = id => $('#' + id, m.root);
   // preview listening: the range with its fades and level, from the cursor if it sits inside
   const closeEd = m.close;
-  m.close = v => { PFL.onstate = null; PFL.stop(); closeEd(v); };
+  m.close = v => { PFL.onstate = null; PFL.stop(); clearInterval(peakTimer); closeEd(v); };
   // the playhead runs through the waveform while the preview plays; the level box shows its peak
-  let ph = null, phSt = null, phRaf = 0, meterHold = 0;
+  let ph = null, phSt = null, phRaf = 0, meterHold = 0, peakTimer = 0;
+  const peakQ = [];
   const phTick = () => {
     phRaf = 0;
     if (!m.root.isConnected) return;
     if (!phSt) { if (ph != null) { ph = null; redraw(); } return; }
-    const dt = phSt.paused ? 0 : (performance.now() - phSt.at) / 1000 * SR;
+    const dt = phSt.paused ? 0 : ((performance.now() - phSt.at) - PFL.latency()) / 1000 * SR;   // what is heard is behind the server position
     ph = clamp(E.inF + phSt.pos + dt, E.inF, E.outF);
     if (ph < view.from || ph > view.to) { const sp = span(); setView(ph - sp * 0.1, ph - sp * 0.1 + sp); } else redraw();
     phRaf = requestAnimationFrame(phTick);
@@ -4324,15 +4366,25 @@ async function openLayerEditor(t) {
     R('edLvlMask').style.width = ((1 - meterHold) * 100).toFixed(1) + '%';
     txt(R('edLvlT'), `Preview peak: ${dbStr(db)} dBFS`);
   };
+  R('edComp').checked = PFL.comp();
+  R('edComp').onchange = () => { PFL.setComp(R('edComp').checked); peakQ.length = 0; };
   PFL.onstate = st => {
     if (!m.root.isConnected) return;
+    { const l = PFL.estimate(); txt(R('edLat'), st.active && l > 0 ? `≈ ${Math.round(l)} ms` : ''); }
     R('edPrev').textContent = st.active ? '■ Stop' : '▶ Preview';
     R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'connecting …' : '';
     R('edPrevSt').style.color = st.error ? 'var(--danger-text)' : '';
     if (st.active && st.length && st.playing) {
       phSt = { pos: st.position, at: st.at || performance.now(), paused: !!st.paused };
       if (!phRaf) phRaf = requestAnimationFrame(phTick);
-      liveMeter(st.peak || 0);
+      // the peak belongs to the audio of the server at that time: show it when it is heard
+      peakQ.push([performance.now() + PFL.latency(), st.peak || 0]);
+      if (!peakTimer) peakTimer = setInterval(() => {
+        const now = performance.now(); let pk = null;
+        while (peakQ.length && peakQ[0][0] <= now) pk = peakQ.shift()[1];
+        if (pk != null) liveMeter(pk);
+        if (!peakQ.length && !phSt) { clearInterval(peakTimer); peakTimer = 0; }
+      }, 40);
     } else if (phSt) { phSt = null; meterHold = 0; if (!phRaf) phRaf = requestAnimationFrame(phTick); sync(); }
   };
   // export: the range as it plays (fades, level curve, level) to a WAV file; the original stays
@@ -5358,7 +5410,7 @@ function renderMeterGroups() {
     g.className = 'mgrp';
     const names = channelNames(o.channels);
     g.title = o.label;
-    g.innerHTML = `<div class="ml" translate="no" title="${esc(o.label)}">${esc(ownLabel(o))}</div>
+    g.innerHTML = `<div class="mlh"><div class="ml" translate="no" title="${esc(o.label)}">${esc(ownLabel(o))}</div><button class="mhp" data-key="${esc(o.key)}" aria-pressed="false" title="Listen to this output in the browser (the stereo downmix, as it goes out)" aria-label="Listen to this output"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg></button></div>
       ${rows(o.channels, names)}
       <div class="mroute" data-key="${esc(o.key)}"></div>`;
     addMeter(o.key, g);
@@ -5378,6 +5430,8 @@ function renderMeterGroups() {
   }
   [...frames.values()].sort((a, b) => a.order - b.order).forEach(f => meterBox.appendChild(f.el));
   paintRouting();
+  Mon.prune();
+  for (const b of $$('.mhp', meterBox)) { const on = Mon.hasOut(b.dataset.key); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }
 }
 
 /* Routing display (V9): receivers that are connected to each output's sender, from the registry's Query API. */
@@ -5714,7 +5768,8 @@ const Controls = (() => {
         <h4 style="margin:14px 0 4px">Editor keys</h4>
         <p class="small">Keys of the waveform editor. They apply while the editor is open, win over learned keys, and are the same for every player.</p>
         <div class="mlist" id="ekList"></div><p class="small" id="ekMsg" aria-live="polite"></p>
-        <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>`,
+        <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>
+        <label class="setrow"><span>Preview latency in ms (empty = measured by itself): the playhead and level of the editor preview are drawn this much behind the server, to match what you hear</span><input type="number" id="ctlPrevLat" min="0" max="3000" step="10" placeholder="auto" style="width:90px"></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
         { label: 'Delete all', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Locked in Show mode', 'err'); if (mappings.length && await ask('Delete all mappings?', `${mappings.length} mapping(s) will be removed.`, 'Delete', 'danger')) { mappings = []; save(); render(); } } },
@@ -5753,6 +5808,9 @@ const Controls = (() => {
     const sp = $('#ctlSeekPlay', m.root);
     try { sp.checked = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
     sp.addEventListener('change', () => { try { localStorage.setItem('mxl-seek-play', sp.checked ? '1' : '0'); } catch (err) { /* private mode */ } });
+    const pl = $('#ctlPrevLat', m.root);
+    try { const v = localStorage.getItem(PFL.LKEY); pl.value = v == null ? '' : v; } catch (err) { /* private mode */ }
+    pl.addEventListener('change', () => { try { const v = parseFloat(pl.value); if (v >= 0 && v <= 3000) localStorage.setItem(PFL.LKEY, String(Math.round(v))); else { localStorage.removeItem(PFL.LKEY); pl.value = ''; } } catch (err) { /* private mode */ } });
     render(); renderEk(); applyLocks(m.root);
   }
   $('#btnControls').addEventListener('click', dialog);
@@ -6153,6 +6211,11 @@ const DE = {
   "Auto-Continue: next starts together": "Auto-Continue: nächster startet gleichzeitig",
   "Auto-Follow: next starts at the end": "Auto-Follow: nächster startet am Ende",
   "Level of the stream audio, left and right (-60 to 0 dBFS)": "Pegel des Stream-Audios, links und rechts (-60 bis 0 dBFS)",
+  "Listen to this output in the browser (the stereo downmix, as it goes out)": "Diesen Ausgang im Browser abhören (der Stereo-Downmix, wie er hinausgeht)",
+  "Listen to this output": "Diesen Ausgang abhören",
+  "Compensate delay": "Verzögerung ausgleichen",
+  "On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference).": "An: Abspiellinie und Pegel werden um die Verzögerung des Audios auf dem Weg zu diesem Browser hinter der Serverposition gezeichnet, passend zu dem, was du hörst. Aus: sie folgen der reinen Serverposition (um den Unterschied zu hören).",
+  "Preview latency in ms (empty = measured by itself): the playhead and level of the editor preview are drawn this much behind the server, to match what you hear": "Verzögerung der Vorschau in ms (leer = selbst gemessen): Abspiellinie und Pegel der Editor-Vorschau werden so viel nach dem Server gezeichnet, passend zu dem, was du hörst",
   "Volume of the monitor in this browser (it does not change what the players send to the outputs)": "Lautstärke des Monitors in diesem Browser (ändert nichts an dem, was die Player an die Ausgänge senden)",
   "Wait": "Warten",
   "Loop": "Loop",

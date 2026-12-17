@@ -1018,18 +1018,30 @@ struct MonitorBody {
     /// Or these players.
     #[serde(default)]
     players: Vec<String>,
+    /// And these outputs (keys), as they go out: the stereo downmix of the output.
+    #[serde(default)]
+    outputs: Vec<String>,
 }
 
 /// Who listens: browsers now, and per player how many.
 async fn monitor_info(State(app): Shared) -> Json<Value> {
-    let (n, per) = app.previews.listeners();
+    let (n, per, outs) = app.previews.listeners_all();
     let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
     let players: serde_json::Map<String, Value> = s
         .groups()
         .into_iter()
         .map(|(id, g)| (id, json!(per[usize::from(g)])))
         .collect();
-    Json(json!({ "listeners": n, "players": players }))
+    let outputs: serde_json::Map<String, Value> = s
+        .outputs()
+        .into_iter()
+        .filter_map(|o| {
+            s.output_slot(&o.key)
+                .ok()
+                .map(|sl| (o.key, json!(outs[sl])))
+        })
+        .collect();
+    Json(json!({ "listeners": n, "players": players, "outputs": outputs }))
 }
 
 /// Start the monitor of a browser session, or change what it listens to. With nothing selected the
@@ -1046,6 +1058,9 @@ async fn monitor_put(
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
         for id in &b.players {
             wanted.groups[usize::from(s.group_of(id)?)] = true;
+        }
+        for key in &b.outputs {
+            wanted.outputs[s.output_slot(key)?] = true;
         }
     }
     if wanted.is_empty() {
@@ -2107,8 +2122,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
             "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,channel,offset}; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
-            "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player how many", false) },
-            "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id]}; nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
+            "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player and per output how many", false) },
+            "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id], outputs?: [key]}; players follow the voices of a player, outputs the stereo downmix of an output as it goes out (several add up, a soft limiter keeps the sum below full scale); nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/cue-point": { "put": op("Cue point {cue?, position: frames|null}: where Play starts the cue (default the standby cue) and where Stop returns to; null clears it", true) },
             "/api/v1/players/order": { "put": op("Set the display order of the players {ids:[…]} (every player once, edit mode); stored in the show, the same in the UI, the state and the control surface list", true) },
@@ -2902,6 +2917,18 @@ pub(crate) mod tests {
         assert!(b["players"]["p1"].is_number(), "{b}");
         let (st, _) = call(&app, "PUT", "/api/v1/monitor/s1-mon", json!({}), None).await;
         assert_eq!(st, StatusCode::OK);
+        // an output that does not exist is refused; the answer lists listeners per output
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/monitor/s1-mon",
+            json!({"outputs":["nope"]}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (_, b) = call(&app, "GET", "/api/v1/monitor", Value::Null, None).await;
+        assert!(b["outputs"].is_object(), "{b}");
         // downmix: defaults, a valid change, a wrong one
         let (_, b) = call(&app, "GET", "/api/v1/downmix", Value::Null, None).await;
         assert!(b["matrices"]

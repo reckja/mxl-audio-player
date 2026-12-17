@@ -28,6 +28,8 @@ pub const MAX_GROUPS: usize = 64;
 /// Channel counts with a downmix row of their own (1 to 16).
 pub const DOWNMIX_CHANNELS: usize = 16;
 const MON_RING: usize = 48_000;
+/// Ring of the monitor of one output (interleaved stereo): 250 ms.
+const MON_OUT_RING: usize = 24_000;
 const COMMAND_RING: usize = 256;
 const GARBAGE_RING: usize = 256;
 
@@ -341,6 +343,10 @@ pub struct Shared {
     pub tc_mute: Vec<AtomicBool>,
     /// Downmix coefficients, f32 bits: `[channels - 1][left 16, right 16]`.
     downmix: Vec<AtomicU32>,
+    /// Somebody listens to this output: the audio thread writes its stereo downmix to the ring.
+    pub mon_out_on: Vec<AtomicBool>,
+    /// The consumer ends of the monitor rings of the outputs, taken once by the monitor hub.
+    mon_out_rx: Mutex<Option<Vec<rtrb::Consumer<f32>>>>,
     /// The consumer ends of the monitor rings, taken once by the monitor hub.
     mon_rx: Mutex<Option<Vec<rtrb::Consumer<f32>>>>,
 }
@@ -390,6 +396,8 @@ impl Shared {
             downmix: (0..DOWNMIX_CHANNELS * 2 * DOWNMIX_CHANNELS)
                 .map(|_| AtomicU32::new(0))
                 .collect(),
+            mon_out_on: (0..MAX_OUTPUTS).map(|_| AtomicBool::new(false)).collect(),
+            mon_out_rx: Mutex::new(None),
             mon_rx: Mutex::new(None),
         };
         crate::downmix::defaults().apply(&shared);
@@ -443,6 +451,14 @@ impl Shared {
     /// The monitor rings (interleaved stereo, one per group); only the first call gets them.
     pub fn take_monitor_rings(&self) -> Option<Vec<rtrb::Consumer<f32>>> {
         self.mon_rx.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// The monitor rings of the outputs (interleaved stereo, one per output slot); only the first call gets them.
+    pub fn take_output_monitor_rings(&self) -> Option<Vec<rtrb::Consumer<f32>>> {
+        self.mon_out_rx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     /// Position and state of timecode generator `tc` (`None` before it ever ran).
@@ -540,6 +556,8 @@ pub struct Core {
     shared: Arc<Shared>,
     /// Producer ends of the monitor rings and the block being summed (left, right per group).
     mon_tx: Vec<rtrb::Producer<f32>>,
+    /// Producer ends of the output monitor rings (the stereo downmix of an output as it is written).
+    mon_out_tx: Vec<rtrb::Producer<f32>>,
     mon_buf: Vec<f32>,
 }
 
@@ -553,8 +571,17 @@ impl Core {
             mon_rx.push(rx);
         }
         *shared.mon_rx.lock().unwrap_or_else(|e| e.into_inner()) = Some(mon_rx);
+        let mut mon_out_tx = Vec::with_capacity(MAX_OUTPUTS);
+        let mut mon_out_rx = Vec::with_capacity(MAX_OUTPUTS);
+        for _ in 0..MAX_OUTPUTS {
+            let (tx, rx) = rtrb::RingBuffer::new(MON_OUT_RING);
+            mon_out_tx.push(tx);
+            mon_out_rx.push(rx);
+        }
+        *shared.mon_out_rx.lock().unwrap_or_else(|e| e.into_inner()) = Some(mon_out_rx);
         Self {
             mon_tx,
+            mon_out_tx,
             mon_buf: vec![0.0; MAX_GROUPS * 2 * commit],
             commit,
             outputs: (0..MAX_OUTPUTS).map(|_| None).collect(),
@@ -1232,6 +1259,20 @@ impl Core {
                 self.shared.peaks[slot * MAX_CHANNELS + c]
                     .fetch_max(peak.to_bits(), Ordering::Relaxed);
             }
+            if self.shared.mon_out_on[slot].load(Ordering::Relaxed) {
+                // listening to this output: its stereo downmix as it goes out (a full ring drops)
+                let (dl, dr) = self.shared.downmix_of(out.channels);
+                for k in 0..commit {
+                    let (mut l, mut r) = (0.0f32, 0.0f32);
+                    for c in 0..out.channels.min(MAX_CHANNELS) {
+                        let v = out.buf[c * commit + k];
+                        l += v * dl[c];
+                        r += v * dr[c];
+                    }
+                    let _ = self.mon_out_tx[slot].push(l);
+                    let _ = self.mon_out_tx[slot].push(r);
+                }
+            }
             if out.sink.write(start, commit, &out.buf).is_err() {
                 self.shared.write_errors.fetch_add(1, Ordering::Relaxed);
             }
@@ -1785,6 +1826,48 @@ mod tests {
         core.shared.mon_on[3].store(false, Ordering::Relaxed);
         core.render(2 * COMMIT as u64);
         assert!(ring.pop().is_err());
+    }
+
+    #[test]
+    fn a_monitored_output_gets_its_own_stereo_downmix_whoever_plays() {
+        let (mut core, _g) = core();
+        let _o0 = output(&mut core, 0, 6);
+        let _o1 = output(&mut core, 1, 2);
+        let rings = core.shared.take_output_monitor_rings().unwrap();
+        assert!(core.shared.take_output_monitor_rings().is_none());
+        let mut ring = rings.into_iter().next().unwrap();
+        let mut data = Vec::new();
+        for _ in 0..40 {
+            data.extend_from_slice(&[0.1f32, 0.2, 0.4, 0.9, 0.2, 0.3]);
+        }
+        let clip = Arc::new(Clip::new(6, data).unwrap());
+        let play = |core: &mut Core| {
+            core.apply(
+                Command::Play {
+                    id: 1,
+                    cue: Box::new(Cue {
+                        layers: vec![LayerSpec::new(clip.clone(), 0)],
+                    }),
+                    start_pos: 0,
+                    opts: PlayOpts::default(),
+                    quant: None,
+                },
+                0,
+            );
+        };
+        play(&mut core);
+        core.render(0);
+        assert!(ring.pop().is_err(), "nobody listens: nothing is written");
+        core.shared.mon_out_on[0].store(true, Ordering::Relaxed);
+        core.render(COMMIT as u64);
+        let k = std::f32::consts::FRAC_1_SQRT_2;
+        let mut got = Vec::new();
+        while let Ok(v) = ring.pop() {
+            got.push(v);
+        }
+        assert_eq!(got.len(), COMMIT * 2);
+        assert!((got[0] - (0.1 + k * 0.4 + k * 0.2)).abs() < 1e-5);
+        assert!((got[1] - (0.2 + k * 0.4 + k * 0.3)).abs() < 1e-5);
     }
 
     #[test]
