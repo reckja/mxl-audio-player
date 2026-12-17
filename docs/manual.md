@@ -102,6 +102,8 @@ The symbols stand at the end of the grey line of the cue. They are set in the op
 
 The open cue also has **Start**: «At once» (default), or «On the next beat / bar / marker of the running cue». If another cue of the player plays and the first file of that cue has a beat grid (or markers), this cue starts exactly on its next beat, bar or marker, sample-accurate. With no running cue, no grid or markers, a looping or paused running cue, or a place more than 30 s away it starts at once. Not for live music.
 
+With a Start on a beat, bar or marker the open cue also shows **Running cue** and **Hand-over fade**. By default the running cue ends exactly on the frame where this cue starts (a hand-over: the outro of the same song takes over), with a 2 ms fade against a click; a hard cut (0 ms), a short 20 ms fade or the fade-out of the running cue can be chosen, or the running cue can play on. A cue that was ended by a hand-over does not start its own follower.
+
 **Advanced** sections: rarely used fields are folded away so that the dialogs stay short. They are in the pad settings (Group, fades, Timecode start) and in Fader Start (the IS-07 number threshold, the TSL screen, display index, lamp and colour). A section opens by itself when one of its fields has a value other than the default; otherwise the browser remembers whether you left it open.
 
 The open cue also has **When stopped by hand: continue with the next cue**: after a Stop by hand (button, console, Fader Start closing; not Panic) the standby moves to the next cue, which does not start by itself.

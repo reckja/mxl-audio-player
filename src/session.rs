@@ -405,7 +405,57 @@ pub struct CueDef {
     /// to wait for (no running cue, no grid or marker, a looping cue): at once.
     #[serde(default, skip_serializing_if = "StartQuant::is_immediate")]
     pub start_quant: StartQuant,
+    /// With a quantised start: what happens to the running cue at the place where this cue starts.
+    /// It ends there (default, a hand-over: the next cue is for example the outro of the same music) or
+    /// plays on.
+    #[serde(default, skip_serializing_if = "HandOver::is_default")]
+    pub handover: HandOver,
+    /// How the running cue ends at the hand-over (only with `handover` ends).
+    #[serde(default, skip_serializing_if = "HandFade::is_default")]
+    pub handover_fade: HandFade,
 }
+
+/// What a quantised start does to the cue that runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HandOver {
+    /// The running cue ends on the frame where this cue starts.
+    #[default]
+    Ends,
+    /// The running cue plays on.
+    Keeps,
+}
+
+impl HandOver {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Ends
+    }
+}
+
+/// The ramp at the end of the running cue in a hand-over, ending on the frame where the next cue starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HandFade {
+    /// 2 ms, against a click.
+    #[default]
+    Micro,
+    /// None: the last sound is the frame before.
+    Hard,
+    /// 20 ms.
+    Short,
+    /// The longest fade-out of the layers of the running cue (a cue without one ends hard).
+    Cue,
+}
+
+impl HandFade {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Micro
+    }
+}
+
+/// Samples of the micro and the short hand-over fade.
+pub const HANDOVER_MICRO: u32 = 96;
+pub const HANDOVER_SHORT: u32 = 960;
 
 /// When a cue starts relative to the cue that already plays.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -624,6 +674,9 @@ struct Active {
     since: Instant,
     /// Length in frames, for the display.
     length: u64,
+    /// The engine reported a fade-out on the voice (a hand-over): when it ends it does not start the
+    /// next cue by itself, the cue that took over does.
+    faded: bool,
 }
 
 /// Whether a control surface (the Fairlight console) can see and operate this player, and how it is labelled.
@@ -2427,6 +2480,19 @@ impl Session {
             if rdef.looping {
                 continue;
             }
+            let end = match (def.handover, def.handover_fade) {
+                (HandOver::Keeps, _) => None,
+                (_, HandFade::Micro) => Some(HANDOVER_MICRO),
+                (_, HandFade::Hard) => Some(0),
+                (_, HandFade::Short) => Some(HANDOVER_SHORT),
+                (_, HandFade::Cue) => Some(
+                    rdef.layers
+                        .iter()
+                        .map(|l| l.fade_out_ms.saturating_mul(48))
+                        .max()
+                        .unwrap_or(0),
+                ),
+            };
             let Some(l) = rdef.layers.first() else {
                 continue;
             };
@@ -2444,6 +2510,7 @@ impl Session {
                 per_bar: 1,
                 marks: [0; QUANT_MARKS],
                 n_marks: 0,
+                end_fade: end,
             };
             if kind == QuantKind::Marker {
                 let list = crate::markers::load(&dir, &l.file, frames);
@@ -2558,6 +2625,7 @@ impl Session {
             intent: Transport::Playing,
             since: Instant::now(),
             length,
+            faded: false,
         });
         if def.after == After::Continue && index + 1 < p.cues.len() {
             let due = Instant::now() + Duration::from_millis(u64::from(def.after_wait_ms));
@@ -3057,6 +3125,7 @@ impl Session {
             intent: Transport::Playing,
             since: Instant::now(),
             length,
+            faded: false,
         });
         Ok(Some(voice))
     }
@@ -3366,9 +3435,12 @@ impl Session {
         for (id, p) in &mut self.players {
             let before = p.active.len();
             let mut ended: Vec<usize> = Vec::new();
-            p.active.retain(|a| {
+            p.active.retain_mut(|a| {
+                if let Some(v) = shared.voice(a.voice) {
+                    a.faded |= v.fading;
+                }
                 let alive = shared.voice(a.voice).is_some() || a.since.elapsed() < SETTLE;
-                if !alive && a.pad.is_none() {
+                if !alive && a.pad.is_none() && !a.faded {
                     ended.push(a.cue);
                 }
                 alive
@@ -4360,6 +4432,43 @@ pub(crate) mod tests {
         assert!(serde_json::to_string(&b)
             .unwrap()
             .contains("\"start_quant\":\"bar\""));
+        // the hand-over: ends with a micro fade by default, and the other choices
+        b.start_quant = StartQuant::Beat;
+        assert_eq!(
+            s.quant_for("p1", &b).unwrap().end_fade,
+            Some(HANDOVER_MICRO)
+        );
+        b.handover_fade = HandFade::Hard;
+        assert_eq!(s.quant_for("p1", &b).unwrap().end_fade, Some(0));
+        b.handover_fade = HandFade::Short;
+        assert_eq!(
+            s.quant_for("p1", &b).unwrap().end_fade,
+            Some(HANDOVER_SHORT)
+        );
+        b.handover_fade = HandFade::Cue;
+        // a running cue without a fade-out ends hard; with one, over its length
+        assert_eq!(s.quant_for("p1", &b).unwrap().end_fade, Some(0));
+        let mut a = cue("a", "long.wav", "main");
+        a.layers[0].fade_out_ms = 10;
+        s.stop("p1").unwrap();
+        wait(|| s.snapshot().players[0].active.is_empty());
+        s.set_cues("p1", vec![a, b.clone()]).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        assert_eq!(s.quant_for("p1", &b).unwrap().end_fade, Some(480));
+        b.handover = HandOver::Keeps;
+        assert_eq!(s.quant_for("p1", &b).unwrap().end_fade, None);
+        // only non-default values are written, and old shows read as the default
+        let json = serde_json::to_string(&b).unwrap();
+        assert!(
+            json.contains("\"handover\":\"keeps\"") && json.contains("\"handover_fade\":\"cue\"")
+        );
+        let plain = serde_json::to_string(&cue("a", "long.wav", "main")).unwrap();
+        assert!(!plain.contains("handover"));
+        let back: CueDef = serde_json::from_str(&plain).unwrap();
+        assert_eq!(
+            (back.handover, back.handover_fade),
+            (HandOver::Ends, HandFade::Micro)
+        );
         // starting such a cue works (the engine decides on the place)
         s.start("p1", Some(1), false).unwrap();
         assert_eq!(s.snapshot().players[0].active.len(), 2);
