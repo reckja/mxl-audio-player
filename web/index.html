@@ -494,10 +494,10 @@ body.show .wfthumb{cursor:default}
 .edtools .cur{color:var(--dim);font-size:13px;min-width:min(200px,100%)}
 .edwave{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:var(--radius);overflow:hidden;background:var(--cv-bg);position:relative}
 .edwave canvas{display:block;width:100%}
-.edwave .ruler{height:24px;background:var(--cv-ruler);border-bottom:1px solid var(--line)}
+.edwave .ruler{height:28px;background:var(--cv-ruler);border-bottom:1px solid var(--line)}
 .edwave .main{height:176px;touch-action:none;cursor:crosshair}
 .edwave .mini{height:44px;border-top:1px solid var(--line);touch-action:none;cursor:pointer;background:var(--cv-mini)}
-.edwave .busy{position:absolute;right:8px;top:30px;font-size:11px;color:var(--dim);pointer-events:none}
+.edwave .busy{position:absolute;right:8px;top:34px;font-size:11px;color:var(--dim);pointer-events:none}
 .edgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
 .edcol{display:flex;flex-direction:column;gap:10px;min-width:0}
 .edbox{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--cues-bg);min-width:0}
@@ -3859,12 +3859,48 @@ $('#btnDownmix').addEventListener('click', async () => {
   };
 });
 
+/* ---- Editor keys: the keys of the waveform editor, the same for every player; kept in this browser ---- */
+const EKEYS = (() => {
+  const KEY = 'mxl-editor-keys';
+  const ACTIONS = [['play', 'Preview: play or stop at the cursor', 'Space'], ['zoomOut', 'Zoom out', 'Digit1'], ['zoomIn', 'Zoom in', 'Digit2'], ['marker', 'Set a marker at the cursor', 'KeyM']];
+  const NOT = /^(Escape|Tab|Enter|NumpadEnter|Backspace|Delete|Control|Shift|Alt|Meta|AltGraph|CapsLock|ContextMenu)/;
+  let map = {};
+  const load = () => {
+    let v = {}; try { v = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { v = {}; }
+    map = {}; for (const [a, , d] of ACTIONS) map[a] = typeof v[a] === 'string' && /^[A-Za-z0-9]{1,20}$/.test(v[a]) && !NOT.test(v[a]) ? v[a] : d;
+    // two actions must not share a key: the defaults win
+    const seen = new Set(); for (const [a, , d] of ACTIONS) { if (seen.has(map[a])) map[a] = d; seen.add(map[a]); }
+  };
+  const save = () => {
+    const diff = {}; for (const [a, , d] of ACTIONS) if (map[a] !== d) diff[a] = map[a];
+    try { localStorage.setItem(KEY, JSON.stringify(diff)); } catch (e) { /* private mode */ }
+  };
+  load();
+  const label = code => ({ Space: 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' }[code]) || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+  return {
+    ACTIONS, label, load,
+    get map() { return { ...map }; },
+    /** The action of a key event (without modifiers), or null. */
+    action(e) { if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null; const a = ACTIONS.find(([n]) => map[n] === e.code); return a ? a[0] : null; },
+    /** Assign a key. Returns null if it worked, else why not. */
+    set(action, code) {
+      if (NOT.test(code)) return 'This key cannot be used.';
+      const other = ACTIONS.find(([n]) => n !== action && map[n] === code);
+      if (other) return 'Already used by «' + other[1] + '».';
+      map[action] = code; save(); return null;
+    },
+    reset() { map = {}; for (const [a, , d] of ACTIONS) map[a] = d; save(); },
+    exportMap() { const o = {}; for (const [a, , d] of ACTIONS) if (map[a] !== d) o[a] = map[a]; return o; },
+    importMap(o) { try { localStorage.setItem(KEY, JSON.stringify(o && typeof o === 'object' ? o : {})); } catch (e) { /* private mode */ } load(); },
+  };
+})();
+
 /* ---- Preview listening (PFL): the server renders a stereo Opus stream into MediaMTX, we play it via WHEP.
  *      It never touches an output or a meter, and works in show mode, too. ---- */
 const PFL = (() => {
   const session = 'b' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
   let pc = null, audio = null, ka = 0, poll = 0, onState = () => {}, active = false;
-  const state = { playing: false, position: 0, length: 0, error: '' };
+  const state = { playing: false, position: 0, length: 0, peak: 0, error: '' };
   const emit = () => onState({ ...state, active });
   async function connect(url) {
     pc = new RTCPeerConnection({ iceServers: [] });
@@ -3891,7 +3927,7 @@ const PFL = (() => {
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     if (audio) { audio.srcObject = null; audio = null; }
   }
-  /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, channel, offset} */
+  /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, channel, offset} */
   async function start(spec) {
     teardown(); state.error = ''; state.playing = false; active = true; emit();
     try {
@@ -3904,12 +3940,12 @@ const PFL = (() => {
       poll = setInterval(async () => {
         try {
           const st = await api('GET', `/preview/${session}`);
-          state.position = st.position; state.length = st.length;
+          state.position = st.position; state.length = st.length; state.peak = st.peak || 0; state.paused = !!st.paused; state.at = performance.now();
           if (st.error) state.error = st.error;
           if (st.state !== 'playing' && !st.paused) { stop(false); return; }
           emit();
         } catch (e) { stop(false); }
-      }, 250);
+      }, 120);
     } catch (e) { state.error = e.message; await stop(true); }
   }
   async function stop(tellServer = true) {
@@ -4096,19 +4132,20 @@ function drawWave(cv, o) {
     }
   }
   if (o.marks && o.marks.length) {
-    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
-    for (const k of o.marks) {
+    g.font = '600 12px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
+    for (const [i, k] of o.marks.entries()) {
       const xm = X(k.position);
       if (xm < -1 || xm > w + 1) continue;
-      g.fillStyle = CC.mark; g.fillRect(Math.round(xm) - .5, 0, 1, h);
+      g.fillStyle = CC.mark; g.fillRect(Math.round(xm) - 1, 0, 2, h);
       if (o.markLabels) {
-        const lab = k.name || '▾', tw = g.measureText(lab).width + 8;
-        g.fillRect(Math.round(xm), 20, tw, 15);
-        g.fillStyle = CC.flagText; g.fillText(lab, Math.round(xm) + 4, 28);
+        const lab = k.name || ('M' + (i + 1)), tw = g.measureText(lab).width + 10;
+        g.fillRect(Math.round(xm), 20, tw, 18);
+        g.fillStyle = CC.flagText; g.fillText(lab, Math.round(xm) + 5, 29);
       }
     }
   }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
+  if (o.playhead != null) { const xp = X(o.playhead); if (xp >= 0 && xp <= w) { g.fillStyle = '#ff5a3c'; g.fillRect(Math.round(xp) - 1, 0, 2, h); } }
   if (o.handles) {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
     const flag = (x, txt, left) => {
@@ -4129,7 +4166,7 @@ function drawWave(cv, o) {
 }
 
 /** "1:23.5"-style ruler with a step that gives at least ~80 px per label. */
-function drawRuler(cv, from, to) {
+function drawRuler(cv, from, to, marks) {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -4149,6 +4186,15 @@ function drawRuler(cv, from, to) {
     const x = Math.round((t - from / SR) * pps);
     g.fillStyle = CC.tick2; g.fillRect(x, h - 11, 1, 11);
     g.fillStyle = CC.lab; g.fillText(lab(t), x + 4, 3);
+  }
+  // markers: a clear handle on the ruler (the fine line goes through the waveform below)
+  if (marks) {
+    g.fillStyle = CC.mark;
+    for (const k of marks) {
+      const x = Math.round((k.position - from) / SR * pps);
+      if (x < -10 || x > w + 10) continue;
+      g.beginPath(); g.moveTo(x - 8, 3); g.lineTo(x + 8, 3); g.lineTo(x, h - 2); g.closePath(); g.fill();
+    }
   }
 }
 
@@ -4316,11 +4362,33 @@ async function openLayerEditor(t, host) {
   // preview listening: the range with its fades and level, from the cursor if it sits inside
   const closeEd = m.close;
   m.close = v => { PFL.onstate = null; PFL.stop(); closeEd(v); };
+  // the playhead runs through the waveform while the preview plays; the level box shows its peak
+  let ph = null, phSt = null, phRaf = 0, meterHold = 0;
+  const phTick = () => {
+    phRaf = 0;
+    if (!m.root.isConnected) return;
+    if (!phSt) { if (ph != null) { ph = null; redraw(); } return; }
+    const dt = phSt.paused ? 0 : (performance.now() - phSt.at) / 1000 * SR;
+    ph = clamp(E.inF + phSt.pos + dt, E.inF, E.outF);
+    if (ph < view.from || ph > view.to) { const sp = span(); setView(ph - sp * 0.1, ph - sp * 0.1 + sp); } else redraw();
+    phRaf = requestAnimationFrame(phTick);
+  };
+  const liveMeter = pk => {
+    const db = pk > 0 ? 20 * Math.log10(pk) : -Infinity;
+    meterHold = Math.max(isFinite(db) ? clamp((db + 60) / 66, 0, 1) : 0, meterHold - 0.03);
+    R('edLvlMask').style.width = ((1 - meterHold) * 100).toFixed(1) + '%';
+    txt(R('edLvlT'), `Preview peak: ${dbStr(db)} dBFS`);
+  };
   PFL.onstate = st => {
     if (!m.root.isConnected) return;
     R('edPrev').textContent = st.active ? '■ Stop' : '▶ Preview';
-    R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'verbindet …' : '';
+    R('edPrevSt').textContent = st.error ? st.error : st.active && st.length ? `${fmtHMS(st.position / SR)} / ${fmtHMS(st.length / SR)}` : st.active ? 'connecting …' : '';
     R('edPrevSt').style.color = st.error ? 'var(--danger-text)' : '';
+    if (st.active && st.length && st.playing) {
+      phSt = { pos: st.position, at: st.at || performance.now(), paused: !!st.paused };
+      if (!phRaf) phRaf = requestAnimationFrame(phTick);
+      liveMeter(st.peak || 0);
+    } else if (phSt) { phSt = null; meterHold = 0; if (!phRaf) phRaf = requestAnimationFrame(phTick); sync(); }
   };
   // export: the range as it plays (fades, level curve, level) to a WAV file; the original stays
   R('edExp').onclick = async () => {
@@ -4383,7 +4451,7 @@ async function openLayerEditor(t, host) {
     m.error('');
     const off = E.cursor != null && E.cursor >= E.inF && E.cursor < E.outF ? Math.round(E.cursor - E.inF) : 0;
     PFL.start({ file: L0.file, in_frame: Math.round(E.inF), out_frame: Math.round(E.outF), gain: E.db <= -60 ? 0 : dbToGain(E.db),
-      fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, offset: off });
+      fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, env: collectUpd().env, offset: off });
   };
   const wave = R('edWave'), mini = R('edMini'), ruler = R('edRuler');
   const W = () => wave.clientWidth || 800;
@@ -4397,10 +4465,10 @@ async function openLayerEditor(t, host) {
   const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); };
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
-    drawRuler(ruler, view.from, view.to);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, grid: E.grid, markLabels: true, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawRuler(ruler, view.from, view.to, E.mk);
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, grid: E.grid, markLabels: true, playhead: ph, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
-    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk });
+    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
     const a = view.from / frames * w, b = view.to / frames * w;
     g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);
@@ -4453,7 +4521,8 @@ async function openLayerEditor(t, host) {
     txt(R('edLen'), fmtHMS((E.outF - E.inF) / SR));
     setVal(R('edFi'), E.fi); setVal(R('edFo'), E.fo); R('edCurve').value = E.curve;
     setVal(R('edGain'), E.db); setVal(R('edGainN'), E.db <= -60 ? -60 : +E.db.toFixed(1)); R('edMute').checked = E.mute;
-    txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR));
+    const onMk = E.cursor == null ? null : E.mk.find(k => k.position === Math.round(E.cursor));
+    txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR) + (onMk ? ' · ' + (onMk.name || 'Marker ' + (E.mk.indexOf(onMk) + 1)) : ''));
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
     if (typeof gridUi === 'function') gridUi();
@@ -4564,6 +4633,7 @@ async function openLayerEditor(t, host) {
   const envDb = y => E.cm === 'pan' ? panV(y) : E.cm === 'sp' ? azV(y) : envDb0(y);
   // set the value of a point (for a surround point also its azimuth)
   const setV = (k, v) => { k.db = v; if (k.key) k.key.azimuth_deg = v; };
+  const mkTitle = k => `${k.name || 'Marker ' + (E.mk.indexOf(k) + 1)} · ${fmtHMS(k.position / SR)}`;
   const mkNear = (x, r) => { let best = null, bd = r; for (const k of E.mk) { const d = Math.abs(xf(k.position) - x); if (d < bd) { bd = d; best = k; } } return best; };
   const hit = (x, y, touch) => {
     const tol = touch ? 24 : 10;
@@ -4605,7 +4675,10 @@ async function openLayerEditor(t, host) {
   wave.addEventListener('pointermove', e => {
     const p = posOf(e);
     if (!ptrs.has(e.pointerId)) {
-      if (e.pointerType === 'mouse') { const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' || w === 'mk' ? 'grab' : 'ew-resize') : 'crosshair'; }
+      if (e.pointerType === 'mouse') {
+        const w = hit(p.x, p.y, false); wave.style.cursor = w ? (w === 'fi' || w === 'fo' || w === 'mk' ? 'grab' : 'ew-resize') : 'crosshair';
+        const mk = mkNear(p.x, 6); wave.title = mk ? mkTitle(mk) : '';
+      }
       return;
     }
     ptrs.set(e.pointerId, p);
@@ -4674,6 +4747,22 @@ async function openLayerEditor(t, host) {
     if (drag && drag.id === e.pointerId) drag = null;
   };
   wave.addEventListener('pointerup', up); wave.addEventListener('pointercancel', up);
+  /* markers on the ruler: hover shows the name and time, a drag moves the marker (same as in the waveform) */
+  ruler.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const k = mkNear(e.clientX - ruler.getBoundingClientRect().left, e.pointerType === 'mouse' ? 10 : 18);
+    if (!k) return;
+    e.preventDefault();
+    wave.setPointerCapture(e.pointerId);
+    const p = posOf(e);
+    ptrs.set(e.pointerId, p);
+    drag = { what: 'mk', id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false, mk: k, f0: k.position, fx0: fx(p.x) };
+  });
+  ruler.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const k = mkNear(e.clientX - ruler.getBoundingClientRect().left, 10);
+    ruler.title = k ? mkTitle(k) : ''; ruler.style.cursor = k ? 'grab' : '';
+  });
   wave.addEventListener('wheel', e => {
     e.preventDefault();
     const p = posOf(e);
@@ -4768,12 +4857,12 @@ async function openLayerEditor(t, host) {
     gridUi();
     redraw();
   }
-  const addMk = f => {
+  const addMk = (f, quiet) => {
     if (E.mk.length >= 64) { toast('At most 64 markers per file', 'err'); return; }
     if (E.mk.some(k => k.position === f)) return;
     E.mk.push({ position: f, name: '' }); E.mk.sort((a, b) => a.position - b.position);
     renderMk(); mkSave();
-    const i = E.mk.findIndex(k => k.position === f), n = $(`[data-n="${i}"]`, R('edMkList')); if (n) n.focus();
+    const i = E.mk.findIndex(k => k.position === f), n = $(`[data-n="${i}"]`, R('edMkList')); if (n && !quiet) n.focus();
   };
   R('edMk').onclick = () => { if (E.cursor != null) addMk(Math.round(E.cursor)); };
   R('edMkList').addEventListener('click', e => {
@@ -4792,10 +4881,25 @@ async function openLayerEditor(t, host) {
     if (!k || !isFinite(v) || v === null || pos < 0 || pos > frames || E.mk.some((o, j) => j !== i && o.position === pos)) { t.classList.add('bad'); return; }
     k.position = pos; E.mk.sort((a, b) => a.position - b.position); renderMk(); mkSave();
   });
-  const onMkKey = e => {
-    if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkKey); return; }
-    if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && E.cursor != null) { e.preventDefault(); addMk(Math.round(E.cursor)); }
+  /* keys of the editor (Controls dialog: «Editor keys»): only while the editor is open, they win over learned keys */
+  const onEdKey = e => {
+    if (!document.body.contains(wave)) { window.removeEventListener('keydown', onEdKey, true); return; }
+    if (m.root !== $$('.overlay').pop()) return;                    // another dialog on top
+    const t = e.target, tag = t && t.tagName;
+    if (e.isComposing || (t && t.isContentEditable) || (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !(t.type === 'range' || t.type === 'checkbox'))) return;
+    const a = EKEYS.action(e);
+    if (!a) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (a === 'marker') { if (E.cursor != null) addMk(Math.round(E.cursor), true); }
+    else if (a === 'zoomIn') R('edZi').click();
+    else if (a === 'zoomOut') R('edZo').click();
+    else if (a === 'play') {
+      if (PFL.active) { if (ph != null) E.cursor = Math.round(ph); PFL.stop(); sync(); redraw(); }   // the cursor stays where it stopped
+      else R('edPrev').click();
+    }
   };
+  window.addEventListener('keydown', onEdKey, true);
   const onMkDel = e => {
     if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkDel); return; }
     if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || E.cursor == null || E.envOn) return;
@@ -4803,7 +4907,6 @@ async function openLayerEditor(t, host) {
     if (i >= 0) { e.preventDefault(); E.mk.splice(i, 1); renderMk(); mkSave(); }
   };
   document.addEventListener('keydown', onMkDel);
-  document.addEventListener('keydown', onMkKey);
   Mk.drop(L0.file);
   Mk.get(L0.file).then(list => { E.mk = list.map(k => ({ ...k })); renderMk(); });
 
@@ -5633,14 +5736,30 @@ const Controls = (() => {
     });
     return { ok, dropped };
   }
-  const exportJson = () => JSON.stringify({ format: FORMAT, version: 1, mappings }, null, 2);
+  const exportJson = () => JSON.stringify({ format: FORMAT, version: 1, mappings, editor_keys: EKEYS.exportMap() }, null, 2);
 
   /* ---- dialog ---- */
   function render() {
     const list = $('#ctlList'); if (!list) return;
-    list.innerHTML = mappings.length ? mappings.map((m, i) => `<div class="mrow"><span>${esc(targetText(m.target))}</span><span class="mono">${esc(ctlText(m.control))}${m.device ? ` <span class="small">(${esc(m.device)})</span>` : ''}</span><button class="lock" data-del="${i}" title="Delete mapping" aria-label="Delete mapping">${ic('x')}</button></div>`).join('')
+    list.innerHTML = mappings.length ? mappings.map((m, i) => `<div class="mrow"><span>${esc(targetText(m.target))}</span><span class="mono">${esc(ctlText(m.control))}${m.device ? ` <span class="small">(${esc(m.device)})</span>` : ''}</span>${m.control.type === 'key' ? `<button class="lock" data-rekey="${i}" title="Change the key of this mapping">Change key</button>` : ''}<button class="lock" data-del="${i}" title="Delete mapping" aria-label="Delete mapping">${ic('x')}</button></div>`).join('')
       : '<p class="small">No mappings yet. Use «Learn» to click a control, then press a key or move a fader.</p>';
     applyLocks(list);
+  }
+  /** Wait for the next key (Esc cancels); calls back with the event, or null. */
+  function captureKey(done) {
+    const on = e => {
+      if (MODKEYS.test(e.code)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      window.removeEventListener('keydown', on, true);
+      done(e.code === 'Escape' ? null : e);
+    };
+    window.addEventListener('keydown', on, true);
+  }
+  function renderEk() {
+    const list = $('#ekList'); if (!list) return;
+    const map = EKEYS.map;
+    list.innerHTML = EKEYS.ACTIONS.map(([a, name]) => `<div class="mrow"><span>${esc(name)}</span><span class="mono"><button data-ek="${a}" title="Click, then press the new key">${esc(EKEYS.label(map[a]))}</button></span></div>`).join('')
+      + '<div class="mrow"><span></span><button data-ekreset="1">Reset editor keys</button></div>';
   }
   function inputState(k) {
     const p = S && S.control_inputs && S.control_inputs[k];
@@ -5653,19 +5772,49 @@ const Controls = (() => {
         <button data-lang="en" aria-pressed="${lang === 'en'}" title="English">EN</button>
         <button data-lang="de" aria-pressed="${lang === 'de'}" title="Deutsch">DE</button></div></div>
         <p class="small">MIDI: <b id="ctlMidi">${esc(midiState)}</b>. The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.</p><p class="small"><span>RTP-MIDI</span>: <b>${esc(inputState('rtpmidi'))}</b> · <span>OSC</span>: <b>${esc(inputState('osc'))}</b>. The server passes them to this page, so they work while a page is open. Learn picks them up like a key.</p><div class="mlist" id="ctlList"></div>
+        <h4 style="margin:14px 0 4px">Editor keys</h4>
+        <p class="small">Keys of the waveform editor. They apply while the editor is open, win over learned keys, and are the same for every player.</p>
+        <div class="mlist" id="ekList"></div><p class="small" id="ekMsg" aria-live="polite"></p>
         <label class="setrow"><span>A click in the position bar of a paused player starts playing at once (otherwise it only jumps, Play continues)</span><input type="checkbox" id="ctlSeekPlay"></label>`,
       buttons: [{ label: 'Import', onclick: () => $('#ctlFile').click() }, { label: 'Export', onclick: () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' })); a.download = 'mxl-audio-player-controls.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } },
         { label: 'Delete all', cls: 'lock danger', onclick: async () => { if (!isEdit()) return toast('Locked in Show mode', 'err'); if (mappings.length && await ask('Delete all mappings?', `${mappings.length} mapping(s) will be removed.`, 'Delete', 'danger')) { mappings = []; save(); render(); } } },
         { label: 'Close', cls: 'primary', value: null }] });
     $('#ctlList', m.root).addEventListener('click', e => {
+      const rk = e.target.closest('[data-rekey]');
+      if (rk) {
+        if (!isEdit()) return;
+        const i = +rk.dataset.rekey, old = rk.textContent; rk.textContent = 'Press a key …';
+        captureKey(ev => {
+          rk.textContent = old;
+          if (!ev || !mappings[i]) return;
+          const c = keyControl(ev), k = ctlKey(c);
+          if (mappings.some((x, j) => j !== i && ctlKey(x.control) === k && (x.device || '') === (mappings[i].device || ''))) { toast('This key is already used by another mapping', 'err'); return; }
+          mappings[i].control = c; save(); render();
+        });
+        return;
+      }
       const b = e.target.closest('[data-del]'); if (!b || !isEdit()) return;
       mappings.splice(+b.dataset.del, 1); save(); render();
+    });
+    $('#ekList', m.root).addEventListener('click', e => {
+      const msg = $('#ekMsg', m.root);
+      if (e.target.closest('[data-ekreset]')) { EKEYS.reset(); msg.textContent = ''; renderEk(); return; }
+      const b = e.target.closest('[data-ek]'); if (!b) return;
+      b.textContent = 'Press a key …'; msg.textContent = '';
+      captureKey(ev => {
+        if (ev) {
+          const why = EKEYS.set(b.dataset.ek, ev.code);
+          if (why) txt(msg, why);
+          else if (mappings.some(x => x.control.type === 'key' && x.control.code === ev.code && !x.control.ctrl && !x.control.alt && !x.control.shift && !x.control.meta)) txt(msg, 'A learned key mapping uses this key, too. In the editor the editor key wins.');
+        }
+        renderEk();
+      });
     });
     const sp = $('#ctlSeekPlay', m.root);
     try { sp.checked = localStorage.getItem('mxl-seek-play') === '1'; } catch (err) { /* private mode */ }
     sp.addEventListener('change', () => { try { localStorage.setItem('mxl-seek-play', sp.checked ? '1' : '0'); } catch (err) { /* private mode */ } });
-    render(); applyLocks(m.root);
+    render(); renderEk(); applyLocks(m.root);
   }
   $('#btnControls').addEventListener('click', dialog);
   $('#btnLearn').addEventListener('click', () => setLearn(!learn));
@@ -5683,6 +5832,7 @@ const Controls = (() => {
       if (list.length && !r.ok.length) throw new Error(r.dropped[0]);
       const keys = new Set(r.ok.map(m => ctlKey(m.control) + '|' + (m.device || '')));
       mappings = mappings.filter(m => !keys.has(ctlKey(m.control) + '|' + (m.device || ''))).concat(r.ok);
+      if (d && !Array.isArray(d) && d.editor_keys && typeof d.editor_keys === 'object') EKEYS.importMap(d.editor_keys);
       save(); render();
       toast(`${r.ok.length} mapping(s) imported${r.dropped.length ? `, ${r.dropped.length} discarded: ${r.dropped[0]}` : ''}`, r.dropped.length ? 'err' : 'ok');
     } catch (e) { toast('Import failed: ' + e.message, 'err'); }
@@ -6306,6 +6456,18 @@ const DE = {
   "Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.": "Welche Dateikanäle dieser Layer spielt, in dieser Reihenfolge (1-basiert), z. B. 7,8 oder 1-6. Leer = alle.",
   "Zoom in": "Hineinzoomen",
   "Zoom out": "Herauszoomen",
+  "Preview: play or stop at the cursor": "Vorhören: Start oder Stopp am Cursor",
+  "Set a marker at the cursor": "Marker am Cursor setzen",
+  "Editor keys": "Editor-Tasten",
+  "Keys of the waveform editor. They apply while the editor is open, win over learned keys, and are the same for every player.": "Tasten des Wellenform-Editors. Sie gelten, solange der Editor offen ist, haben Vorrang vor gelernten Tasten und sind für alle Player gleich.",
+  "Click, then press the new key": "Anklicken, dann die neue Taste drücken",
+  "Reset editor keys": "Editor-Tasten zurücksetzen",
+  "Press a key …": "Taste drücken …",
+  "Change key": "Taste ändern",
+  "Change the key of this mapping": "Taste dieser Zuordnung ändern",
+  "This key cannot be used.": "Diese Taste kann nicht verwendet werden.",
+  "A learned key mapping uses this key, too. In the editor the editor key wins.": "Eine gelernte Tastenzuordnung nutzt diese Taste auch. Im Editor hat die Editor-Taste Vorrang.",
+  "This key is already used by another mapping": "Diese Taste wird schon von einer anderen Zuordnung benutzt",
   "all channels": "alle Kanäle",
   "connected": "verbunden",
   "connecting …": "verbinde …",
@@ -6431,6 +6593,8 @@ const DE_MANUAL = [
   [/^Apply: (.+)$/s, m => 'Apply: ' + m[1].split(', ').map(trDe).join(', ')],
   [/^Outputs: (.+)$/s, m => 'Ausgänge: ' + m[1].split(', ').map(trDe).join(', ')],
   [/^(\d+) devices? connected$/, m => `${m[1]} Gerät${m[1] > 1 ? 'e' : ''} verbunden`],
+  [/^Already used by «(.*)»\.$/s, m => `Schon belegt von «${trDe(m[1])}».`],
+  [/^Preview peak: (.*?) dBFS$/, m => `Vorhör-Spitze: ${m[1]} dBFS`],
   [/^(\d+) mapping\(s\) imported(?:, (\d+) discarded: (.*))?$/s, m => `${m[1]} Zuordnung(en) importiert` + (m[2] ? `, ${m[2]} verworfen: ${trDe(m[3])}` : '')],
   [/^«(.*?)» is used by (\d+) cue\(s\) \((.*)\)\. The server rejects removing it while layers point to it\. Mark it for removal anyway\?$/s,
     m => `«${m[1]}» wird von ${m[2]} Cue(s) verwendet (${m[3].replace(/ \/ Pad «/g, ' / Kachel «')}). Der Server lehnt das Entfernen ab, solange Layer darauf zeigen. Trotzdem vormerken?`],
