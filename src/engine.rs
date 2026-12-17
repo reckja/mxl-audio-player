@@ -195,6 +195,11 @@ pub struct Quant {
     /// Marker places in cue time, ascending (`Marker`).
     pub marks: [i64; QUANT_MARKS],
     pub n_marks: u8,
+    /// Hand-over: the reference voice ends at the place where the new voice starts. `Some(n)` fades it
+    /// out over the `n` samples before that place (0: a hard cut, the last sound is the frame before),
+    /// `None` lets it play on. Only when a place was found (otherwise the start is immediate and
+    /// nothing ends).
+    pub end_fade: Option<u32>,
 }
 
 impl Quant {
@@ -663,6 +668,30 @@ impl Core {
         }
     }
 
+    /// Let voice slot `i` end at index `at`: a ramp over the `len` samples before it (shortened to what is
+    /// left from `now`), the first silent frame is `at`. `len` 0 is a hard cut: the last sound is `at - 1`.
+    /// A voice that already fades keeps its ramp.
+    fn end_voice_at(&mut self, i: usize, at: i64, len: u32, now: i64) {
+        let Some(v) = self.voices[i].as_mut() else {
+            return;
+        };
+        if v.fade.is_some() || !matches!(v.transport, Transport::Playing) {
+            return;
+        }
+        let from = (at - i64::from(len)).max(now);
+        v.fade = Some(if at > from {
+            Fade {
+                start: from,
+                len: at - from,
+            }
+        } else {
+            Fade {
+                start: at - 1,
+                len: 1,
+            }
+        });
+    }
+
     /// Apply one command for the block that starts at index `start`.
     pub fn apply(&mut self, command: Command, start: u64) {
         self.now = start as i64;
@@ -701,20 +730,25 @@ impl Core {
                 }
                 let len = cue.len() as u64;
                 // a quantised start waits for the next place of another voice (silence until then)
-                let wait = quant
-                    .as_ref()
-                    .and_then(|q| {
-                        let r = self.voices.iter().flatten().find(|v| v.id == q.reference)?;
-                        if !matches!(r.transport, Transport::Playing) || r.looping {
-                            return None;
-                        }
-                        q.wait(start as i64 - r.base, r.len as i64)
-                    })
-                    .unwrap_or(0);
+                let found = quant.as_ref().and_then(|q| {
+                    let r = self.voices.iter().flatten().find(|v| v.id == q.reference)?;
+                    if !matches!(r.transport, Transport::Playing) || r.looping {
+                        return None;
+                    }
+                    let wait = q.wait(start as i64 - r.base, r.len as i64)?;
+                    Some((q.reference, wait, q.end_fade))
+                });
+                let wait = found.map_or(0, |(_, w, _)| w);
                 if let Some(q) = quant {
                     self.discard(Garbage::Quant(q));
                 }
                 let at = start as i64 + wait;
+                // hand-over: the old voice ends at the very frame where the new one starts
+                if let Some((reference, _, Some(len))) = found {
+                    if let Some(i) = self.find(reference) {
+                        self.end_voice_at(i, at, len, start as i64);
+                    }
+                }
                 self.voices[free] = Some(Voice {
                     id,
                     cue,
@@ -1320,7 +1354,7 @@ impl Core {
 fn layer_gain(voice: &Voice, layer: &LayerSpec, gain: f32, len: i64, off: i64, at: i64) -> f32 {
     let mut g = gain;
     if let Some(f) = voice.fade {
-        g *= (1.0 - (at - f.start) as f32 / f.len as f32).max(0.0);
+        g *= (1.0 - (at - f.start) as f32 / f.len as f32).clamp(0.0, 1.0);
     }
     g *= shape_gain(layer, len, off);
     if let Some(f) = voice.fade_in {
@@ -2011,6 +2045,7 @@ mod tests {
                 m
             },
             n_marks: 2,
+            end_fade: None,
         })
     }
 
@@ -2038,6 +2073,95 @@ mod tests {
         );
     }
 
+    /// A hand-over: voice 1 (steady, output 0) plays; at block `at` voice 2 (steady, output 1) starts on
+    /// the next beat (every 100 frames) of voice 1 and voice 1 ends there with the fade `end_fade`.
+    /// Returns the samples of both outputs from 0 to 400.
+    fn handover(end_fade: Option<u32>, at: u64) -> (Vec<f32>, Vec<f32>) {
+        let (mut core, _g) = core();
+        let a = output(&mut core, 0, 1);
+        let b = output(&mut core, 1, 1);
+        play_steady(&mut core, 1, 2000, 0);
+        for n in 0..(at / COMMIT as u64) {
+            core.render(n * COMMIT as u64);
+        }
+        core.apply(
+            Command::Play {
+                id: 2,
+                cue: Box::new(Cue {
+                    layers: vec![LayerSpec::new(steady(2000), 1)],
+                }),
+                start_pos: 0,
+                opts: PlayOpts::default(),
+                quant: Some(Box::new(Quant {
+                    reference: 1,
+                    kind: QuantKind::Beat,
+                    first: 0,
+                    period_milli: 100_000,
+                    per_bar: 4,
+                    marks: [0; QUANT_MARKS],
+                    n_marks: 0,
+                    end_fade,
+                })),
+            },
+            at,
+        );
+        for n in (at / COMMIT as u64)..(400 / COMMIT as u64) {
+            core.render(n * COMMIT as u64);
+        }
+        let flat = |blocks: &Blocks| -> Vec<f32> {
+            blocks
+                .lock()
+                .unwrap()
+                .iter()
+                .flat_map(|(_, p)| p[..COMMIT].to_vec())
+                .collect()
+        };
+        (flat(&a), flat(&b))
+    }
+
+    #[test]
+    fn a_handover_ends_the_old_voice_on_the_frame_where_the_new_one_starts() {
+        // started at 104: the next beat is at 200
+        for fade in [0u32, 2, 16, 96] {
+            let (old, new) = handover(Some(fade), 104 / COMMIT as u64 * COMMIT as u64);
+            let last_old = old.iter().rposition(|s| *s != 0.0).unwrap();
+            let first_new = new.iter().position(|s| *s != 0.0).unwrap();
+            assert_eq!(last_old + 1, 200, "fade {fade}: the old voice ends at 200");
+            assert_eq!(first_new, 200, "fade {fade}: the new voice starts at 200");
+            // the ramp: full level before it, falling towards the place
+            let len = (fade as usize).min(200 - 104 / COMMIT * COMMIT);
+            if len > 0 {
+                assert_eq!(
+                    old[200 - len - 1],
+                    1.0,
+                    "fade {fade}: full level before the ramp"
+                );
+                assert!(
+                    old[200 - len..200].windows(2).all(|w| w[1] < w[0]),
+                    "fade {fade}: falls {:?}",
+                    &old[200 - len..200]
+                );
+            } else {
+                assert_eq!(
+                    old[199], 1.0,
+                    "a hard cut keeps full level to the last frame"
+                );
+            }
+            assert_eq!(new[200], 1.0);
+        }
+    }
+
+    #[test]
+    fn a_handover_without_end_lets_the_old_voice_play_on_and_a_start_on_the_place_cuts_hard() {
+        let (old, new) = handover(None, 104 / COMMIT as u64 * COMMIT as u64);
+        assert_eq!(old[399], 1.0, "the old voice plays on");
+        assert_eq!(new.iter().position(|s| *s != 0.0), Some(200));
+        // started exactly on the beat: the old voice's last sound is the frame before
+        let (old, new) = handover(Some(96), 200);
+        assert_eq!(old.iter().rposition(|s| *s != 0.0), Some(199));
+        assert_eq!(new.iter().position(|s| *s != 0.0), Some(200));
+    }
+
     #[test]
     fn the_quantised_wait_maths() {
         let q = |kind, first, period_milli, per_bar| Quant {
@@ -2048,6 +2172,7 @@ mod tests {
             per_bar,
             marks: [0; QUANT_MARKS],
             n_marks: 0,
+            end_fade: None,
         };
         // 120 bpm = 24000 frames a beat
         let beat = q(QuantKind::Beat, 7000, 24_000_000, 4);
