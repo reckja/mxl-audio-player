@@ -76,6 +76,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/players/{id}/cue-point", put(put_cue_point))
         .route("/players/order", put(put_order))
         .route("/players/{id}/repeat", put(put_repeat))
+        .route("/players/{id}/auto-continue", put(put_auto_continue))
         .route("/players/{id}/panel", put(put_panel))
         .route("/players/{id}/fader-start", put(put_fader))
         .route("/fader-start", get(get_faders))
@@ -1115,6 +1116,16 @@ async fn put_repeat(
     ok()
 }
 
+async fn put_auto_continue(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Json(b): Json<LiveMuteBody>,
+) -> Reply {
+    with_session(&app, |s| s.set_auto_continue(&id, b.on))?;
+    app.publish_state();
+    ok()
+}
+
 /// Fader Start of a cue-list player (NMOS IS-07) {enabled, url, source_id, on_open, on_close, threshold} (edit mode).
 async fn put_fader(
     State(app): Shared,
@@ -2096,7 +2107,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
             "/api/v1/players/{id}/cue-point": { "put": op("Cue point {cue?, position: frames|null}: where Play starts the cue (default the standby cue) and where Stop returns to; null clears it", true) },
             "/api/v1/players/order": { "put": op("Set the display order of the players {ids:[…]} (every player once, edit mode); stored in the show, the same in the UI, the state and the control surface list", true) },
-            "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue ends on its own the first one starts, and Go on the last cue sets the standby back to the first", true), "parameters": id },
+            "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue is over (it ends on its own, or Go was pressed on it) the standby goes back to the first cue; nothing starts by itself unless Auto Continue is on too", true), "parameters": id },
+            "/api/v1/players/{id}/auto-continue": { "put": op("Auto Continue of a cue-list player {on}: the cues follow each other by themselves (every cue set to `player` that ends on its own is followed by the next one); a cue set to `hold` stops the run", true), "parameters": id },
             "/api/v1/players/{id}/fader-start": { "put": op("Fader Start of a cue-list player over NMOS IS-07 {enabled, url: ws://…, source_id: uuid, on_open: start | go | none, on_close: stop | pause | none, threshold: number events open above it}; edit mode", true), "parameters": id },
             "/api/v1/fader-start": { "get": op("Fader Start of the players that have it: setting and connection status {connected, open, error}", false) },
             "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list, surfaces?: names of the consoles that see it, empty = all}; edit mode", true), "parameters": id },
@@ -2391,6 +2403,33 @@ pub(crate) mod tests {
         let act = state["players"][0]["active"].as_array().unwrap();
         assert_eq!(act.len(), 1);
         assert_eq!(act[0]["cue"], 1);
+        // Play on a cue that runs: one copy, not a second one on top
+        for _ in 0..3 {
+            let (st, b) = call(
+                &app,
+                "POST",
+                "/api/v1/players/p1/play",
+                json!({"cue":1}),
+                None,
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK, "{b}");
+        }
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        let act = state["players"][0]["active"].as_array().unwrap();
+        assert_eq!(act.len(), 1, "{act:?}");
+        // Auto Continue is a switch of the player
+        let (st, b) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/p1/auto-continue",
+            json!({"on":true}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(state["players"][0]["auto_continue"], true);
     }
 
     #[tokio::test]
@@ -3306,7 +3345,7 @@ mod show_api_tests {
         assert_eq!(cues[0]["after"], "continue");
         assert_eq!(cues[0]["after_wait_ms"], 1500);
         assert_eq!(cues[0]["solo"], true);
-        assert_eq!(cues[1]["after"], "stop", "the default");
+        assert_eq!(cues[1]["after"], "player", "the default");
         assert_eq!(cues[1]["looping"], true);
         // a looping cue cannot be followed, and the wait has a limit
         let bad = json!({"cues":[{"name":"A","layers":[{"file":"long.wav","output":"main"}],"after":"follow","looping":true}]});

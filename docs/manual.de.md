@@ -27,7 +27,7 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 
 ## Player-Karte
 
-Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
+Die drei Punkte <img src="icons/c-more.svg" width="16" height="16" alt=""> auf der Karte öffnen das Player-Menü: Umbenennen, Ausgänge, Panning, Timecode, Durchlaufen und Liste wiederholen (Cue-Listen), Webseite und Player löschen. Monitor (Kopfhörer) und Live stumm bleiben auf der Karte.
 
 Der Eintrag **Ausgänge** eines Players fügt Ausgänge hinzu oder entfernt sie (Mono, Stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Jeder Ausgang ist ein NMOS-Sender, benannt nach dem Player («Band Backing 5.1», «Band Backing Stereo 2»). Ein Player spielt nur auf seine eigenen Ausgänge; gemischt wird im Audio-Mixer.
 
@@ -56,7 +56,8 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 - **Cue-Punkt (Play startet dort, Stopp springt dorthin zurück):** jeder Klick in die Positionsleiste setzt den Cue-Punkt an dieser Stelle, egal ob der Cue gestoppt ist (Standby-Cue, zum Beispiel 2/3 oder 20 s), läuft oder pausiert (dann springt er auch dorthin). Die Leiste zeigt ihn, Play startet dort und Stopp springt immer zur zuletzt angeklickten Stelle statt an den Anfang. Während ein Cue läuft, setzt **Umschalt + Klick** den Cue-Punkt ohne Sprung. Ein Klick auf einen Marker-Strich wirkt wie ein Klick an dieser Stelle. Der Cue-Punkt wird vergessen, wenn du einen anderen Cue wählst oder abspielst (der erste startet dann wieder von vorne), die Cues änderst oder GO ihn benutzt; er wird nicht in der Show gespeichert.
 - **Mono-Datei auf Stereo-Ausgang:** Legst du eine Mono-Datei auf einen Stereo-Ausgang, fragt der Player: «Beide Kanäle» spielt sie links und rechts (der Layer bekommt die Kanäle `1,1`), «Nur links» nur links. Bei 5.1 und anderen Ausgängen wird nicht gefragt.
 - **Reihenfolge der Player:** (Edit-Modus) Player-Karte oben an der Kopfzeile halten und an die neue Stelle ziehen. Auf dem Touchscreen die Kopfzeile etwa eine Drittelsekunde gedrückt halten, bis die Karte blass wird, dann den Finger bewegen (wer früher bewegt, scrollt die Seite). Nur die Reihenfolge ändert sich: sie wird in der Show gespeichert und ist für alle gleich, auch im State und in der Liste der Bedienoberfläche. Am Processing ändert sich nichts.
-- **Liste wiederholen:** (Cue-List-Player) jeder Cue, der von selbst endet, wird vom nächsten abgelöst, und nach dem letzten startet die Liste wieder oben (Loop-Cues enden nie); Go auf dem letzten Cue setzt den Standby wieder nach oben. Im Menü steht ✓, wenn es an ist.
+- **Durchlaufen (Auto Continue):** (Cue-List-Player) die Cues folgen von selbst aufeinander: jeder Cue auf «Wie der Player», der von selbst endet, wird vom nächsten abgelöst (nach seiner Wartezeit). Ein Cue auf «Stopp» ist ein Haltepunkt und wartet auf Go. Aus: jeder Cue wartet auf Go. Das Symbol neben dem Kopfhörer leuchtet, wenn es an ist.
+- **Liste wiederholen:** (Cue-List-Player) wie die Wiederholung eines CD-Players: Wenn der letzte Cue vorbei ist (er endet von selbst, oder Go wurde auf ihm gedrückt), geht der Standby zurück auf den ersten Cue. Es startet nichts von selbst; mit Durchlaufen folgt der erste Cue auf den letzten, und die Liste läuft endlos. Das Symbol neben dem Kopfhörer leuchtet, wenn es an ist. Beide Schalter ändert man im Edit-Modus.
 - **Bedienoberfläche** (Control surface): zeigt den Player auf der Fairlight-Konsole (oder einer anderen Bedienoberfläche): ein oder aus, ein kurzer Anzeigename (bis 24 Zeichen), die Position in der Liste der Konsole und die Konsolen, die den Player sehen und bedienen (Namen; leer = alle). Die Konsole liest die Liste und die Cues dieser Player über die API (`docs/panel-api.md`).
 - **Fader-Start:** (Cue-List-Player) der Player folgt einem Mischpult-Fader. Quelle: eine NMOS-IS-07-Event-Source (Adresse `ws://…`, Source-ID) oder TSL-UMD-Tally 3.1/5.0 (Port, Screen, Display-Index, Lampe, Farbe; das Mischpult sendet an den Player). Dann: was beim Öffnen passiert (Standby-Cue abspielen, Go, nichts) und beim Schliessen (Stopp, Pause, nichts). Der Dialog zeigt, ob die Verbindung steht und ob der Fader offen ist. Beim Verbinden startet nichts von selbst.
 
@@ -93,7 +94,8 @@ Die Symbole stehen am Ende der grauen Zeile des Cues. Eingestellt werden sie im 
 
 | Symbol | Einstellung | Was es macht |
 | --- | --- | --- |
-| (kein Symbol) | Stop | Nichts folgt, der nächste Cue wartet auf Go |
+| (kein Symbol) | Wie der Player | Folgt dem Schalter Durchlaufen des Players: aus wartet der nächste Cue auf Go, an startet er, wenn dieser zu Ende ist |
+| (kein Symbol) | Stopp | Ein Haltepunkt: der nächste Cue wartet auf Go, auch mit Durchlaufen |
 | <img src="icons/c-cont.svg" width="16" height="16" alt=""> Zwei Pfeile nach unten | Auto-Continue | Der nächste Cue startet zusammen mit diesem, nach der Wartezeit, falls eine gesetzt ist (zum Beispiel `+1.5 s`) |
 | <img src="icons/c-follow.svg" width="16" height="16" alt=""> Pfeil, der nach rechts abbiegt | Auto-Follow | Der nächste Cue startet, wenn dieser zu Ende ist, nach der Wartezeit, falls eine gesetzt ist |
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Zwei Pfeile im Kreis | Loop | Der Cue spielt immer wieder, bis er gestoppt wird. Ein Loop-Cue kann kein Auto-Follow haben |

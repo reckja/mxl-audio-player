@@ -336,13 +336,29 @@ fn one() -> f32 {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum After {
-    /// Nothing: the next cue waits for Go.
+    /// Like the player: the next cue starts by itself when «Auto Continue» of the player is on,
+    /// otherwise it waits for Go. Shows of older versions stored `stop` for this (it was the
+    /// default then), so `stop` is read as `player`.
     #[default]
-    Stop,
+    #[serde(alias = "stop")]
+    Player,
+    /// A hold point: the next cue waits for Go, also when the player has Auto Continue on.
+    Hold,
     /// The next cue starts together with this one (after the wait).
     Continue,
     /// The next cue starts when this one has ended (after the wait).
     Follow,
+}
+
+impl After {
+    /// What this cue does with the player's «Auto Continue» taken into account.
+    pub fn effective(self, auto_continue: bool) -> After {
+        match self {
+            After::Player if auto_continue => After::Follow,
+            After::Player => After::Hold,
+            other => other,
+        }
+    }
 }
 
 /// Longest wait before an automatic start.
@@ -807,8 +823,10 @@ pub enum PasswordChange {
 struct Player {
     fader: crate::events::FaderCfg,
     panel: PanelCfg,
-    /// Repeat the list: after the last cue the first one follows.
+    /// Repeat the list: when the last cue is over the standby goes back to the first cue.
     repeat: bool,
+    /// Auto Continue: the cues of the list follow each other by themselves.
+    auto_continue: bool,
     web: WebCfg,
     kind: PlayerKind,
     banks: Vec<Bank>,
@@ -859,8 +877,11 @@ pub struct PlayerState {
     pub standby: usize,
     /// Where Play starts the standby cue and where Stop returns to (set by clicking in the position bar).
     pub cue_point: Option<CuePoint>,
-    /// Repeat the list: after the last cue the first one follows.
+    /// Repeat the list: when the last cue is over the standby goes back to the first cue.
     pub repeat: bool,
+    /// Auto Continue: the cues of the list follow each other by themselves (a cue set to hold
+    /// stops the run).
+    pub auto_continue: bool,
     /// Offered to the control surface (Fairlight console).
     pub panel: PanelCfg,
     /// Fader Start (NMOS IS-07).
@@ -920,6 +941,8 @@ pub struct ShowPlayer {
     pub standby: usize,
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_continue: bool,
     #[serde(default, skip_serializing_if = "PanelCfg::is_default")]
     pub panel: PanelCfg,
     #[serde(default, skip_serializing_if = "crate::events::FaderCfg::is_default")]
@@ -1376,6 +1399,7 @@ impl Session {
                 cues: Vec::new(),
                 standby: 0,
                 repeat: false,
+                auto_continue: false,
                 panel: PanelCfg::default(),
                 fader: crate::events::FaderCfg::default(),
                 active: Vec::new(),
@@ -2041,15 +2065,27 @@ impl Session {
         })
     }
 
-    /// «Repeat list» of a cue-list player (edit mode): the list plays through by itself (every
-    /// cue that ends on its own is followed by the next one) and when the last cue ends the first
-    /// one starts. Go on the last cue sets the standby back to the first.
+    /// «Repeat list» of a cue-list player (edit mode): when the last cue is over (or Go was
+    /// pressed on it) the standby goes back to the first cue. It does not start anything by
+    /// itself; with «Auto Continue» on the first cue follows the last one (endless run).
     pub fn set_repeat(&mut self, id: &str, on: bool) -> Result<(), Error> {
         self.need_edit()?;
         if self.player(id)?.kind != PlayerKind::Cuelist {
             return Err(Error::Conflict("this is not a cue-list player".into()));
         }
         self.player_mut(id)?.repeat = on;
+        Ok(())
+    }
+
+    /// «Auto Continue» of a cue-list player (edit mode): the cues follow each other by
+    /// themselves (every cue set to «Like the player» that ends on its own is followed by the
+    /// next one); a cue set to hold stops the run. Off: every cue waits for Go.
+    pub fn set_auto_continue(&mut self, id: &str, on: bool) -> Result<(), Error> {
+        self.need_edit()?;
+        if self.player(id)?.kind != PlayerKind::Cuelist {
+            return Err(Error::Conflict("this is not a cue-list player".into()));
+        }
+        self.player_mut(id)?.auto_continue = on;
         Ok(())
     }
 
@@ -2102,6 +2138,7 @@ impl Session {
                     cues: p.cues.clone(),
                     standby: p.standby,
                     repeat: p.repeat,
+                    auto_continue: p.auto_continue,
                     panel: p.panel.clone(),
                     fader: p.fader.clone(),
                     timecode: p.timecode.clone(),
@@ -2224,6 +2261,7 @@ impl Session {
                         cues: p.cues.clone(),
                         standby: p.standby.min(p.cues.len().saturating_sub(1)),
                         repeat: p.repeat,
+                        auto_continue: p.auto_continue,
                         panel: p.panel.clone(),
                         fader: p.fader.clone(),
                         active: Vec::new(),
@@ -2448,12 +2486,27 @@ impl Session {
             start_pos,
             quant.map(Box::new),
         )?;
+        // One copy of a cue at a time: a start of a cue that already runs fades the old copy
+        // out (like Stop, but without «stopped by hand» effects) and starts it anew.
+        let same: Vec<u64> = self
+            .player(id)?
+            .active
+            .iter()
+            .filter(|a| a.pad.is_none() && a.cue == index)
+            .map(|a| a.voice)
+            .collect();
+        for v in same {
+            self.send(Command::FadeOut {
+                id: v,
+                samples: STOP_FADE_SAMPLES,
+            })?;
+        }
         // Solo: the cues that run so far stop with a short fade.
         let others: Vec<u64> = if def.solo {
             self.player(id)?
                 .active
                 .iter()
-                .filter(|a| a.pad.is_none())
+                .filter(|a| a.pad.is_none() && a.cue != index)
                 .map(|a| a.voice)
                 .collect()
         } else {
@@ -2466,6 +2519,11 @@ impl Session {
             })?;
         }
         let p = self.player_mut(id)?;
+        p.active.retain(|a| a.pad.is_some() || a.cue != index);
+        if def.after == After::Continue {
+            // the old copy's chain does not start the next cue a second time
+            p.pending.retain(|&(cue, _)| cue != index + 1);
+        }
         if def.solo {
             p.active.retain(|a| a.pad.is_some());
             p.pending.clear();
@@ -3293,23 +3351,29 @@ impl Session {
                 alive
             });
             changed |= p.active.len() != before;
-            // Follow: the next cue starts when this one has ended on its own (a stop or a
-            // solo took the cue out of the list before, so they never get here).
+            // The next cue starts when this one has ended on its own and it follows (set to
+            // «Follow», or «Like the player» with Auto Continue on); a hold point and a stop by
+            // hand (or a solo) take it out of the list before. «Repeat list» only wraps: when the
+            // last cue is over the standby goes back to the first one, which starts only when that
+            // last cue follows (endless run).
             for cue in ended {
                 if let Some(def) = p.cues.get(cue) {
-                    if def.after == After::Follow && !def.looping && cue + 1 < p.cues.len() {
-                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
-                        p.pending.push((cue + 1, now + wait));
-                    } else if p.repeat && !def.looping && cue + 1 == p.cues.len() {
-                        // the last cue ended on its own: the list starts again at the top
-                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
-                        p.pending.push((0, now + wait));
-                    } else if p.repeat && !def.looping && def.after == After::Stop {
-                        // «Repeat list» plays the list through by itself: the next cue starts
-                        // when this one has ended (a cue that started the next one together
-                        // with itself, «Auto-Continue», has done that already)
-                        let wait = Duration::from_millis(u64::from(def.after_wait_ms));
-                        p.pending.push((cue + 1, now + wait));
+                    if def.looping {
+                        continue;
+                    }
+                    let follows = def.after.effective(p.auto_continue) == After::Follow;
+                    let wait = Duration::from_millis(u64::from(def.after_wait_ms));
+                    if cue + 1 < p.cues.len() {
+                        if follows {
+                            p.pending.push((cue + 1, now + wait));
+                        }
+                    } else if p.repeat {
+                        if follows {
+                            p.pending.push((0, now + wait));
+                        } else if p.standby != 0 {
+                            p.standby = 0;
+                            changed = true;
+                        }
                     }
                 }
             }
@@ -3386,6 +3450,7 @@ impl Session {
                         .cue_point
                         .map(|(cue, position)| CuePoint { cue, position }),
                     repeat: p.repeat,
+                    auto_continue: p.auto_continue,
                     panel: p.panel.clone(),
                     fader: p.fader.clone(),
                     state,
@@ -3795,10 +3860,8 @@ pub(crate) mod tests {
         assert!(s.set_order(&new).is_err());
     }
 
-    #[test]
-    fn a_repeating_list_plays_through_by_itself_and_starts_again_at_the_top() {
-        let (mut s, _d, _r) = session();
-        load(&s, &["short.wav"]);
+    fn three_short_cues(s: &mut Session) {
+        load(s, &["short.wav"]);
         s.create_player("p1", "P").unwrap();
         s.set_cues(
             "p1",
@@ -3809,6 +3872,28 @@ pub(crate) mod tests {
             ],
         )
         .unwrap();
+    }
+
+    /// The cues that run, in the order they appear, until `n` are seen or the time is up.
+    fn run_order(s: &mut Session, n: usize) -> Vec<usize> {
+        let mut seen: Vec<usize> = Vec::new();
+        let t0 = Instant::now();
+        while seen.len() < n && t0.elapsed() < Duration::from_secs(5) {
+            s.poll();
+            for a in &s.snapshot().players[0].active {
+                if seen.last() != Some(&a.cue) {
+                    seen.push(a.cue);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        seen
+    }
+
+    #[test]
+    fn repeat_only_sends_the_standby_back_to_the_top_and_starts_nothing() {
+        let (mut s, _d, _r) = session();
+        three_short_cues(&mut s);
         // without the setting the list ends at the last cue
         s.start("p1", Some(2), true).unwrap();
         assert_eq!(s.snapshot().players[0].standby, 2);
@@ -3819,26 +3904,134 @@ pub(crate) mod tests {
         s.start("p1", Some(2), true).unwrap();
         assert_eq!(s.snapshot().players[0].standby, 0);
         s.stop("p1").unwrap();
-        // Go on the first cue: the others follow by themselves, then it starts again at the top
+        // the first cue ends on its own: «Like the player» with Auto Continue off waits for Go
         s.start("p1", Some(0), true).unwrap();
-        let mut seen: Vec<usize> = Vec::new();
-        wait(|| {
-            s.poll();
-            for a in &s.snapshot().players[0].active {
-                if seen.last() != Some(&a.cue) {
-                    seen.push(a.cue);
-                }
-            }
-            seen.len() >= 5
-        });
+        assert_eq!(run_order(&mut s, 2), [0], "nothing follows by itself");
+        std::thread::sleep(Duration::from_millis(500));
+        s.poll();
+        assert!(s.snapshot().players[0].active.is_empty());
+        assert_eq!(s.snapshot().players[0].standby, 1);
+        // the last cue ends on its own (not started with Go): the standby goes to the top
+        s.start("p1", Some(2), false).unwrap();
+        assert_eq!(s.snapshot().players[0].standby, 2);
+        std::thread::sleep(Duration::from_millis(500));
+        s.poll();
+        let snap = s.snapshot();
+        assert!(snap.players[0].active.is_empty(), "nothing started again");
+        assert_eq!(snap.players[0].standby, 0);
+        assert!(s.export_show().players[0].repeat);
+    }
+
+    #[test]
+    fn auto_continue_runs_the_list_and_a_hold_point_stops_the_run() {
+        let (mut s, _d, _r) = session();
+        three_short_cues(&mut s);
+        // only for cue-list players, and the flag is part of the show
+        s.set_auto_continue("p1", true).unwrap();
+        assert!(s.snapshot().players[0].auto_continue);
+        assert!(s.export_show().players[0].auto_continue);
+        // with Repeat the run is endless
+        s.set_repeat("p1", true).unwrap();
+        s.start("p1", Some(0), true).unwrap();
+        let seen = run_order(&mut s, 5);
         assert_eq!(seen[..5], [0, 1, 2, 0, 1], "{seen:?}");
         s.stop("p1").unwrap();
         // stopped by hand: nothing starts again
         std::thread::sleep(Duration::from_millis(400));
         s.poll();
         assert!(s.snapshot().players[0].active.is_empty());
-        // the flag is part of the show and only for cue-list players
-        assert!(s.export_show().players[0].repeat);
+        // a hold point in the middle stops the run, the next cue waits for Go
+        let mut cues = s.snapshot().players[0].cues.clone();
+        cues[1].after = After::Hold;
+        s.set_cues("p1", cues).unwrap();
+        s.start("p1", Some(0), true).unwrap();
+        let seen = run_order(&mut s, 3);
+        assert_eq!(seen, [0, 1], "{seen:?}");
+        std::thread::sleep(Duration::from_millis(500));
+        s.poll();
+        assert!(s.snapshot().players[0].active.is_empty());
+        // Auto Continue off again: «Like the player» waits for Go
+        s.set_auto_continue("p1", false).unwrap();
+        s.start("p1", Some(0), true).unwrap();
+        assert_eq!(run_order(&mut s, 2), [0]);
+    }
+
+    #[test]
+    fn a_cue_set_to_follow_runs_on_without_auto_continue() {
+        let (mut s, _d, _r) = session();
+        three_short_cues(&mut s);
+        let mut cues = s.snapshot().players[0].cues.clone();
+        cues[0].after = After::Follow;
+        s.set_cues("p1", cues).unwrap();
+        s.start("p1", Some(0), true).unwrap();
+        assert_eq!(run_order(&mut s, 3), [0, 1], "only the first one follows");
+    }
+
+    #[test]
+    fn starting_a_cue_that_runs_replaces_it_and_leaves_the_others_alone() {
+        let (mut s, _d, _r) = session();
+        load(&s, &["long.wav"]);
+        s.create_player("p1", "P").unwrap();
+        let mut a = cue("a", "long.wav", "main");
+        a.stop_advance = true;
+        s.set_cues(
+            "p1",
+            vec![
+                a,
+                cue("b", "long.wav", "main"),
+                cue("c", "long.wav", "main"),
+            ],
+        )
+        .unwrap();
+        s.start("p1", Some(1), false).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        s.start("p1", Some(0), false).unwrap();
+        let snap = s.snapshot();
+        let mut cues: Vec<usize> = snap.players[0].active.iter().map(|a| a.cue).collect();
+        cues.sort_unstable();
+        assert_eq!(cues, [0, 1], "one copy of each: {cues:?}");
+        // the replaced copy is not «stopped by hand»: the standby stays at the cue
+        assert_eq!(snap.players[0].standby, 0);
+        // Go on a cue that runs: one copy, the standby moves on as usual
+        s.start("p1", None, true).unwrap();
+        let snap = s.snapshot();
+        assert_eq!(
+            snap.players[0].active.iter().filter(|a| a.cue == 0).count(),
+            1
+        );
+        assert_eq!(snap.players[0].standby, 1);
+    }
+
+    #[test]
+    fn the_cue_end_setting_reads_old_shows_and_writes_hold() {
+        let old: CueDef =
+            serde_json::from_str(r#"{"name":"a","layers":[],"after":"stop"}"#).unwrap();
+        assert_eq!(
+            old.after,
+            After::Player,
+            "«stop» of older shows is «like the player»"
+        );
+        let none: CueDef = serde_json::from_str(r#"{"name":"a","layers":[]}"#).unwrap();
+        assert_eq!(none.after, After::Player);
+        for (after, text) in [
+            (After::Player, "player"),
+            (After::Hold, "hold"),
+            (After::Continue, "continue"),
+            (After::Follow, "follow"),
+        ] {
+            let c = CueDef {
+                after,
+                ..CueDef::default()
+            };
+            let v = serde_json::to_value(&c).unwrap();
+            assert_eq!(v["after"], text);
+            let back: CueDef = serde_json::from_value(v).unwrap();
+            assert_eq!(back.after, after);
+        }
+        assert_eq!(After::Player.effective(false), After::Hold);
+        assert_eq!(After::Player.effective(true), After::Follow);
+        assert_eq!(After::Hold.effective(true), After::Hold);
     }
 
     #[test]
@@ -4352,11 +4545,16 @@ pub(crate) mod tests {
         ));
         wait(|| s.engine.shared().voices.load(Ordering::Relaxed) == 0);
         s.apply_outputs(&[out("main", 2), out("x", 2)]).unwrap();
-        for _ in 0..crate::engine::MAX_VOICES {
-            s.start("p1", None, false).unwrap();
+        // a cue runs once at a time, so the limit is reached with different cues
+        let many: Vec<CueDef> = (0..=crate::engine::MAX_VOICES)
+            .map(|_| cue("a", "long.wav", "main"))
+            .collect();
+        s.set_cues("p1", many).unwrap();
+        for i in 0..crate::engine::MAX_VOICES {
+            s.start("p1", Some(i), false).unwrap();
         }
         assert!(matches!(
-            s.start("p1", None, false),
+            s.start("p1", Some(crate::engine::MAX_VOICES), false),
             Err(Error::Conflict(_))
         ));
     }
@@ -4418,6 +4616,7 @@ mod show_tests {
         show.players[0].name = "Renamed".into();
         show.players.push(ShowPlayer {
             repeat: false,
+            auto_continue: false,
             panel: PanelCfg::default(),
             fader: crate::events::FaderCfg::default(),
             panning: PanMode::Off,

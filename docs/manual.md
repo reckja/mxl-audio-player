@@ -27,7 +27,7 @@ On screens 901 px wide or more the header is a slim bar on the left: the name aP
 
 ## Player card
 
-The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
+The three dots <img src="icons/c-more.svg" width="16" height="16" alt=""> on the card open the player menu: Rename, Outputs, Panning, Timecode, Auto Continue and Repeat list (cue lists), Web page and Delete player. Monitor (headphones) and Live mute stay on the card.
 
 The **Outputs** entry of a player adds or removes its outputs (mono, stereo, 3.0, 5.1, 7.1, 5.1.4, 7.1.4, LTC). Each output is an NMOS sender named after the player («Band Backing 5.1», «Band Backing Stereo 2»). A player only plays to its own outputs; the audio mixer mixes.
 
@@ -56,7 +56,8 @@ When the platform starts the player with `PLAYERS_JSON` and no show is stored, t
 - **Cue point (Play starts there, Stop returns there):** every click in the position bar sets the cue point at that place, whether the cue is stopped (standby cue, for example 2/3 or 20 s), running or paused (it also jumps there). The bar shows it, Play starts there and Stop always jumps back to the place clicked last instead of the start. While a cue plays, **Shift + click** sets the cue point without jumping. A click on a marker tick works like a click at that place. The cue point is forgotten when you select or play another cue (the first one then starts from the top again), change the cues, or when GO uses it; it is not stored in the show.
 - **Mono file on a stereo output:** when you drop a mono file on a stereo output, the player asks: «Both channels» plays it on left and right (the layer gets the channels `1,1`), «Left only» plays it on the left only. 5.1 and other outputs are not asked.
 - **Order of the players:** (edit mode) hold a player card at its top bar and drag it to the new place. On a touch screen press and hold the top bar for about a third of a second until the card turns pale, then move your finger (moving earlier scrolls the page). Only the order changes: it is stored in the show and is the same for everybody, in the state and on the control surface list. Nothing is processed differently.
-- **Repeat list:** (cue-list player) every cue that ends on its own is followed by the next one, and after the last cue the list starts again at the top (looping cues never end); Go on the last cue sets the standby back to the top. The menu shows ✓ when it is on.
+- **Auto Continue:** (cue-list player) the cues follow each other by themselves: every cue set to «Like the player» that ends on its own is followed by the next one (after its wait). A cue set to «Stop» is a hold point and waits for Go. Off: every cue waits for Go. The icon next to the headphones lights up when it is on.
+- **Repeat list:** (cue-list player) like the repeat of a CD player: when the last cue is over (it ends on its own, or Go was pressed on it) the standby goes back to the first cue. It does not start anything by itself; with Auto Continue on the first cue follows the last one and the list runs endlessly. The icon next to the headphones lights up when it is on. Both switches are changed in edit mode.
 - **Control surface:** shows the player on the Fairlight console (or another control surface): on or off, a short display name (up to 24 characters), the position in the console's list and the consoles that see and operate the player (names; empty = all). The console reads the list and the cues of these players through the API (`docs/panel-api.md`).
 - **Fader Start:** (cue-list player) the player follows a mixer fader. Source: an NMOS IS-07 event source (address `ws://…`, source id) or TSL UMD tally 3.1/5.0 (port, screen, display index, lamp, colour; the mixer sends to the player). Then: what happens when the fader opens (play the standby cue, Go, nothing) and closes (stop, pause, nothing). The dialog shows whether the connection stands and whether the fader is open. At connect nothing starts by itself.
 
@@ -93,7 +94,8 @@ The symbols stand at the end of the grey line of the cue. They are set in the op
 
 | Symbol | Setting | What it does |
 | --- | --- | --- |
-| (no symbol) | Stop | Nothing follows, the next cue waits for Go |
+| (no symbol) | Like the player | Follows the Auto Continue switch of the player: off, the next cue waits for Go; on, it starts when this one has ended |
+| (no symbol) | Stop | A hold point: the next cue waits for Go, also with Auto Continue |
 | <img src="icons/c-cont.svg" width="16" height="16" alt=""> Two arrows down | Auto-Continue | The next cue starts together with this one, after the wait if one is set (for example `+1.5 s`) |
 | <img src="icons/c-follow.svg" width="16" height="16" alt=""> Arrow that turns to the right | Auto-Follow | The next cue starts when this one has ended, after the wait if one is set |
 | <img src="icons/c-loop.svg" width="16" height="16" alt=""> Two arrows in a loop | Loop | The cue plays again and again until it is stopped. A looping cue cannot have Auto-Follow |
