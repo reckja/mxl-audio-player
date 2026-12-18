@@ -141,6 +141,13 @@ select{padding-right:4px}
 /* Show mode locks everything structural */
 body.show .lock,body.show #btnLib,body.show #btnDownmix,body.show #btnControls,body.show #btnShowExport{opacity:.35;pointer-events:none}
 body.show .edit-only{display:none!important}
+/* Read-only view (per browser, only in Show mode): watch, do not operate */
+#roBadge[hidden]{display:none!important}
+#roBadge{background:var(--show);color:var(--show-on);border:0;border-radius:6px;font-weight:700;font-size:10px;letter-spacing:.04em;padding:4px 3px;max-width:100%;white-space:nowrap;cursor:pointer}
+body.ro #players *,body.ro #meters *,body.ro #panic,body.ro #btnMonAll,body.ro #btnLtcMute,body.ro #monVol,body.ro #btnShowExport,body.ro #btnShowImport,body.ro #btnDownmix{pointer-events:none}
+body.ro #players .cues,body.ro #players .cwgrid,body.ro #meters{pointer-events:auto}
+body.ro #players,body.ro #meters,body.ro #panic,body.ro #btnMonAll,body.ro #btnLtcMute,body.ro #monVol,body.ro #modeSwitch{cursor:not-allowed}
+body.ro #players button,body.ro #players input,body.ro #players select,body.ro #players .tile,body.ro #players .cue .cacts,body.ro #meters button,body.ro #meters input,body.ro #panic,body.ro #btnMonAll,body.ro #btnLtcMute,body.ro #monVol,body.ro #modeSwitch button{opacity:.5}
 body.show .cue .grip{display:flex!important;visibility:hidden}
 
 /* ---------- header ---------- */
@@ -957,6 +964,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button data-mode="edit" aria-pressed="true">Edit</button>
     <button data-mode="show" aria-pressed="false">Show</button>
   </div>
+  <button id="roBadge" type="button" hidden title="Read-only view is on: this browser only watches. Tap to turn it off.">READ-ONLY</button>
   <button id="panic" title="Tap twice: stop everything"><span>PANIC</span><small>tap twice</small></button>
   <button id="btnMonAll" aria-pressed="false" title="Listen in this browser: everything the players play live is also heard here"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" /></svg><span class="bl">Monitor</span></button>
   <div id="sysload" role="group" aria-label="System load"><div class="sl" data-k="cpu"><span><b>CPU</b><em>–</em></span><i><b></b></i></div><div class="sl" data-k="mem"><span><b>RAM</b><em>–</em></span><i><b></b></i></div><div class="sl" data-k="aud"><span><b>Audio</b><em>–</em></span><i><b></b></i></div></div>
@@ -975,6 +983,7 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
     <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 12v6" /> <path d="m15 15-3-3-3 3" /></svg><span class="bl">Load show</span></button>
     <button id="btnManual" title="Open the manual in a new tab"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M12 7v14" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></svg><span class="bl">Manual</span></button>
+    <button id="btnReadOnly" aria-pressed="false" title="Read-only view: in Show mode this browser only watches, nothing can be operated from here (convenience, not a lock)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Read-only</span></button>
     <input type="file" id="showFile" accept="application/json,.json,application/zip,.zip" hidden>
     <div class="seg" id="themeSwitch" role="group" aria-label="Theme">
       <button data-th="auto" aria-pressed="true" title="Theme: follow the system setting"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg><span class="tl">Auto</span></button>
@@ -1116,6 +1125,7 @@ function askToken() {
 /** What triggered the calls made right now: `ui` (a click), or `midi`, `osc`, `key` while a learned control runs. */
 let triggerSrc = 'ui';
 async function api(method, path, body) {
+  if (method !== 'GET' && RO.active()) throw Object.assign(new Error('Read-only view'), { status: 0 });
   for (let attempt = 0; ; attempt++) {
     const headers = {};
     const opts = { method, headers };
@@ -1285,6 +1295,24 @@ const ownedList = () => S.outputs.map(o => ({ key: o.key, player: o.player, kind
 const outLabel = key => (outputOf(key) || { label: key }).label;
 const isEdit = () => S.mode === 'edit' && !PAGE;
 
+/** Read-only view: a per-browser option that only acts while the app is in Show mode. A convenience in this page, not a lock: the server API stays open. */
+const RO = {
+  KEY: 'mxl-readonly',
+  on: (() => { try { return localStorage.getItem('mxl-readonly') === '1'; } catch (e) { return false; } })(),
+  active() { return this.on && (!!PAGE || (!!S && S.mode === 'show')); },
+  set(v) { this.on = !!v; try { localStorage.setItem(this.KEY, this.on ? '1' : '0'); } catch (e) { /* private mode */ } this.apply(); },
+  apply() {
+    const a = this.active();
+    document.body.classList.toggle('ro', a);
+    const t = $('#btnReadOnly'); if (t) t.setAttribute('aria-pressed', String(this.on));
+    const bd = $('#roBadge'); if (bd) bd.hidden = !a;
+    $$('#modeSwitch button').forEach(b => {
+      b.disabled = a;
+      if (a) b.setAttribute('title', 'Read-only view'); else b.removeAttribute('title');
+    });
+  },
+};
+
 function applyState(state) {
   S = state;
   { const b = document.getElementById('brand'); if (b && S.version) b.title = 'MXL Audio Player v' + S.version; }
@@ -1317,6 +1345,7 @@ function applyMode() {
   document.body.classList.toggle('nowf', show);
   if (show && ui.pop) closePop();   // the cue editor belongs to Edit mode
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = show; });
+  RO.apply();
 }
 
 /* ---- tick: update positions and meters in place ---- */
@@ -1529,10 +1558,13 @@ $('#btnShowExport').addEventListener('click', async () => {
   if (choice === 'zip') downloadUrl('/api/v1/config/package', `show-${dateStamp()}.zip`);
 });
 $('#btnShowImport').addEventListener('click', () => $('#showFile').click());
+$('#btnReadOnly').addEventListener('click', () => { RO.set(!RO.on); toast(RO.on ? 'Read-only view on: it takes effect in Show mode' : 'Read-only view off', 'ok'); });
+$('#roBadge').addEventListener('click', () => { RO.set(false); toast('Read-only view off', 'ok'); });
 $('#btnManual').addEventListener('click', () => window.open('/manual?lang=' + lang, '_blank', 'noopener'));
 
 /** Raw request with a body (JSON text or a file): the token is asked for on 401. Resolves {status, data}. */
 async function rawRequest(method, path, body, contentType) {
+  if (RO.active()) throw Object.assign(new Error('Read-only view'), { status: 0 });
   for (let attempt = 0; ; attempt++) {
     const headers = { 'Content-Type': contentType };
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -1878,6 +1910,7 @@ if (PAGE) {
   const me = () => S.players.find(p => p.id === PAGE.id);
   const post = (p, a) => call('POST', `/players/${encodeURIComponent(PAGE.id)}/${a}`);
   addEventListener('keydown', e => {
+    if (RO.active()) return;
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target.tagName || ''))) return;
     const p = me(); if (!p) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -6138,6 +6171,7 @@ const Controls = (() => {
   function input(device, control, v) {
     if (learn && pending) { if (v.press) bind(device, control); return; }
     if (learn) return;
+    if (RO.active()) return;   // Read-only view: keys, MIDI, OSC do nothing here
     for (const m of mappings) {
       if (!sameControl(m.control, control)) continue;
       if (isLevel(m.target) && control.type === 'note') continue;
@@ -6419,6 +6453,13 @@ window.mxlControls = Controls;      // for tests and the console
 const LANG_KEY = 'mxl-lang';
 const DE = {
   "Manual": "Handbuch",
+  "Read-only": "Nur lesen",
+  "READ-ONLY": "NUR LESEN",
+  "Read-only view": "Nur-Lesen-Ansicht",
+  "Read-only view is on: this browser only watches. Tap to turn it off.": "Nur-Lesen-Ansicht ist an: dieser Browser schaut nur zu. Antippen zum Ausschalten.",
+  "Read-only view: in Show mode this browser only watches, nothing can be operated from here (convenience, not a lock)": "Nur-Lesen-Ansicht: Im Show-Modus schaut dieser Browser nur zu, hier lässt sich nichts bedienen (Komfort, keine Sperre)",
+  "Read-only view on: it takes effect in Show mode": "Nur-Lesen-Ansicht an: sie wirkt im Show-Modus",
+  "Read-only view off": "Nur-Lesen-Ansicht aus",
   "Open the manual in a new tab": "Handbuch in einem neuen Tab öffnen",
   "Beat grid (for steady recorded music, not live music)": "Beat-Raster (für gleichmässige Studioaufnahmen, nicht für Livemusik)",
   "Tempo (bpm)": "Tempo (bpm)",
