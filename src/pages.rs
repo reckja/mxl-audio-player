@@ -631,6 +631,14 @@ mod tests {
     }
 
     #[test]
+    fn editor_keys_also_work_in_the_cue_popup() {
+        // The editor inside the cue popup is no overlay itself: its keys must look at the overlay that contains it.
+        let ui = include_str!("../web/index.html");
+        assert!(ui.contains("top.contains(m.root)"));
+        assert!(!ui.contains("m.root !== $$('.overlay').pop()"));
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));

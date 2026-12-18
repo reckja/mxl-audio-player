@@ -5427,7 +5427,8 @@ async function openLayerEditor(t, host) {
   /* keys of the editor (Controls dialog: «Editor keys»): only while the editor is open, they win over learned keys */
   const onEdKey = e => {
     if (!document.body.contains(wave)) { window.removeEventListener('keydown', onEdKey, true); return; }
-    if (m.root !== $$('.overlay').pop()) return;                    // another dialog on top
+    const top = $$('.overlay').pop();                              // the editor is a dialog of its own, or sits inside the cue popup (inline)
+    if (top !== m.root && !(top && top.contains(m.root))) return;  // another dialog on top
     const t = e.target, tag = t && t.tagName;
     if (e.isComposing || (t && t.isContentEditable) || (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !(t.type === 'range' || t.type === 'checkbox'))) return;
     const a = EKEYS.action(e);
@@ -5445,6 +5446,8 @@ async function openLayerEditor(t, host) {
   window.addEventListener('keydown', onEdKey, true);
   const onMkDel = e => {
     if (!document.body.contains(wave)) { document.removeEventListener('keydown', onMkDel); return; }
+    const top = $$('.overlay').pop();
+    if (top !== m.root && !(top && top.contains(m.root))) return;
     if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || E.cursor == null || E.envOn) return;
     const i = E.mk.findIndex(k => k.position === Math.round(E.cursor));
     if (i >= 0) { e.preventDefault(); E.mk.splice(i, 1); renderMk(); mkSave(); }
