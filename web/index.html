@@ -521,7 +521,6 @@ body.show .lgrip{visibility:hidden}
 
 /* ---------- waveform: thumbnail in the layer panel, editor dialog ---------- */
 body.edit .show-only{display:none!important}
-#btnWf[aria-pressed=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
 body.nowf .wfrow{display:none}
 .layer .wfrow{grid-column:1/3;display:flex;gap:8px;align-items:stretch}
 .wfthumb{display:block;flex:1;min-width:0;height:60px;border-radius:6px;background:var(--cv-bg);border:1px solid var(--line);cursor:pointer}
@@ -973,7 +972,6 @@ html.pagemode body.fixedgrid main { padding: 8px; }
     <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M10 13v4" /> <path d="M14 13v4" /> <path d="M18 13v4" /> <path d="M2 13h20" /> <path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z" /> <path d="M6 13v4" /></svg><span class="bl">Learn</span></button>
     <button id="btnLog" title="As-run log: which cues played and when; settings, download, delete"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg><span class="bl">Log</span></button>
     <button id="btnControls" title="MIDI and keyboard assignments"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg><span class="bl">Controls</span></button>
-    <button id="btnWf" class="show-only" aria-pressed="false" title="Show or hide waveforms in the open cues"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg><span class="bl">Waveform</span></button>
     <button id="btnShowExport" title="Save the show as a JSON file or as a ZIP package with the audio"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></svg><span class="bl">Export show</span></button>
     <button id="btnShowImport" class="lock" title="Load a show from a JSON file or a ZIP package (Edit mode, nothing may be playing)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 12v6" /> <path d="m15 15-3-3-3 3" /></svg><span class="bl">Load show</span></button>
     <button id="btnManual" title="Open the manual in a new tab"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M12 7v14" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></svg><span class="bl">Manual</span></button>
@@ -1316,9 +1314,8 @@ function applyMode() {
   $$('#modeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
   txt($('#modeNote'), show ? 'Show mode: structure locked' : '');
   if (window.mxlControls) window.mxlControls.syncMode();
-  const wfOn = wfPref() && !PAGE;
-  document.body.classList.toggle('nowf', show && !wfOn);
-  $('#btnWf').setAttribute('aria-pressed', String(wfOn));
+  document.body.classList.toggle('nowf', show);
+  if (show && ui.pop) closePop();   // the cue editor belongs to Edit mode
   $$('.lock').forEach(el => { if ('disabled' in el) el.disabled = show; });
 }
 
@@ -1581,7 +1578,7 @@ async function logDialog() {
         <button id="lgDlToday">Download today (CSV)</button><button id="lgDl7">Download 7 days (CSV)</button><button id="lgDlAll">Download all (CSV)</button><button id="lgDlJson">Download all (JSON)</button>
         <button class="lock danger" id="lgDel">Delete the log …</button><button id="lgWarn">Warnings and errors …</button></div>
       <div class="logfilter"><label>Player <select id="lgPlayer"><option value="">All players</option>${S.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
-        <label>From <input type="date" id="lgFrom" value="${today}"></label><label>To <input type="date" id="lgTo" value="${today}"></label><button id="lgLoad">Show</button><span class="small" id="lgCount"></span></div>
+        <label>From <input type="date" id="lgFrom" value="${today}"></label><label>To <input type="date" id="lgTo" value="${today}"></label><button id="lgLoad">Load</button><span class="small" id="lgCount"></span></div>
       <div class="logbox"><table class="logtbl"><thead><tr><th>Time</th><th>Timecode</th><th>Player</th><th>Cue</th><th>Event</th><th>By</th><th>Files</th></tr></thead><tbody id="lgRows"></tbody></table></div>`,
     buttons: [{ label: 'Close', cls: 'primary', value: null }] });
   const $$ = sel => $(sel, m.root);
@@ -2055,7 +2052,7 @@ function cueHtml(p, cue, i) {
       <span class="cstat"></span>
       <span class="cacts">
         <button data-act="playcue" title="Play this cue">${ic('play')}</button>
-        <button class="chev" data-act="expand" title="Edit cue and layers">${ic('edit')}</button>
+        <button class="chev edit-only" data-act="expand" title="Edit cue and layers">${ic('edit')}</button>
       </span>
     </div></div>`;
 }
@@ -2654,7 +2651,7 @@ async function onPlayerClick(e) {
     case 'stopcue': e.stopPropagation(); return done(call('POST', `${base}/cues/${i}/stop`));
     case 'playcue': e.stopPropagation(); return done(call('POST', base + '/play', { cue: i }));
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
-    case 'expand': e.stopPropagation(); return openPop(p.id, i, 0);
+    case 'expand': e.stopPropagation(); if (!isEdit()) return; return openPop(p.id, i, 0);
     case 'lpclose': return popConfirmLeave().then(ok => { if (ok) closePop(); });
     case 'rtenable': return routingEnable(p, i, +btn.closest('.layer').dataset.l);
     case 'rtclear': { const j = +btn.closest('.layer').dataset.l; return mutLayer(p, i, j, ly => { delete ly.routing; }); }
@@ -4474,8 +4471,6 @@ const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
 const curveShape = (c, x) => { x = Math.max(0, Math.min(1, x)); return c === 'log' ? (Math.pow(10, -3 * (1 - x)) - 0.001) / 0.999 : c === 'scurve' ? x * x * (3 - 2 * x) : x; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dbStr = d => !isFinite(d) ? '−∞' : (d < 0 ? '−' : d > 0 ? '+' : '') + Math.abs(d).toFixed(1);
-function wfPref() { try { return localStorage.getItem('mxl-wf') === '1'; } catch (e) { return false; } }
-$('#btnWf').addEventListener('click', () => { try { localStorage.setItem('mxl-wf', wfPref() ? '0' : '1'); } catch (e) { /* private mode */ } applyMode(); });
 
 /* ---- markers of a file: kept by the server in a sidecar next to the file, the same in every show ---- */
 const Mk = (() => {
@@ -6511,7 +6506,7 @@ const DE = {
   "Routing unknown": "Routing unbekannt",
   "not connected": "nicht verbunden",
   "Timing is not trusted: the kernel TAI offset is not 37 s, so every MXL timestamp is off. Set the TAI offset on the host (dmf-mxl/mxl#609).": "Zeitbasis nicht vertrauenswürdig: Der TAI-Offset des Kernels ist nicht 37 s, darum stimmt jeder MXL-Zeitstempel nicht. TAI-Offset auf dem Host setzen (dmf-mxl/mxl#609).",
-  "Show mode not released": "Show-Mode nicht freigegeben",
+  "Show mode not released": "Show-Modus nicht freigegeben",
   "Not enough memory for the preload": "Nicht genug Speicher für das Preload",
   "Files are missing or not supported": "Dateien fehlen oder werden nicht unterstützt",
   "Needed": "Benötigt",
@@ -6542,7 +6537,7 @@ const DE = {
   ". The server passes them to this page, so they work while a page is open. Learn picks them up like a key.": ". Der Server gibt sie an diese Seite weiter, sie wirken also, solange eine Seite offen ist. Learn übernimmt sie wie eine Taste.",
   "+ Point": "+ Punkt",
   "+ Row": "+ Zeile",
-  ". The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.": ". Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Mode funktionieren sie, nur Lernen und Ändern sind gesperrt.",
+  ". The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.": ". Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Modus funktionieren sie, nur Lernen und Ändern sind gesperrt.",
   "29.97": "29,97",
   "29.97 DF": "29,97 DF",
   "<html lang=\"en\">": "<html lang=\"de-CH\">",
@@ -6655,7 +6650,7 @@ const DE = {
   "Player": "Player",
   "From": "Von",
   "To": "Bis",
-  "Show": "Anzeigen",
+  "Show": "Show",
   "Time": "Zeit",
   "Cue": "Cue",
   "Event": "Ereignis",
@@ -6729,8 +6724,8 @@ const DE = {
   "Exit fullscreen (Esc)": "Vollbild beenden (Esc)",
   "Export": "Exportieren",
   "Export show": "Show exportieren",
-  "Export is locked in Show mode": "Export ist im Show-Mode gesperrt",
-  "Loading is locked in Show mode": "Laden ist im Show-Mode gesperrt",
+  "Export is locked in Show mode": "Export ist im Show-Modus gesperrt",
+  "Loading is locked in Show mode": "Laden ist im Show-Modus gesperrt",
   "Structure: one JSON file with players, cues, banks and references to the audio files (name, size, checksum). No audio and no secrets.": "Struktur: eine JSON-Datei mit Playern, Cues, Bänken und Verweisen auf die Audiodateien (Name, Grösse, Prüfsumme). Kein Audio und keine Geheimnisse.",
   "Package: a ZIP file with the JSON and all audio files unchanged.": "Paket: eine ZIP-Datei mit der JSON-Datei und allen Audiodateien, unverändert.",
   "Structure (JSON)": "Struktur (JSON)",
@@ -6783,7 +6778,7 @@ const DE = {
   "A console asks for its list with its name:": "Eine Konsole fragt ihre Liste mit ihrem Namen ab:",
   "Ignore": "Ignorieren",
   "Import": "Importieren",
-  "Import is locked in Show mode": "Import ist im Show-Mode gesperrt",
+  "Import is locked in Show mode": "Import ist im Show-Modus gesperrt",
   "Import …": "Importieren …",
   "In Edit mode, cues, outputs and players can be changed. This should not happen during a show.": "Im Edit-Mode lassen sich Cues, Ausgänge und Player verändern. Während einer Show sollte das nicht passieren.",
   "In point": "In-Punkt",
@@ -6816,7 +6811,7 @@ const DE = {
   "Timecode start: HH:MM:SS:FF": "Timecode-Start: HH:MM:SS:FF",
   "Follows playback (start value plus position in the cue; cartwall: the pad that starts)": "Folgt der Wiedergabe (Startwert plus Position im Cue; Cartwall: die Kachel, die startet)",
   "Learn: click a control, then press a key or move a fader (Edit mode)": "Learn: ein Bedienelement anklicken, dann Taste oder Regler drücken (Edit-Mode)",
-  "Learning is locked in Show mode": "Lernen ist im Show-Mode gesperrt",
+  "Learning is locked in Show mode": "Lernen ist im Show-Modus gesperrt",
   "Length": "Länge",
   "Level": "Pegel",
   "Level off (−∞ dB)": "Pegel aus (−∞ dB)",
@@ -6834,7 +6829,7 @@ const DE = {
   "Live mute: the player is removed from the outputs but still audible here": "Live stumm: der Player ist nicht mehr auf den Ausgängen, aber hier weiter zu hören",
   "Load a show from a JSON file (Edit mode, nothing may be playing)": "Show aus JSON-Datei laden (Edit-Mode, nichts darf laufen)",
   "Load show": "Show laden",
-  "Locked in Show mode": "Im Show-Mode gesperrt",
+  "Locked in Show mode": "Im Show-Modus gesperrt",
   "Logarithmic": "Logarithmisch",
   "Auto-Continue: the next cue starts together with this one": "Auto-Continue: der nächste Cue startet zusammen mit diesem",
   "Auto-Follow: the next cue starts when this one has ended": "Auto-Follow: der nächste Cue startet, wenn dieser zu Ende ist",
@@ -6948,14 +6943,13 @@ const DE = {
   "Set the out point to the cursor": "Out-Punkt auf den Cursor setzen",
   "Set up timecode and LTC output": "Timecode und LTC-Ausgang einstellen",
   "Settings": "Einstellungen",
-  "Settings are locked in Show mode": "Einstellungen sind im Show-Mode gesperrt",
+  "Settings are locked in Show mode": "Einstellungen sind im Show-Modus gesperrt",
   "Should layers be positioned in the speaker ring (surround pan as in the audio mixer)? For example a stereo signal in the 5.1 player from back to front.": "Sollen Layer im Lautsprecherring positioniert werden (Surround-Pan wie im Audio-Mixer)? Zum Beispiel ein Stereo-Signal im 5.1-Player von hinten nach vorne.",
   "Should the file become another layer of this cue or replace the cue?": "Soll die Datei ein weiterer Layer dieses Cues werden oder den Cue ersetzen?",
   "Show layers": "Layer anzeigen",
   "Show loaded": "Show geladen",
-  "Show mode": "Show-Mode",
-  "Show mode: structure locked": "Show-Mode: Struktur gesperrt",
-  "Show or hide waveforms in the open cues": "Wellenformen in den geöffneten Cues anzeigen oder ausblenden",
+  "Show mode": "Show-Modus",
+  "Show mode: structure locked": "Show-Modus: Struktur gesperrt",
   "Show the played range": "Den gespielten Bereich zeigen",
   "Show the whole file": "Die ganze Datei zeigen",
   "Shrink": "Verkleinern",
@@ -7111,7 +7105,7 @@ const DE = {
   "Tracks": "Spuren",
   "UI text is English by default; German is a second language (dictionary DE, see \"i18n\").": "UI text is German (Swiss spelling, \"ss\" instead of \"ß\").",
   "Upload files (WAV, 48 kHz)": "Dateien hochladen (WAV, 48 kHz)",
-  "Upload is locked in Show mode": "Upload ist im Show-Mode gesperrt",
+  "Upload is locked in Show mode": "Upload ist im Show-Modus gesperrt",
   "Value": "Wert",
   "Waveform": "Wellenform",
   "Waveform / Edit": "Wellenform / Bearbeiten",

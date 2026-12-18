@@ -19,7 +19,6 @@ Ab 901 px Bildschirmbreite ist die Kopfzeile eine schmale Leiste links: der Name
 | <img src="icons/learn.svg" width="20" height="20" alt=""> Klaviatur | Learn | MIDI-Noten, Fader, RTP-MIDI, OSC-Nachrichten und Computertasten zuweisen: ein Bedienelement in der Oberfläche anklicken, dann eine Taste drücken oder einen Fader bewegen (Edit-Mode) |
 | <img src="icons/controls.svg" width="20" height="20" alt=""> Zahnrad | Steuerung | Sprache (EN oder DE), Liste der MIDI-, OSC- und Tastenzuweisungen, Anzeige der Netzwerk-Eingänge (RTP-MIDI, OSC), laufende Version (mit Kopieren-Knopf; auch beim Darüberfahren über «aPlay»), Import, Export |
 | Buch | Handbuch | Öffnet dieses Handbuch in einem neuen Browser-Tab, in der Sprache der Oberfläche. Die Seite steckt im Server, geht auch im Show-Modus hat ein Inhaltsverzeichnis in der Seitenleiste und eine Volltextsuche (Taste `/`; Eingabe und Umschalt+Eingabe springen zwischen den Treffern, Esc leert) und hat einen Link zum Download als Markdown. Für ein PDF im Browser *Drucken* und *Als PDF speichern* wählen (die Seite hat ein Drucklayout; eine PDF-Datei erzeugt der Build nicht) |
-| <img src="icons/waveform.svg" width="20" height="20" alt=""> Wellenform | Wellenform | Wellenformen in den offenen Cues ein- oder ausblenden (Show-Mode) |
 | <img src="icons/export.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach unten | Show exportieren | Die Show als JSON-Datei oder als ZIP-Paket mit Audio speichern |
 | <img src="icons/import.svg" width="20" height="20" alt=""> Dokument mit Pfeil nach oben | Show laden | Eine Show aus einer JSON-Datei oder einem ZIP-Paket laden (Edit-Mode, nichts darf spielen) |
 | <img src="icons/add-player.svg" width="20" height="20" alt=""> Plus im Kreis | Player | Einen Cue-List-Player, eine Cartwall oder einen Stream-Player anlegen |
@@ -81,7 +80,7 @@ Startet die Plattform den Player mit `PLAYERS_JSON` und ist keine Show gespeiche
 | Zahl | Position des Cues in der Liste |
 | Zweite graue Zeile | Anzahl Layer und die Ausgänge, auf die sie spielen |
 | <img src="icons/c-play.svg" width="16" height="16" alt=""> Play-Dreieck | Diesen Cue jetzt abspielen (ohne den Standby zu verschieben). Läuft der Cue oder ist er pausiert, ist es ein <img src="icons/c-stop.svg" width="16" height="16" alt=""> Stopp-Quadrat: ein Klick stoppt nur diesen Cue, die anderen laufen weiter |
-| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (der Wellenform-Editor sitzt direkt darin, kein zweites Fenster; ungespeicherte Änderungen bleiben bis «Save» oder «Revert» erhalten, beim Wechsel des Layers oder Schliessen wird vorher gefragt), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
+| <img src="icons/c-edit.svg" width="16" height="16" alt=""> Stift | (Nur im Edit-Modus; im Show-Modus ausgeblendet.) Das Cue-Popup öffnen: oben die Felder des Cues, darunter alle Layer. Der Layer, den man bearbeitet, ist gross (der Wellenform-Editor sitzt direkt darin, kein zweites Fenster; ungespeicherte Änderungen bleiben bis «Save» oder «Revert» erhalten, beim Wechsel des Layers oder Schliessen wird vorher gefragt), die anderen sind schmale Zeilen (Nummer oder Streifen anklicken, um einen zu bearbeiten). Layer an den sechs Punkten ziehen, um sie umzusortieren; «+ Layer» fügt einen hinzu. Änderungen werden sofort gespeichert, «Fertig» oder Esc schliesst. Das Popup füllt das Browserfenster und scrollt darin |
 | <img src="icons/c-wave.svg" width="16" height="16" alt=""> Wellenform / Bearbeiten | Den Wellenform-Editor des Layers öffnen: Bereich, Fades, Pegel, Level-Kurve, Normalisieren |
 | **Standby** (blau) | Der Cue, der mit dem nächsten Go startet |
 | **Läuft** (grün) | Der Cue spielt gerade. Die Füllung zeigt die Position |
@@ -214,7 +213,7 @@ Eine Datei aus der Mediathek auf eine Kachel ziehen, um sie zu füllen (Edit-Mod
 | Element | Bedeutung |
 | --- | --- |
 | Play / Stop | Den Stream starten oder stoppen. Stop ist rot, solange der Stream läuft |
-| Pegel | Pegel des Streams, im Show-Mode änderbar |
+| Pegel | Pegel des Streams, im Show-Modus änderbar |
 | Grüner Balken unter dem Status | Wie voll der Puffer ist |
 | Zwei dünne Balken | Pegel des Stream-Audios, links und rechts: der Beweis, dass Audio ankommt |
 | Status | Gestoppt, Verbindet, Puffert, Spielt, oder «Stream fehlt» mit dem Grund. Eine verlorene Verbindung baut sich von selbst wieder auf |

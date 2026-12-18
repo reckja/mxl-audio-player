@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+
+- **Show mode is cleaner.** In Show mode the pencil in the cue rows is hidden (only the play triangle stays), the cue popup with the waveform editor cannot be opened and is closed when you switch to Show, and the rail button «Waveform» is gone (cues show no waveforms in Show mode). Edit mode is unchanged. In German the mode switch now reads «Show» (it was «Anzeigen»); the filter button of the log dialog is called «Load» («Laden»).
+
 ## [0.9.0] - 2026-12-17
 
 ### Added
