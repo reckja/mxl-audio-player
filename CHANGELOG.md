@@ -4,6 +4,10 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Read-only view** (per browser). The new «Read-only» button in the menu (eye icon, German «Nur lesen») makes this browser only watch while the app is in Show mode: GO, transport, cue and pad buttons, Panic, levels, the monitor, the mode switch, the learned keys, MIDI and OSC do nothing, the controls are dimmed, a «READ-ONLY» badge (tap it to turn the option off) sits in the bar, and calls that change something are not sent at all. Positions, meters, times and the log stay live. In Edit mode the option has no effect, so it never locks you out of changing the structure. The setting lives in the browser (`localStorage`, default off). It is a convenience of the web page, not a lock: the server API is unchanged and other clients can still operate the players.
+
 ### Fixed
 
 - **The editor keys work in the cue popup.** Space (preview), the zoom keys, the marker key and Delete on a marker did nothing in the waveform editor inside the cue popup (they only worked in the old stand-alone editor window). Typing into the fields of the popup is unchanged.

@@ -631,6 +631,23 @@ mod tests {
     }
 
     #[test]
+    fn ui_has_the_read_only_view() {
+        // The option, the badge, the gates and the German texts are in the UI (the behaviour is checked in the browser).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "id=\"btnReadOnly\"",
+            "id=\"roBadge\"",
+            "body.ro #players",
+            "if (method !== 'GET' && RO.active())",
+            "if (RO.active()) return;   // Read-only view",
+            "Nur-Lesen-Ansicht",
+            "NUR LESEN",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn editor_keys_also_work_in_the_cue_popup() {
         // The editor inside the cue popup is no overlay itself: its keys must look at the overlay that contains it.
         let ui = include_str!("../web/index.html");
