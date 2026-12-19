@@ -635,8 +635,7 @@ mod tests {
         // The option, the badge, the gates and the German texts are in the UI (the behaviour is checked in the browser).
         let ui = include_str!("../web/index.html");
         for s in [
-            "id=\"btnReadOnly\"",
-            "id=\"roBadge\"",
+            "id=\"roPage\"",
             "body.ro #players",
             "if (method !== 'GET' && RO.active())",
             "if (RO.active()) return;   // Read-only view",
