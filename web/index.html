@@ -451,7 +451,8 @@ body.show .lgrip{visibility:hidden}
 @media (pointer:coarse){.lpop{--ctl:44px;--hit:44px}}
 .lpop button,.lpop select,.lpop input[type=text],.lpop input[type=number]{min-height:var(--ctl);font-size:var(--fs)}
 .lpop input[type=text],.lpop input[type=number],.lpop select{padding-left:8px;padding-right:8px}
-.lpop .lphead h2{font-size:var(--fs-l);font-weight:650}
+.lpop .lphead h2{font-size:var(--fs-l);font-weight:650;flex:1}
+.lpop .lphead [data-act=lpclose]{min-width:96px;margin-left:8px}
 .lpop .lpbody{gap:14px}
 .lpop .lpcue{padding:12px 14px;gap:12px}
 .lpop .lpcue .phead{align-items:flex-end;gap:12px}
@@ -763,16 +764,23 @@ body.cwfull #lib{z-index:5}
 .mgrp.sil .ml{color:var(--faint)}
 
 /* ---------- toasts, modal, drop veil ---------- */
-#toasts{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;width:min(560px,92vw)}
-.toast{background:var(--toast-bg);border:1px solid var(--line2);border-left:4px solid var(--edit);border-radius:var(--radius);padding:10px 14px;box-shadow:0 6px 24px var(--shadow);cursor:pointer}
+#toasts{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;gap:10px;z-index:60;width:min(680px,92vw)}
+.toast{display:flex;gap:12px;align-items:flex-start;min-width:min(360px,92vw);font-size:15px;line-height:1.45;background:var(--toast-bg);border:1px solid var(--line2);border-left:6px solid var(--edit);border-radius:var(--radius);padding:14px 18px;box-shadow:0 8px 30px var(--shadow);cursor:pointer}
+.toast .ti{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff;background:var(--edit);margin-top:1px}
+.toast.err .ti{background:var(--danger)}.toast.ok .ti{background:var(--run)}
+.toast .tb{flex:1;min-width:0}
+.toast .tt{display:block;font-weight:650;font-size:15px;margin-bottom:2px}
+.toast .tx{display:block;overflow-wrap:anywhere}
+.toast .tc{flex:none;color:var(--dim);font-size:18px;line-height:1;padding:2px 2px 0 6px}
 .toast.err{border-left-color:var(--danger);background:var(--toast-err-bg)}
 .toast.ok{border-left-color:var(--run)}
 .overlay{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;z-index:40;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(480px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
+.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(520px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
 .dialog.wide{width:min(760px,100%)}
 .dialog h2{margin:0;padding:16px 18px 8px;font-size:18px;flex:none}
 .dbody{padding:4px 18px 8px;overflow:auto;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
-.dbody p{margin:0;color:var(--dim);line-height:1.5}
+.dbody p{margin:0;color:var(--dim);line-height:1.5;font-size:15px}
+.derr::before{content:'!';position:absolute;left:12px;top:13px;width:22px;height:22px;border-radius:50%;background:var(--danger);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
 .pl-t{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .pl-t td{padding:3px 0}
 .pl-t td:last-child{text-align:right;padding-left:24px;font-weight:600}
@@ -781,7 +789,7 @@ body.cwfull #lib{z-index:5}
 .dbody ul.pl-l li{display:flex;justify-content:space-between;gap:16px}
 .dbody ul.pl-l li span:first-child{overflow-wrap:anywhere}
 .dbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
-.derr{flex:none;margin:6px 18px 0;padding:10px 12px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
+.derr{flex:none;margin:8px 18px 0;padding:14px 16px 14px 44px;position:relative;font-size:15px;line-height:1.45;font-weight:500;border-left-width:6px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 18px 16px;flex:none}
 .oplist{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 .oprow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
@@ -1273,13 +1281,19 @@ async function putMode(mode) {
 }
 
 function toast(msg, kind = 'info') {
+  const box = $('#toasts');
+  while (box.children.length >= 4) box.firstChild.remove();      // never a wall of messages
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
+  el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  const icon = kind === 'err' ? '!' : kind === 'ok' ? '✓' : 'i';
+  const title = kind === 'err' ? 'Error' : kind === 'ok' ? 'Done' : 'Notice';
+  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tx"></span></span>${kind === 'err' ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
+  $('.tx', el).textContent = msg;
   const kill = () => el.remove();
   el.onclick = kill;
-  $('#toasts').appendChild(el);
-  setTimeout(kill, kind === 'err' ? 9000 : 4000);
+  box.appendChild(el);
+  setTimeout(kill, kind === 'err' ? 60000 : 5000);               // an error stays until it is clicked (60 s at most)
 }
 
 /**
@@ -1299,7 +1313,10 @@ function modal({ title, html = '', buttons = [], cls = '' }) {
     m.close = v => { document.removeEventListener('keydown', onKey); root.remove(); res(v); };
     document.addEventListener('keydown', onKey);
   });
-  root.addEventListener('mousedown', e => { if (e.target === root) m.close(null); });
+  // a click beside the dialog closes it; the press AND the release must both be on the backdrop (a drag that ends there does not)
+  let down = false;
+  root.addEventListener('mousedown', e => { down = e.target === root; });
+  root.addEventListener('click', e => { if (down && e.target === root) m.close(null); down = false; });
   for (const b of buttons) {
     const el = document.createElement('button');
     el.textContent = b.label;
@@ -2193,6 +2210,9 @@ function popEl() {
       <button class="primary" data-act="lpclose" title="Close (Esc). Changes are saved at once.">Done</button></div>
     <div class="lpbody"></div></div>`;
   document.body.insertBefore(el, $('#modals'));
+  let bdDown = false;      // a click beside the popup closes it (asks first when the editor has unsaved changes); a drag that ends there does not
+  el.addEventListener('mousedown', e => { bdDown = e.target === el; });
+  el.addEventListener('click', e => { if (bdDown && e.target === el && !$('#modals').children.length) popConfirmLeave().then(ok => { if (ok) closePop(); }); bdDown = false; });
   el.addEventListener('click', onPlayerClick);
   el.addEventListener('change', onFieldChange);
   el.addEventListener('input', onFieldInput);
@@ -2317,7 +2337,14 @@ function closeInlineEd() {
 }
 const edDirty = () => !!(ui.pop && ui.pop.ed && ui.pop.ed.host.api && ui.pop.ed.host.api.dirty());
 async function popConfirmLeave() {
-  return !edDirty() || ask('Discard changes?', 'The waveform editor has changes that are not saved. Discard them?', 'Discard', 'danger');
+  if (!edDirty()) return true;
+  const api = ui.pop.ed.host.api;
+  const v = await modal({ title: 'Unsaved changes', cls: 'msg warn',
+    html: '<p>The waveform editor has changes that are not saved.</p><p>Save them, discard them, or go back to the editor?</p>',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', cls: 'danger' }, { label: 'Save', value: 'save', cls: 'primary' }] }).done;
+  if (v === 'discard') return true;
+  if (v === 'save') return await api.save();
+  return false;
 }
 
 /** A collapsible «Advanced» section for rarely used fields. Open when `force` (a field has a value that is not
@@ -5005,7 +5032,7 @@ async function openLayerEditor(t, host) {
     } }];
   const m = host ? inlineModal(host.el, { html, buttons: edButtons }) : modal({ title: 'Edit layer', html, cls: 'editor', buttons: edButtons });
   // a click beside the dialog must not throw the work away (Escape and "Cancel" still do)
-  m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
+  for (const ev of ['mousedown', 'click']) m.root.addEventListener(ev, e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
   const R = id => $('#' + id, m.root);
   // preview listening: the range with its fades and level, from the cursor if it sits inside
   const closeEd = m.close;
@@ -5663,6 +5690,13 @@ async function openLayerEditor(t, host) {
   if (host) {
     const base = JSON.stringify(collectUpd());
     host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base,
+      save: async () => {          // same as the Save button; true when written
+        if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return false; }
+        m.error('');
+        try { if (await saveLayerEdit(t, L0.file, collectUpd())) { clearTimeout(fetchT); m.close(true); return true; } }
+        catch (e) { m.error(e.message); }
+        return false;
+      },
       setOff: v => { E.off = clamp(v | 0, 0, 3600000); sync(); },
       refresh: () => sync(),
       outToMaster: () => { const w = mwNow(); if (!w || w.pos - E.inF < WF_MINLEN) return; setOut(w.pos); normMsg = ''; sync(); } };
@@ -7180,6 +7214,11 @@ const DE = {
   "Start on the next marker of the running cue": "Auf dem nächsten Marker des laufenden Cues starten",
   "Loudness: –": "Lautheit: –",
   "Discard changes?": "Änderungen verwerfen?",
+  "Unsaved changes": "Nicht gespeicherte Änderungen",
+  "The waveform editor has changes that are not saved.": "Der Wellenform-Editor hat nicht gespeicherte Änderungen.",
+  "Save them, discard them, or go back to the editor?": "Speichern, verwerfen oder zurück zum Editor?",
+  "Error": "Fehler",
+  "Notice": "Hinweis",
   "The waveform editor has changes that are not saved. Discard them?": "Der Wellenform-Editor hat nicht gespeicherte Änderungen. Verwerfen?",
   "Discard": "Verwerfen",
   "Revert": "Zurücksetzen",
