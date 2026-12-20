@@ -103,6 +103,15 @@ impl AppState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .fader_players();
+        let mut list = list;
+        list.extend(
+            self.session
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .fader_pads()
+                .into_iter()
+                .map(|(id, _, _, cfg)| (id, cfg)),
+        );
         self.faders.sync(list);
     }
 
@@ -110,6 +119,22 @@ impl AppState {
     pub fn fader_act(&self, id: &str, cfg: &crate::events::FaderCfg, open: bool) {
         use crate::events::{OnClose, OnOpen};
         use crate::session::Transport;
+        if let Some((player, bank, index)) = crate::session::parse_pad_fader_id(id) {
+            let result = {
+                let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+                s.set_source("fader");
+                if open {
+                    s.pad_fader_open(&player, bank, index, cfg)
+                } else {
+                    s.pad_fader_close(&player, bank, index, cfg)
+                }
+            };
+            if let Err(e) = result {
+                tracing::warn!("Fader Start of pad {id}: {e}");
+            }
+            self.publish_state();
+            return;
+        }
         let result = {
             let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
             s.set_source("fader");
@@ -130,7 +155,7 @@ impl AppState {
                 (false, Some(Transport::Playing)) => match cfg.on_close {
                     OnClose::Stop => s.stop(id),
                     OnClose::Pause => s.pause(id),
-                    OnClose::None => Ok(()),
+                    OnClose::None | OnClose::Fade => Ok(()),
                 },
                 (false, Some(Transport::Paused)) if cfg.on_close == OnClose::Stop => s.stop(id),
                 _ => Ok(()),

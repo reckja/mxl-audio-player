@@ -119,6 +119,10 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         )
         .route("/players/{id}/timecode/start", post(tc_start))
         .route("/players/{id}/timecode/stop", post(tc_stop))
+        .route(
+            "/players/{id}/pads/{bank}/{index}/fader-start",
+            put(put_pad_fader),
+        )
         .route("/players/{id}/pads/{bank}/{index}/press", post(press_pad))
         .route(
             "/players/{id}/pads/{bank}/{index}/release",
@@ -1609,20 +1613,50 @@ async fn put_fader(
     ok()
 }
 
-/// Fader Start of all players: setting and connection status.
+/// Fader Start of one cartwall pad {enabled, source, url, source_id, threshold, tsl_*, on_open: start | none,
+/// on_close: fade | stop | none (default fade)} (edit mode).
+async fn put_pad_fader(
+    State(app): Shared,
+    Path((id, bank, index)): Path<(String, usize, usize)>,
+    Json(v): Json<Value>,
+) -> Reply {
+    let has_close = v.get("on_close").is_some();
+    let mut cfg: crate::events::FaderCfg =
+        serde_json::from_value(v).map_err(|e| Error::Invalid(e.to_string()))?;
+    if !has_close {
+        cfg.on_close = crate::events::OnClose::Fade;
+    }
+    with_session(&app, |s| s.set_pad_fader(&id, bank, index, cfg))?;
+    ok()
+}
+
+/// Fader Start of all players and pads: setting and connection status.
 async fn get_faders(State(app): Shared) -> Json<Value> {
     let status = app.faders.status();
-    let list: Vec<Value> = {
+    let (list, pads): (Vec<Value>, Vec<Value>) = {
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
-        s.fader_players()
+        let players = s
+            .fader_players()
             .into_iter()
             .map(|(id, cfg)| {
                 let st = status.get(&id).cloned().unwrap_or_default();
                 json!({ "player": id, "config": cfg, "status": st })
             })
-            .collect()
+            .collect();
+        let pads = s
+            .fader_pads()
+            .into_iter()
+            .map(|(fid, bank, index, cfg)| {
+                let st = status.get(&fid).cloned().unwrap_or_default();
+                let player = crate::session::parse_pad_fader_id(&fid)
+                    .map(|p| p.0)
+                    .unwrap_or_default();
+                json!({ "player": player, "bank": bank, "index": index, "config": cfg, "status": st })
+            })
+            .collect();
+        (players, pads)
     };
-    Json(json!({ "players": list }))
+    Json(json!({ "players": list, "pads": pads }))
 }
 
 /// `?surface=<console name>`: only what this console may see.
@@ -2587,7 +2621,8 @@ async fn openapi() -> Json<Value> {
             "/api/v1/players/{id}/repeat": { "put": op("Repeat the cue list {on}: when the last cue is over (it ends on its own, or Go was pressed on it) the standby goes back to the first cue; nothing starts by itself unless Auto Continue is on too", true), "parameters": id },
             "/api/v1/players/{id}/auto-continue": { "put": op("Auto Continue of a cue-list player {on}: the cues follow each other by themselves (every cue set to `player` that ends on its own is followed by the next one); a cue set to `hold` stops the run", true), "parameters": id },
             "/api/v1/players/{id}/fader-start": { "put": op("Fader Start of a cue-list player over NMOS IS-07 {enabled, url: ws://…, source_id: uuid, on_open: start | go | none, on_close: stop | pause | none, threshold: number events open above it}; edit mode", true), "parameters": id },
-            "/api/v1/fader-start": { "get": op("Fader Start of the players that have it: setting and connection status {connected, open, error}", false) },
+            "/api/v1/players/{id}/pads/{bank}/{index}/fader-start": { "put": op("Fader Start of a cartwall pad over NMOS IS-07 or TSL tally {enabled, source: is07 | tsl, url, source_id, threshold, tsl_port, tsl_screen, tsl_index, tsl_lamp, tsl_colour, on_open: start | none, on_close: fade | stop | none (default fade)}; every fader open starts the pad (a new instance on top with retrigger overlay), a close fades out or stops the instances the fader started; edit mode", true), "parameters": id },
+            "/api/v1/fader-start": { "get": op("Fader Start of the players and pads that have it: setting and connection status {players: [{player, config, status}], pads: [{player, bank, index, config, status}]}; status is {connected, open, error}", false) },
             "/api/v1/players/{id}/panel": { "put": op("Offer the player to the control surface (Fairlight console) {enabled, label?: up to 24 characters, order?: position in the console list, surfaces?: names of the consoles that see it, empty = all}; edit mode", true), "parameters": id },
             "/api/v1/panel/players": { "get": op("The players offered to the control surface (query surface=<console name>: only that console's) in console order: id, name, label, kind, state, standby, repeat, cue_count, running", false) },
             "/api/v1/panel/players/{id}/cues": { "get": op("Cues (cue list) or pads (cartwall) of such a player with state idle | standby | playing | paused, position and length, for the console display; 404 when the player is not offered", false), "parameters": id },
@@ -2629,7 +2664,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/log/status": { "get": op("Size, files, entries, oldest and newest day of the as-run log, free space, `paused` (why it stopped writing) and `dropped`", false), "parameters": [] },
             "/api/v1/log/events": { "get": op("The last warnings and errors of the program, in memory {t, local, level, target, message}", false), "parameters": [] },
             "/api/v1/players/{id}/cues": { "put": op("Replace the cue list {cues:[{name,layers:[{file,output,gain,mute,in_frame,out_frame, routing?: [{file_ch, output, out_ch, gain_db}] (routing matrix over all outputs of the player, not together with channels/pan/balance)}]}]}", true), "parameters": id },
-            "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore,group,fade_in_ms,fade_out_ms}]}]}", true), "parameters": id },
+            "/api/v1/players/{id}/banks": { "put": op("Cartwall: replace banks {banks:[{name,rows,cols,pads:[{index,label,color,cue,mode:oneshot|loop|gate|toggle,retrigger:restart|stop|ignore|overlay,group,fade_in_ms,fade_out_ms,fader?}]}]}", true), "parameters": id },
             "/api/v1/players/{id}/stream": { "put": op("Stream player: set {url?,output?,gain?,buffer_ms?} (edit mode, not while it plays); go starts, stop stops", true), "parameters": id },
             "/api/v1/players/{id}/stream/level": { "put": op("Stream player: level {gain} 0 to 4, also while it plays and in show mode", true), "parameters": id },
             "/api/v1/players/{id}/pads/{bank}/{index}/press": { "post": op("Cartwall: press a pad", false) },
@@ -5482,6 +5517,82 @@ mod preload_api_tests {
             .starts_with("ws://"));
         call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
         let (st, _) = call(&app, "PUT", "/api/v1/players/p1/fader-start", cfg, None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_pad_fader_is_set_listed_and_applause_layers_on_every_open() {
+        let (app, _d) = app(None);
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/v1/players",
+            json!({"id":"w","name":"Wall","kind":"cartwall"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let banks = json!({"banks":[{"name":"A","rows":2,"cols":4,"pads":[
+            {"index":0,"label":"Applause","cue":{"name":"a","layers":[{"file":"long.wav","output":"main"}]},"retrigger":"overlay"},
+            {"index":1,"label":"Hit","cue":{"name":"h","layers":[{"file":"short.wav","output":"aux"}]}}]}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/w/banks", banks, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let id = "0f6b2f0a-6c3c-4f5e-8f55-1f6a1b2c3d4e";
+        let url = "/api/v1/players/w/pads/0/0/fader-start";
+        let bad = json!({"enabled": true, "url": "http://192.0.2.10/x", "source_id": id});
+        let (st, _) = call(&app, "PUT", url, bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let cfg = json!({"enabled": true, "url": "ws://192.0.2.10:3002/x", "source_id": id});
+        let (st, b) = call(&app, "PUT", url, cfg.clone(), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        // the same source on a second pad: one connection
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/w/pads/0/1/fader-start",
+            cfg.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/players/w/pads/0/7/fader-start",
+            cfg,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (_, l) = call(&app, "GET", "/api/v1/fader-start", Value::Null, None).await;
+        assert_eq!(l["players"], json!([]));
+        assert_eq!(l["pads"].as_array().unwrap().len(), 2);
+        assert_eq!(l["pads"][0]["player"], "w");
+        assert_eq!(
+            l["pads"][0]["config"]["on_close"], "fade",
+            "fade is the default"
+        );
+        let (_, state) = call(&app, "GET", "/api/v1/state", Value::Null, None).await;
+        assert_eq!(
+            state["players"][0]["banks"][0]["pads"][0]["fader"]["source_id"],
+            id
+        );
+        // every open of the fader starts a new instance on top
+        let c = app.session.lock().unwrap().fader_pads().remove(0).3;
+        for _ in 0..3 {
+            app.fader_act("pad:w:0:0", &c, true);
+        }
+        let n = |app: &Arc<AppState>| {
+            app.session.lock().unwrap().snapshot().players[0]
+                .active
+                .len()
+        };
+        assert_eq!(n(&app), 3);
+        app.fader_act("pad:w:0:0", &c, false);
+        assert_eq!(n(&app), 0, "the close fades out what the fader started");
+        // edit mode only
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(&app, "PUT", url, json!({"enabled": false}), None).await;
         assert_eq!(st, StatusCode::CONFLICT);
     }
 
