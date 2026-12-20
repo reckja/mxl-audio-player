@@ -8,6 +8,11 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Read-only view** (per browser, own page of one player). The own page `/player/<id>` gets a small «Read-only» button (eye icon, German «Nur lesen») in the corner: it makes this browser only watch while the app is in Show mode. GO, transport, cue and pad buttons, levels, the monitor, the learned keys, MIDI and OSC do nothing, the controls are dimmed, the button turns into a «READ-ONLY» badge (tap it to turn the option off), and calls that change something are not sent at all. Positions, meters and times stay live. In Edit mode the option has no effect. The setting lives in the browser (`localStorage`, default off). The main app is never affected and has no such option. It is a convenience of the web page, not a lock: the server API is unchanged and other clients can still operate the player.
 
+### Changed
+
+- **Cue popup: «Done» sits at the right edge and a click beside the popup closes it.** A click on the dimmed area left or right of the popup closes it like «Done»; if the waveform editor has unsaved changes, a dialog asks first (Save / Discard / Cancel, the same for Esc). Only a full click counts: a drag in the waveform that ends outside does not close it. Dialogs also close only on a full click on the backdrop.
+- **Messages are easier to read.** Toasts and dialog errors use 15 px text, more padding, a severity icon and a title (Error / Done / Notice); an error stays until you click it (60 s at most), at most four messages are shown at once.
+
 ### Fixed
 
 - **The editor keys work in the cue popup.** Space (preview), the zoom keys, the marker key and Delete on a marker did nothing in the waveform editor inside the cue popup (they only worked in the old stand-alone editor window). Typing into the fields of the popup is unchanged.

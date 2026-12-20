@@ -448,8 +448,93 @@ body.show .lgrip{visibility:hidden}
 .lpfields .gain{flex:1 1 260px;display:flex;gap:10px;align-items:center}
 .lpfields .gain input[type=range]{flex:1;height:36px;accent-color:var(--run)}
 .lpfields .dbn{font-size:13px;width:78px}
+/* cue popup, clear layout: one type scale, one control height, few boxes */
+.lpop{--fs-s:12px;--fs:13px;--fs-l:15px;--ctl:34px;--hit:34px}
+@media (pointer:coarse){.lpop{--ctl:44px;--hit:44px}}
+.lpop button,.lpop select,.lpop input[type=text],.lpop input[type=number]{min-height:var(--ctl);font-size:var(--fs)}
+.lpop input[type=text],.lpop input[type=number],.lpop select{padding-left:8px;padding-right:8px}
+.lpop .lphead h2{font-size:var(--fs-l);font-weight:650;flex:1}
+.lpop .lphead [data-act=lpclose]{min-width:96px;margin-left:8px}
+.lpop .lpbody{gap:14px}
+.lpop .lpcue{padding:12px 14px;gap:12px}
+.lpop .lpcue .phead{align-items:flex-end;gap:12px}
+.lpop .lpcue .phead label{flex-direction:column;align-items:stretch;gap:4px;font-size:var(--fs-s);color:var(--dim)}
+.lpop .lpcue .phead label input{font-size:var(--fs);color:var(--text)}
+.lpop .lpcue .phead .danger{flex:none}
+.lpop .lpcue .pafter{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;padding:0}
+.lpop .lpcue .pafter label{flex:0 1 230px}
+.lpop .lpcue .pafter label{flex-direction:column;align-items:stretch;gap:4px;font-size:var(--fs-s)}
+.lpop .lpcue .pafter label select,.lpop .lpcue .pafter label input[type=number]{width:100%;font-size:var(--fs);color:var(--text)}
+.lpop .lpcue .pafter label:has(input[type=checkbox]){flex:none;flex-direction:row;align-items:center;gap:8px;min-height:var(--ctl);font-size:var(--fs);color:var(--text)}
+.lpop .lpcue .pafter input[type=checkbox]{width:18px;height:18px;margin:0}
+/* layer rows */
+.lpop .lpl{padding:10px 12px}
+.lpop .lpl .lprow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.lpop .lpl .lfile{flex:1.2 1 170px}
+.lpop .lpl .lout{flex:1 1 150px}
+.lpop .lpl .lstrip{flex:2 1 130px}
+.lpop .lpl .lgain{flex:1.4 1 150px}
+.lpop .lpl .ldly{font-size:var(--fs-s)}
+.lpop .lpl .ldly input{width:76px}
+.lpop .lpl .ltag{font-size:var(--fs-s)}
+.lpop .lpl .lbtns{display:flex;gap:6px;margin-left:auto;flex:none}
+.lpop .lpl .lstrip .wfthumb{height:30px}
+.lpop .lpl .lnum{min-width:var(--ctl);padding:0}
+.lpop .lpl.big{padding:12px 14px}
+.lpop .lpl.big .lpbig{gap:12px;margin-top:12px}
+.lpop .lpfields{gap:8px 14px;font-size:var(--fs-s)}
+.lpop .lpfields:empty{display:none}
+.lpop .lpfields .rng{font-size:var(--fs-s)}
+.lpop .lpfields .rng input{min-height:var(--ctl)}
+.lpop .lpbig .bigwf{height:clamp(120px,30dvh,340px)}
+.lpop .lmw{font-size:var(--fs-s)}
+/* waveform editor inside the popup */
+.lpop .editor.inline .dbody{gap:12px}
+.lpop .edhead{font-size:var(--fs-s);gap:6px 14px;align-items:baseline}
+.lpop .edhead b{font-size:var(--fs-l)}
+.lpop .edtools{gap:8px;align-items:center}
+.lpop .edtools .grp{display:flex;gap:4px;align-items:center}
+.lpop .edtools .sep{width:1px;align-self:stretch;min-height:22px;background:var(--line2);margin:0 4px}
+.lpop .edtools .spacer{flex:1 1 0}
+.lpop .edtools .edright{gap:10px}
+.lpop .edtools button{min-height:var(--ctl);padding:0 12px;font-size:var(--fs)}
+.lpop .edtools button.icon{padding:0}
+.lpop .edtools label.chk{min-height:var(--ctl);font-size:var(--fs-s);color:var(--dim);gap:6px}
+.lpop .edtools .small{font-size:var(--fs-s)}
+.lpop .edtools input[type=checkbox]{width:16px;height:16px;margin:0}
+.edfoot{display:flex;align-items:center;gap:10px;margin-top:-6px;font-size:var(--fs-s);color:var(--dim)}
+.edfoot .cur{font-size:var(--fs-s)}
+.edfoot .spacer{flex:1}
+.edhelp{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1px solid var(--line2);border-radius:50%;font-size:var(--fs-s);cursor:help;color:var(--dim)}
+.edhelp:hover,.edhelp:focus-visible{color:var(--text);border-color:var(--dim)}
+.lpop .edsets{display:flex;flex-wrap:wrap;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius);background:var(--cues-bg)}
+.lpop .edsec{flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;background:none;margin:0 -1px -1px 0}
+.lpop .edsec h4,.lpop .edbox h4{margin:0;font-size:var(--fs-s);letter-spacing:0;text-transform:none;font-weight:650;color:var(--dim)}
+.lpop .edsec label,.lpop .edbox label{font-size:var(--fs-s)}
+.lpop .edsec .frow3{gap:8px}
+.lpop .edsec .frow3.two{grid-template-columns:1fr 1fr}
+.lpop .edsec input[type=text],.lpop .edsec input[type=number],.lpop .edsec select{width:100%;min-width:0;font-size:var(--fs)}
+.lpop .edsec .row{gap:10px;flex-wrap:nowrap}
+.lpop .edsec .row input[type=range]{height:var(--ctl);min-width:60px}
+.lpop .edsec .row .num{width:76px;flex:none}
+.lpop .edsec label.chk{flex:none;min-height:var(--ctl);font-size:var(--fs);color:var(--text)}
+.lpop .edsec input[type=checkbox]{width:18px;height:18px;margin:0}
+.lpop .edsec .mono.ro{min-height:var(--ctl);font-size:var(--fs)}
+.lpop .edsec button{width:100%}
+.lpop .edsec .lvl{height:8px}
+.lpop .edsec .lvlt{font-size:var(--fs-s)}
+.lpop .edadv{border:1px solid var(--line);border-radius:var(--radius);background:var(--cues-bg);padding:0 14px}
+.lpop .edadv>summary{padding:10px 0;font-size:var(--fs);font-weight:600;color:var(--text);display:flex;gap:6px;align-items:baseline}
+.lpop .edadv>summary .edcnt{color:var(--dim);font-weight:400}
+.lpop .edadv[open]>summary{border-bottom:1px solid var(--line);margin-bottom:12px}
+.lpop .edadv .edbox{border:0;background:none;padding:0 0 12px}
+.lpop .edadv .gridrow{gap:10px 12px}
+.lpop .edwarn div{font-size:var(--fs)}
+.lpop .editor.inline .dbtns{position:sticky;bottom:0;z-index:2;background:var(--panel2);border-top:1px solid var(--line);box-shadow:0 -8px 10px -8px rgba(0,0,0,.25);padding:10px 0 0;margin-top:4px}
+.lpop .editor.inline .dbtns button{min-width:96px}
 @media (max-width:700px){
   .lpop{padding:0;align-items:stretch}
+  .lpop .edtools .sep{display:none}
   .lpop .lpdlg{width:100%;height:100vh;height:100dvh;border-radius:0;border-width:0}
   .lphead{padding:10px 12px}
   .lpbody{padding:10px 12px 14px}
@@ -681,16 +766,23 @@ body.cwfull #lib{z-index:5}
 .mgrp.sil .ml{color:var(--faint)}
 
 /* ---------- toasts, modal, drop veil ---------- */
-#toasts{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;width:min(560px,92vw)}
-.toast{background:var(--toast-bg);border:1px solid var(--line2);border-left:4px solid var(--edit);border-radius:var(--radius);padding:10px 14px;box-shadow:0 6px 24px var(--shadow);cursor:pointer}
+#toasts{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;gap:10px;z-index:60;width:min(680px,92vw)}
+.toast{display:flex;gap:12px;align-items:flex-start;min-width:min(360px,92vw);font-size:15px;line-height:1.45;background:var(--toast-bg);border:1px solid var(--line2);border-left:6px solid var(--edit);border-radius:var(--radius);padding:14px 18px;box-shadow:0 8px 30px var(--shadow);cursor:pointer}
+.toast .ti{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff;background:var(--edit);margin-top:1px}
+.toast.err .ti{background:var(--danger)}.toast.ok .ti{background:var(--run)}
+.toast .tb{flex:1;min-width:0}
+.toast .tt{display:block;font-weight:650;font-size:15px;margin-bottom:2px}
+.toast .tx{display:block;overflow-wrap:anywhere}
+.toast .tc{flex:none;color:var(--dim);font-size:18px;line-height:1;padding:2px 2px 0 6px}
 .toast.err{border-left-color:var(--danger);background:var(--toast-err-bg)}
 .toast.ok{border-left-color:var(--run)}
 .overlay{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;z-index:40;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(480px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
+.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(520px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
 .dialog.wide{width:min(760px,100%)}
 .dialog h2{margin:0;padding:16px 18px 8px;font-size:18px;flex:none}
 .dbody{padding:4px 18px 8px;overflow:auto;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
-.dbody p{margin:0;color:var(--dim);line-height:1.5}
+.dbody p{margin:0;color:var(--dim);line-height:1.5;font-size:15px}
+.derr::before{content:'!';position:absolute;left:12px;top:13px;width:22px;height:22px;border-radius:50%;background:var(--danger);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
 .pl-t{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .pl-t td{padding:3px 0}
 .pl-t td:last-child{text-align:right;padding-left:24px;font-weight:600}
@@ -699,7 +791,7 @@ body.cwfull #lib{z-index:5}
 .dbody ul.pl-l li{display:flex;justify-content:space-between;gap:16px}
 .dbody ul.pl-l li span:first-child{overflow-wrap:anywhere}
 .dbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
-.derr{flex:none;margin:6px 18px 0;padding:10px 12px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
+.derr{flex:none;margin:8px 18px 0;padding:14px 16px 14px 44px;position:relative;font-size:15px;line-height:1.45;font-weight:500;border-left-width:6px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 18px 16px;flex:none}
 .oplist{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 .oprow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
@@ -1190,13 +1282,19 @@ async function putMode(mode) {
 }
 
 function toast(msg, kind = 'info') {
+  const box = $('#toasts');
+  while (box.children.length >= 4) box.firstChild.remove();      // never a wall of messages
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
+  el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  const icon = kind === 'err' ? '!' : kind === 'ok' ? '✓' : 'i';
+  const title = kind === 'err' ? 'Error' : kind === 'ok' ? 'Done' : 'Notice';
+  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tx"></span></span>${kind === 'err' ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
+  $('.tx', el).textContent = msg;
   const kill = () => el.remove();
   el.onclick = kill;
-  $('#toasts').appendChild(el);
-  setTimeout(kill, kind === 'err' ? 9000 : 4000);
+  box.appendChild(el);
+  setTimeout(kill, kind === 'err' ? 60000 : 5000);               // an error stays until it is clicked (60 s at most)
 }
 
 /**
@@ -1216,7 +1314,10 @@ function modal({ title, html = '', buttons = [], cls = '' }) {
     m.close = v => { document.removeEventListener('keydown', onKey); root.remove(); res(v); };
     document.addEventListener('keydown', onKey);
   });
-  root.addEventListener('mousedown', e => { if (e.target === root) m.close(null); });
+  // a click beside the dialog closes it; the press AND the release must both be on the backdrop (a drag that ends there does not)
+  let down = false;
+  root.addEventListener('mousedown', e => { down = e.target === root; });
+  root.addEventListener('click', e => { if (down && e.target === root) m.close(null); down = false; });
   for (const b of buttons) {
     const el = document.createElement('button');
     el.textContent = b.label;
@@ -2110,6 +2211,9 @@ function popEl() {
       <button class="primary" data-act="lpclose" title="Close (Esc). Changes are saved at once.">Done</button></div>
     <div class="lpbody"></div></div>`;
   document.body.insertBefore(el, $('#modals'));
+  let bdDown = false;      // a click beside the popup closes it (asks first when the editor has unsaved changes); a drag that ends there does not
+  el.addEventListener('mousedown', e => { bdDown = e.target === el; });
+  el.addEventListener('click', e => { if (bdDown && e.target === el && !$('#modals').children.length) popConfirmLeave().then(ok => { if (ok) closePop(); }); bdDown = false; });
   el.addEventListener('click', onPlayerClick);
   el.addEventListener('change', onFieldChange);
   el.addEventListener('input', onFieldInput);
@@ -2234,7 +2338,14 @@ function closeInlineEd() {
 }
 const edDirty = () => !!(ui.pop && ui.pop.ed && ui.pop.ed.host.api && ui.pop.ed.host.api.dirty());
 async function popConfirmLeave() {
-  return !edDirty() || ask('Discard changes?', 'The waveform editor has changes that are not saved. Discard them?', 'Discard', 'danger');
+  if (!edDirty()) return true;
+  const api = ui.pop.ed.host.api;
+  const v = await modal({ title: 'Unsaved changes', cls: 'msg warn',
+    html: '<p>The waveform editor has changes that are not saved.</p><p>Save them, discard them, or go back to the editor?</p>',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', cls: 'danger' }, { label: 'Save', value: 'save', cls: 'primary' }] }).done;
+  if (v === 'discard') return true;
+  if (v === 'save') return await api.save();
+  return false;
 }
 
 /** A collapsible «Advanced» section for rarely used fields. Open when `force` (a field has a value that is not
@@ -2254,22 +2365,7 @@ function lpLayerHtml(p, l, j, big, inl) {
   if (!files.includes(l.file)) files.unshift(l.file);
   const nch = l.channels ? l.channels.length : f ? f.channels : 0;
   const tag = l.channels ? `ch ${fmtChans(l.channels)}` : f ? `${f.channels} ch` : '';
-  const row = `<div class="lprow">
-      <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
-      <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ''}
-      <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-      <label class="ldly" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)">Delay <input type="number" class="lock num mono" data-f="offset" min="0" max="3600000" step="10" value="${l.offset_ms | 0}" aria-label="Start delay in ms"> ms</label>
-      <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
-      ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
-      ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
-        : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
-      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
-      <button class="mute" data-act="mute" title="Mute this layer">Mute</button>
-      <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
-      ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}
-    </div>`;
-  const more = big ? `<div class="lpbig">
-      ${inl ? '<div class="lped-slot"></div>' : `<div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
+  const fieldsHtml = big ? `
       <div class="lpfields">
         ${inl ? '' : `<button class="edit-only wfbtn" data-act="editlayer" title="Range, fades, level and normalize">${ic('wave')} Waveform / Edit</button>
         <div class="rng lock">In <input type="number" step="0.001" min="0" data-f="in" placeholder="0" value="${l.in_frame ? l.in_frame / SR : ''}"> s
@@ -2280,7 +2376,26 @@ function lpLayerHtml(p, l, j, big, inl) {
         ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
         <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
         ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
-      </div>${l.routing && f ? rtListHtml(p, l, f) : ''}</div>` : ``;
+      </div>` : '';
+  const row = `<div class="lprow">
+      <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
+      <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ''}
+      <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <label class="ldly" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)">Delay <input type="number" class="lock num mono" data-f="offset" min="0" max="3600000" step="10" value="${l.offset_ms | 0}" aria-label="Start delay in ms"> ms</label>
+      <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
+      ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
+      ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
+        : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
+      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
+      ${fieldsHtml}
+      <span class="lbtns"><button class="mute" data-act="mute" title="Mute this layer">Mute</button>
+      <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
+      ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}</span>
+    </div>`;
+  const more = big ? `<div class="lpbig">
+${l.routing && f ? rtListHtml(p, l, f) : ''}
+      ${inl ? '<div class="lped-slot"></div>' : `<div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
+    </div>` : ``;
   const cueNow = ui.pop && p.cues[ui.pop.i], mwH = mwHtml(cueNow ? masterOver(cueNow, j, ownRange(l)) : null);
   return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}<div class="lmw" data-lmw role="status"${mwH ? '' : ' hidden'}>${mwH}</div>${more}</div>`;
 }
@@ -4853,20 +4968,39 @@ async function openLayerEditor(t, host) {
     <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
     <div class="edtools">
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
-        <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div>
+        <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div><span class="sep"></span>
       <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
-      <div class="grp"><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div>
+      <div class="grp"><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div><span class="sep"></span>
       <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
-      <span class="cur mono" id="edCur">Cursor: click on the waveform</span>
       <span class="spacer"></span>
-      <button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
+      <div class="grp edright"><button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
       <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp"> Compensate delay <span class="small mono" id="edLat"></span></label>
-      <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button>
+      <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button></div>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
-    <p class="small" style="margin:0;color:var(--dim);font-size:12px">Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.</p>
-    <div class="edbox gridbox"><h4>Beat grid (for steady recorded music, not live music)</h4>
+    <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.">?</span></div>
+    <div class="edsets">
+      <section class="edsec edbox"><h4>Range (the file stays unchanged)</h4>
+        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
+          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out point"></label>
+          <label>Length<span class="mono ro" id="edLen"></span></label></div>
+        <div class="frow3 two"><label title="The layer starts this long after the start of the cue (silence in front of it)">Start delay (ms)<input type="number" id="edOff" min="0" max="3600000" step="10"></label>
+          <label>&nbsp;<button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split at cursor</button></label></div>
+        <div class="lmw" id="edMW" role="status" hidden></div>
+        </section>
+      <section class="edsec edbox"><h4>Fades and curve</h4>
+        <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
+          <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
+          <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></section>
+      <section class="edsec edbox"><h4>Level</h4>
+        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Level"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Level in dB"><span class="mono">dB</span>
+          <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
+        <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
+        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div><div class="lvlt"><span id="edLvlL"></span></div></section>
+    </div>
+    <div class="edwarn" id="edWarn"></div>
+    <details class="adv edadv" data-adv="ed-grid"><summary>Beat grid (for steady recorded music, not live music)</summary><div class="edbox gridbox">
       <div class="gridrow">
         <label>Tempo (bpm)<input type="number" id="edBpm" min="20" max="400" step="0.1" aria-label="Tempo in beats per minute"></label>
         <button id="edTap" title="Tap the beat: the tempo is the average of your taps">Tap</button>
@@ -4878,34 +5012,15 @@ async function openLayerEditor(t, host) {
         <button id="edGridDel" title="Remove the beat grid of this file">Remove grid</button>
       </div>
       <p class="small" id="edGridMsg" style="margin:4px 0 0;color:var(--dim)">No beat grid. Enter the tempo, tap it, or let «Detect» estimate it. Cues can then start on the next beat or bar of this file.</p>
-    </div>
-    <div class="edbox mkbox"><h4>Markers of the file (only to look at and jump to)</h4><div id="edMkList" class="mklist"></div><p class="small" id="edMkNone" style="margin:0;color:var(--dim)">No markers. Click on the waveform, then «Marker» or the key M.</p></div>
-    <div class="edgrid"><div class="edcol">
-      <div class="edbox"><h4>Range (the file stays unchanged)</h4>
-        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
-          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out point"></label>
-          <label>Length<span class="mono ro" id="edLen"></span></label></div>
-        <div class="frow3"><label title="The layer starts this long after the start of the cue (silence in front of it)">Start delay (ms)<input type="number" id="edOff" min="0" max="3600000" step="10"></label>
-          <label>&nbsp;<button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split at cursor</button></label></div>
-        <div class="lmw" id="edMW" role="status" hidden></div>
-        </div>
-      <div class="edbox"><h4>Fades and curve</h4>
-        <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
-          <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
-          <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></div>
-      <div class="edbox"><h4>Level</h4>
-        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Level"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Level in dB"><span class="mono">dB</span>
-          <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
-        <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
-        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div><div class="lvlt"><span id="edLvlL"></span></div></div></div>
-      <div class="edcol"><div class="edbox"><h4>Normalize</h4>
+    </div></details>
+    <details class="adv edadv" data-adv="ed-mk"><summary>Markers of the file (only to look at and jump to)<span class="edcnt" id="edMkCnt"></span></summary><div class="edbox mkbox"><div id="edMkList" class="mklist"></div><p class="small" id="edMkNone" style="margin:0;color:var(--dim)">No markers. Click on the waveform, then «Marker» or the key M.</p></div></details>
+    <details class="adv edadv" data-adv="ed-norm"><summary>Normalize</summary><div class="edbox">
         <div class="row"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
           <label>Value<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
           <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
         <div class="small mono" id="edNPrev"></div>
         <div class="row"><button id="edNApply" class="primary">Apply level</button></div>
-        <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div>
-    <div class="edwarn" id="edWarn"></div></div></div>`;
+        <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div></details>`;
 
   const edButtons = [
     { label: host ? 'Revert' : 'Cancel', value: false },
@@ -4918,7 +5033,7 @@ async function openLayerEditor(t, host) {
     } }];
   const m = host ? inlineModal(host.el, { html, buttons: edButtons }) : modal({ title: 'Edit layer', html, cls: 'editor', buttons: edButtons });
   // a click beside the dialog must not throw the work away (Escape and "Cancel" still do)
-  m.root.addEventListener('mousedown', e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
+  for (const ev of ['mousedown', 'click']) m.root.addEventListener(ev, e => { if (e.target === m.root) e.stopImmediatePropagation(); }, true);
   const R = id => $('#' + id, m.root);
   // preview listening: the range with its fades and level, from the cursor if it sits inside
   const closeEd = m.close;
@@ -5430,6 +5545,7 @@ async function openLayerEditor(t, host) {
       <input data-n="${i}" value="${esc(k.name)}" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Marker name">
       <button data-x="${i}" class="icon" title="Delete this marker" aria-label="Delete marker">✕</button></div>`).join('');
     R('edMkNone').hidden = E.mk.length > 0;
+    { const c = R('edMkCnt'); if (c) c.textContent = E.mk.length ? ' (' + E.mk.length + ')' : ''; }
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
     gridUi();
     redraw();
@@ -5575,6 +5691,13 @@ async function openLayerEditor(t, host) {
   if (host) {
     const base = JSON.stringify(collectUpd());
     host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base,
+      save: async () => {          // same as the Save button; true when written
+        if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return false; }
+        m.error('');
+        try { if (await saveLayerEdit(t, L0.file, collectUpd())) { clearTimeout(fetchT); m.close(true); return true; } }
+        catch (e) { m.error(e.message); }
+        return false;
+      },
       setOff: v => { E.off = clamp(v | 0, 0, 3600000); sync(); },
       refresh: () => sync(),
       outToMaster: () => { const w = mwNow(); if (!w || w.pos - E.inF < WF_MINLEN) return; setOut(w.pos); normMsg = ''; sync(); } };
@@ -7091,6 +7214,11 @@ const DE = {
   "Start on the next marker of the running cue": "Auf dem nächsten Marker des laufenden Cues starten",
   "Loudness: –": "Lautheit: –",
   "Discard changes?": "Änderungen verwerfen?",
+  "Unsaved changes": "Nicht gespeicherte Änderungen",
+  "The waveform editor has changes that are not saved.": "Der Wellenform-Editor hat nicht gespeicherte Änderungen.",
+  "Save them, discard them, or go back to the editor?": "Speichern, verwerfen oder zurück zum Editor?",
+  "Error": "Fehler",
+  "Notice": "Hinweis",
   "The waveform editor has changes that are not saved. Discard them?": "Der Wellenform-Editor hat nicht gespeicherte Änderungen. Verwerfen?",
   "Discard": "Verwerfen",
   "Revert": "Zurücksetzen",
