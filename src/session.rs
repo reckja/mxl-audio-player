@@ -624,6 +624,9 @@ pub enum Retrigger {
     Restart,
     Stop,
     Ignore,
+    /// Every press starts a new instance on top of the running ones (applause); up to
+    /// `MAX_PAD_INSTANCES`, then the oldest fades out. A toggle pad still toggles.
+    Overlay,
 }
 
 /// One pad of a cartwall bank.
@@ -647,6 +650,23 @@ pub struct PadDef {
     pub fade_in_ms: u32,
     #[serde(default = "default_fade_out_ms")]
     pub fade_out_ms: u32,
+    /// Fader Start of this pad: it follows a mixer fader (NMOS IS-07 or TSL tally).
+    #[serde(default, skip_serializing_if = "crate::events::FaderCfg::is_default")]
+    pub fader: crate::events::FaderCfg,
+}
+
+/// The id of a pad as a follower of the Fader Start hub: `pad:<player>:<bank>:<index>`.
+pub fn pad_fader_id(player: &str, bank: usize, index: usize) -> String {
+    format!("pad:{player}:{bank}:{index}")
+}
+
+/// Player, bank and pad index of a follower id made by [`pad_fader_id`].
+pub fn parse_pad_fader_id(id: &str) -> Option<(String, usize, usize)> {
+    let rest = id.strip_prefix("pad:")?;
+    let mut it = rest.rsplitn(3, ':');
+    let index = it.next()?.parse().ok()?;
+    let bank = it.next()?.parse().ok()?;
+    Some((it.next()?.to_string(), bank, index))
 }
 
 fn default_fade_out_ms() -> u32 {
@@ -665,6 +685,8 @@ pub const MAX_BANKS: usize = 16;
 pub const MAX_FADE_MS: u32 = 10_000;
 /// Restarting a pad cuts the old run with this short fade.
 const RESTART_FADE_SAMPLES: u32 = 240;
+/// A pad set to «Overlay» plays at most this many instances at once; then the oldest fades out.
+pub const MAX_PAD_INSTANCES: usize = 16;
 
 struct Active {
     voice: u64,
@@ -677,6 +699,8 @@ struct Active {
     /// The engine reported a fade-out on the voice (a hand-over): when it ends it does not start the
     /// next cue by itself, the cue that took over does.
     faded: bool,
+    /// Started by the Fader Start of its pad (a fader close ends only these).
+    by_fader: bool,
 }
 
 /// Whether a control surface (the Fairlight console) can see and operate this player, and how it is labelled.
@@ -2104,7 +2128,7 @@ impl Session {
                 "Fader Start is for cue-list players".into(),
             ));
         }
-        let cfg = cfg.checked().map_err(Error::Invalid)?;
+        let cfg = cfg.checked_for_player().map_err(Error::Invalid)?;
         self.player_mut(id)?.fader = cfg;
         Ok(())
     }
@@ -3028,6 +3052,7 @@ impl Session {
             since: Instant::now(),
             length,
             faded: false,
+            by_fader: false,
         });
         if def.after == After::Continue && index + 1 < p.cues.len() {
             let due = Instant::now() + Duration::from_millis(u64::from(def.after_wait_ms));
@@ -3417,6 +3442,12 @@ impl Session {
             ));
         }
         Self::check_banks(&banks)?;
+        let mut banks = banks;
+        for pad in banks.iter_mut().flat_map(|b| b.pads.iter_mut()) {
+            pad.fader = std::mem::take(&mut pad.fader)
+                .checked_for_pad()
+                .map_err(Error::Invalid)?;
+        }
         let cues: Vec<CueDef> = banks
             .iter()
             .flat_map(|b| b.pads.iter().map(|p| p.cue.clone()))
@@ -3471,14 +3502,34 @@ impl Session {
 
     /// A pad is pressed. Returns the voice when something started.
     pub fn press(&mut self, id: &str, bank: usize, index: usize) -> Result<Option<u64>, Error> {
+        self.press_by(id, bank, index, false)
+    }
+
+    /// A pad starts: by a press (`by_fader` false) or because its fader opened. A fader that opens
+    /// never toggles or stops a running pad.
+    fn press_by(
+        &mut self,
+        id: &str,
+        bank: usize,
+        index: usize,
+        by_fader: bool,
+    ) -> Result<Option<u64>, Error> {
         let pad = self.pad(id, bank, index)?;
         let key = Some((bank, index));
         let out_samples = pad.fade_out_ms.saturating_mul(48);
-        let running = self.player(id)?.active.iter().any(|a| a.pad == key);
-        if running {
+        let instances = self
+            .player(id)?
+            .active
+            .iter()
+            .filter(|a| a.pad == key)
+            .count();
+        if instances > 0 {
             let end = |s: &mut Self| s.fade_where(id, out_samples, |a| a.pad == key);
             match (pad.mode, pad.retrigger) {
                 (PadMode::Toggle, _) | (_, Retrigger::Stop) => {
+                    if by_fader {
+                        return Ok(None);
+                    }
                     end(self)?;
                     self.log_cue("stop", id, 0, key);
                     return Ok(None);
@@ -3486,6 +3537,20 @@ impl Session {
                 (_, Retrigger::Ignore) => return Ok(None),
                 (_, Retrigger::Restart) => {
                     self.fade_where(id, RESTART_FADE_SAMPLES, |a| a.pad == key)?;
+                }
+                (_, Retrigger::Overlay) => {
+                    if instances >= MAX_PAD_INSTANCES {
+                        // the oldest instance goes (they are kept in the order they started)
+                        if let Some(oldest) = self
+                            .player(id)?
+                            .active
+                            .iter()
+                            .find(|a| a.pad == key)
+                            .map(|a| a.voice)
+                        {
+                            self.fade_where(id, RESTART_FADE_SAMPLES, |a| a.voice == oldest)?;
+                        }
+                    }
                 }
             }
         }
@@ -3530,9 +3595,95 @@ impl Session {
             since: Instant::now(),
             length,
             faded: false,
+            by_fader,
         });
         self.log_cue("start", id, 0, key);
         Ok(Some(voice))
+    }
+
+    /// The fader of a pad opened: start it (a new instance on top when the pad overlays).
+    pub fn pad_fader_open(
+        &mut self,
+        id: &str,
+        bank: usize,
+        index: usize,
+        cfg: &crate::events::FaderCfg,
+    ) -> Result<(), Error> {
+        if cfg.on_open == crate::events::OnOpen::None || self.pad(id, bank, index).is_err() {
+            return Ok(());
+        }
+        self.press_by(id, bank, index, true).map(|_| ())
+    }
+
+    /// The fader of a pad closed: the instances it started fade out (or stop); a pad started by hand
+    /// keeps playing.
+    pub fn pad_fader_close(
+        &mut self,
+        id: &str,
+        bank: usize,
+        index: usize,
+        cfg: &crate::events::FaderCfg,
+    ) -> Result<(), Error> {
+        use crate::events::OnClose;
+        let Ok(pad) = self.pad(id, bank, index) else {
+            return Ok(());
+        };
+        let samples = match cfg.on_close {
+            OnClose::Fade => pad.fade_out_ms.saturating_mul(48),
+            OnClose::Stop => RESTART_FADE_SAMPLES,
+            _ => return Ok(()),
+        };
+        let key = Some((bank, index));
+        let was = self
+            .player(id)?
+            .active
+            .iter()
+            .any(|a| a.pad == key && a.by_fader);
+        self.fade_where(id, samples, |a| a.pad == key && a.by_fader)?;
+        if was {
+            self.log_cue("stop", id, 0, key);
+        }
+        Ok(())
+    }
+
+    /// Fader Start of one pad (edit mode, nothing playing).
+    pub fn set_pad_fader(
+        &mut self,
+        id: &str,
+        bank: usize,
+        index: usize,
+        cfg: crate::events::FaderCfg,
+    ) -> Result<(), Error> {
+        self.need_edit()?;
+        let cfg = cfg.checked_for_pad().map_err(Error::Invalid)?;
+        self.pad(id, bank, index)?;
+        let pad = self
+            .player_mut(id)?
+            .banks
+            .get_mut(bank)
+            .and_then(|b| b.pads.iter_mut().find(|p| p.index == index))
+            .ok_or_else(|| Error::NotFound(format!("pad {bank}/{index}")))?;
+        pad.fader = cfg;
+        Ok(())
+    }
+
+    /// The pads with Fader Start switched on: (follower id, bank, index, setting). The id is
+    /// `pad:<player>:<bank>:<index>`.
+    pub fn fader_pads(&self) -> Vec<(String, usize, usize, crate::events::FaderCfg)> {
+        let mut out = Vec::new();
+        for (id, p) in &self.players {
+            for (bi, b) in p.banks.iter().enumerate() {
+                for pad in b.pads.iter().filter(|d| d.fader.enabled) {
+                    out.push((
+                        pad_fader_id(id, bi, pad.index),
+                        bi,
+                        pad.index,
+                        pad.fader.clone(),
+                    ));
+                }
+            }
+        }
+        out
     }
 
     /// A pad is released: only a gate pad reacts, it stops with its fade-out.
@@ -5286,6 +5437,7 @@ mod cartwall_tests {
             group: None,
             fade_in_ms: 0,
             fade_out_ms: 10,
+            fader: Default::default(),
         }
     }
 
@@ -5349,6 +5501,182 @@ mod cartwall_tests {
         s.press("w", 0, 2).unwrap();
         assert_eq!(s.press("w", 0, 2).unwrap(), None);
         assert!(running(&s).contains(&Some((0, 2))), "ignore keeps playing");
+    }
+
+    fn fader_cfg() -> crate::events::FaderCfg {
+        crate::events::FaderCfg {
+            enabled: true,
+            url: "ws://192.0.2.10:3002/x".into(),
+            source_id: "0f6b2f0a-6c3c-4f5e-8f55-1f6a1b2c3d4e".into(),
+            on_open: crate::events::OnOpen::Start,
+            on_close: crate::events::OnClose::Fade,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn overlay_starts_a_new_instance_on_every_press_up_to_the_cap() {
+        let mut o = pad(0, "long.wav", "main");
+        o.retrigger = Retrigger::Overlay;
+        let (mut s, _d) = wall(vec![o]);
+        for n in 1..=3 {
+            assert!(s.press("w", 0, 0).unwrap().is_some());
+            assert_eq!(running(&s).len(), n, "every press layers one more");
+        }
+        let first = s.snapshot().players[0].active[0].voice;
+        for _ in 0..MAX_PAD_INSTANCES {
+            s.press("w", 0, 0).unwrap();
+        }
+        let r = s.snapshot().players[0]
+            .active
+            .iter()
+            .map(|a| a.voice)
+            .collect::<Vec<_>>();
+        assert_eq!(r.len(), MAX_PAD_INSTANCES, "the cap holds");
+        assert!(!r.contains(&first), "the oldest instance went");
+    }
+
+    #[test]
+    fn a_toggle_pad_with_overlay_still_toggles() {
+        let mut t = pad(0, "long.wav", "main");
+        t.mode = PadMode::Toggle;
+        t.retrigger = Retrigger::Overlay;
+        let (mut s, _d) = wall(vec![t]);
+        s.press("w", 0, 0).unwrap();
+        s.press("w", 0, 0).unwrap();
+        assert!(running(&s).is_empty());
+    }
+
+    #[test]
+    fn the_fader_of_a_pad_starts_it_and_stacks_instances_when_it_overlays() {
+        let mut o = pad(0, "long.wav", "main");
+        o.retrigger = Retrigger::Overlay;
+        o.fader = fader_cfg();
+        let mut r = pad(1, "long.wav", "main");
+        r.fader = fader_cfg();
+        let (mut s, _d) = wall(vec![o, r]);
+        let cfg = fader_cfg();
+        s.pad_fader_open("w", 0, 0, &cfg).unwrap();
+        s.pad_fader_open("w", 0, 0, &cfg).unwrap();
+        assert_eq!(running(&s).len(), 2, "two opens, two instances on top");
+        s.pad_fader_open("w", 0, 1, &cfg).unwrap();
+        s.pad_fader_open("w", 0, 1, &cfg).unwrap();
+        assert_eq!(
+            running(&s).iter().filter(|k| **k == Some((0, 1))).count(),
+            1,
+            "a restart pad keeps one run"
+        );
+        let none = crate::events::FaderCfg {
+            on_open: crate::events::OnOpen::None,
+            ..cfg
+        };
+        let before = running(&s).len();
+        s.pad_fader_open("w", 0, 0, &none).unwrap();
+        assert_eq!(running(&s).len(), before, "«none» does nothing");
+    }
+
+    #[test]
+    fn a_fader_that_opens_never_toggles_or_stops_a_running_pad() {
+        let mut t = pad(0, "long.wav", "main");
+        t.mode = PadMode::Toggle;
+        let mut st = pad(1, "long.wav", "main");
+        st.retrigger = Retrigger::Stop;
+        let (mut s, _d) = wall(vec![t, st]);
+        let cfg = fader_cfg();
+        for i in 0..2 {
+            s.pad_fader_open("w", 0, i, &cfg).unwrap();
+            s.pad_fader_open("w", 0, i, &cfg).unwrap();
+            assert_eq!(
+                running(&s).iter().filter(|k| **k == Some((0, i))).count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn a_fader_close_ends_only_the_instances_the_fader_started() {
+        let mut o = pad(0, "long.wav", "main");
+        o.retrigger = Retrigger::Overlay;
+        o.fader = fader_cfg();
+        let (mut s, _d) = wall(vec![o]);
+        let cfg = fader_cfg();
+        s.press("w", 0, 0).unwrap(); // by hand
+        s.pad_fader_open("w", 0, 0, &cfg).unwrap();
+        s.pad_fader_open("w", 0, 0, &cfg).unwrap();
+        assert_eq!(running(&s).len(), 3);
+        s.pad_fader_close("w", 0, 0, &cfg).unwrap();
+        assert_eq!(running(&s).len(), 1, "the hand-started instance plays on");
+        assert!(!s.player("w").unwrap().active[0].by_fader);
+        // «none» keeps what the fader started, «stop» ends it at once
+        s.pad_fader_open("w", 0, 0, &cfg).unwrap();
+        let keep = crate::events::FaderCfg {
+            on_close: crate::events::OnClose::None,
+            ..cfg.clone()
+        };
+        s.pad_fader_close("w", 0, 0, &keep).unwrap();
+        assert_eq!(running(&s).len(), 2);
+        let stop = crate::events::FaderCfg {
+            on_close: crate::events::OnClose::Stop,
+            ..cfg
+        };
+        s.pad_fader_close("w", 0, 0, &stop).unwrap();
+        assert_eq!(running(&s).len(), 1);
+    }
+
+    #[test]
+    fn the_fader_of_a_pad_is_checked_listed_and_part_of_the_show() {
+        let (mut s, _d) = wall(vec![pad(0, "long.wav", "main"), pad(1, "long.wav", "main")]);
+        let mut bad = fader_cfg();
+        bad.on_close = crate::events::OnClose::Pause;
+        assert!(matches!(
+            s.set_pad_fader("w", 0, 0, bad),
+            Err(Error::Invalid(_))
+        ));
+        let mut go = fader_cfg();
+        go.on_open = crate::events::OnOpen::Go;
+        assert!(matches!(
+            s.set_pad_fader("w", 0, 0, go),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            s.set_pad_fader("w", 0, 9, fader_cfg()),
+            Err(Error::NotFound(_))
+        ));
+        s.set_pad_fader("w", 0, 1, fader_cfg()).unwrap();
+        let list = s.fader_pads();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0, "pad:w:0:1");
+        assert_eq!(
+            parse_pad_fader_id(&list[0].0),
+            Some(("w".to_string(), 0, 1))
+        );
+        // a cue-list player cannot take a pad-only choice
+        s.create_player("cl", "List").unwrap();
+        let mut fade = fader_cfg();
+        fade.on_close = crate::events::OnClose::Fade;
+        assert!(matches!(s.set_fader("cl", fade), Err(Error::Invalid(_))));
+        // the show keeps it and an old show without the field still loads
+        let show = s.export_show();
+        let json = serde_json::to_string(&show).unwrap();
+        assert!(json.contains("\"fader\""));
+        let back: ShowFile = serde_json::from_str(&json).unwrap();
+        s.load_show(back).unwrap();
+        assert_eq!(s.fader_pads().len(), 1);
+        let old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut old = old;
+        for p in old["players"].as_array_mut().unwrap() {
+            for b in p["banks"].as_array_mut().into_iter().flatten() {
+                for pad in b["pads"].as_array_mut().unwrap() {
+                    pad.as_object_mut().unwrap().remove("fader");
+                }
+            }
+        }
+        let back: ShowFile = serde_json::from_value(old).unwrap();
+        s.load_show(back).unwrap();
+        assert!(s.fader_pads().is_empty());
+        // edit mode only
+        s.set_mode(Mode::Show);
+        assert!(s.set_pad_fader("w", 0, 1, fader_cfg()).is_err());
     }
 
     #[test]
@@ -5675,6 +6003,7 @@ mod timecode_tests {
                 group: None,
                 fade_in_ms: 0,
                 fade_out_ms: 10,
+                fader: Default::default(),
             }
         };
         s.set_banks(

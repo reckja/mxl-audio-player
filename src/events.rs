@@ -40,6 +40,8 @@ pub enum OnClose {
     Stop,
     Pause,
     None,
+    /// Cartwall pads only: fade the pad out with its own fade-out time.
+    Fade,
 }
 
 /// Where the fader state comes from.
@@ -131,6 +133,46 @@ impl FaderCfg {
             return Err("the source id must be a UUID".into());
         }
         Ok(self)
+    }
+}
+
+impl FaderCfg {
+    /// Checked for a cue-list player: a pad-only choice is refused.
+    pub fn checked_for_player(self) -> Result<Self, String> {
+        if self.on_close == OnClose::Fade {
+            return Err(
+                "«fade» is for cartwall pads; a player stops, pauses or does nothing".into(),
+            );
+        }
+        self.checked()
+    }
+
+    /// Checked for a cartwall pad: «start» or «none» when it opens, «fade», «stop» or «none» when it closes.
+    pub fn checked_for_pad(self) -> Result<Self, String> {
+        if matches!(self.on_open, OnOpen::Go) {
+            return Err("a pad starts or does nothing when the fader opens".into());
+        }
+        if self.on_close == OnClose::Pause {
+            return Err("a pad fades out, stops or keeps playing when the fader closes".into());
+        }
+        self.checked()
+    }
+
+    /// The part that identifies the connection: pads and players with the same source share one.
+    pub fn source_key(&self) -> String {
+        if self.source == Source::Tsl {
+            format!(
+                "tsl|{}|{}|{}|{}|{:?}",
+                self.tsl_port, self.tsl_screen, self.tsl_index, self.tsl_lamp, self.tsl_colour
+            )
+        } else {
+            format!(
+                "is07|{}|{}|{}",
+                self.url,
+                self.source_id,
+                self.threshold.to_bits()
+            )
+        }
     }
 }
 
@@ -239,9 +281,20 @@ pub type Sink = Arc<dyn Fn(&str, &FaderCfg, bool) + Send + Sync>;
 type StatusMap = Arc<Mutex<HashMap<String, FaderStatus>>>;
 type Ports = Arc<Mutex<HashMap<u16, tokio::sync::broadcast::Sender<crate::tsl::Display>>>>;
 
-/// The connections of all players with Fader Start.
+/// One connection to a source and the players and pads that follow it.
+struct Group {
+    members: Members,
+    handle: JoinHandle<()>,
+}
+
+type Members = Arc<Mutex<Vec<(String, FaderCfg)>>>;
+
+/// The connections of all players and pads with Fader Start. Followers with the same source share
+/// one connection; each follower keeps its own on-open and on-close setting.
 pub struct FaderHub {
-    tasks: Mutex<HashMap<String, (FaderCfg, JoinHandle<()>)>>,
+    tasks: Mutex<HashMap<String, Group>>,
+    /// Follower id -> key of its connection.
+    member_of: Mutex<HashMap<String, String>>,
     status: StatusMap,
     sink: OnceLock<Sink>,
     ports: Ports,
@@ -257,6 +310,7 @@ impl FaderHub {
     pub fn new() -> Self {
         Self {
             tasks: Mutex::new(HashMap::new()),
+            member_of: Mutex::new(HashMap::new()),
             status: Arc::new(Mutex::new(HashMap::new())),
             sink: OnceLock::new(),
             ports: Arc::default(),
@@ -268,15 +322,24 @@ impl FaderHub {
         let _ = self.sink.set(sink);
     }
 
+    /// The status of the connection of every follower (by its id).
     pub fn status(&self) -> HashMap<String, FaderStatus> {
-        self.status
+        let st = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        self.member_of
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .iter()
+            .filter_map(|(id, key)| st.get(key).map(|s| (id.clone(), s.clone())))
+            .collect()
     }
 
-    /// Make the connections match the settings: start new ones, restart changed ones, end the rest.
-    /// Needs a running tokio runtime.
+    /// How many connections are open (one per distinct source).
+    pub fn connections(&self) -> usize {
+        self.tasks.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Make the connections match the settings: start new ones, end the rest. A follower whose
+    /// source did not change keeps its connection. Needs a running tokio runtime.
     pub fn sync(&self, wanted: Vec<(String, FaderCfg)>) {
         let Some(sink) = self.sink.get().cloned() else {
             return;
@@ -284,46 +347,61 @@ impl FaderHub {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
             return;
         };
+        let mut groups: HashMap<String, Vec<(String, FaderCfg)>> = HashMap::new();
+        let mut member_of = HashMap::new();
+        for (id, cfg) in wanted {
+            let key = cfg.source_key();
+            member_of.insert(id.clone(), key.clone());
+            groups.entry(key).or_default().push((id, cfg));
+        }
         let mut tasks = self.tasks.lock().unwrap_or_else(|e| e.into_inner());
-        let keep: Vec<&String> = wanted.iter().map(|(id, _)| id).collect();
-        tasks.retain(|id, (_, h)| {
-            let k = keep.contains(&id);
+        tasks.retain(|key, g| {
+            let k = groups.contains_key(key);
             if !k {
-                h.abort();
+                g.handle.abort();
             }
             k
         });
-        let mut status = self.status.lock().unwrap_or_else(|e| e.into_inner());
-        status.retain(|id, _| keep.contains(&id));
-        drop(status);
-        for (id, cfg) in wanted {
-            if let Some((old, h)) = tasks.get(&id) {
-                if *old == cfg && !h.is_finished() {
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|key, _| groups.contains_key(key));
+        *self.member_of.lock().unwrap_or_else(|e| e.into_inner()) = member_of;
+        for (key, members) in groups {
+            if let Some(g) = tasks.get(&key) {
+                if !g.handle.is_finished() {
+                    *g.members.lock().unwrap_or_else(|e| e.into_inner()) = members;
                     continue;
                 }
-                h.abort();
             }
+            let cfg = members[0].1.clone();
+            let members: Members = Arc::new(Mutex::new(members));
             self.status
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(id.clone(), FaderStatus::default());
-            let h = if cfg.source == Source::Tsl {
+                .insert(key.clone(), FaderStatus::default());
+            let fan: Sink = {
+                let members = members.clone();
+                let sink = sink.clone();
+                Arc::new(move |_key, _cfg, open| {
+                    let list = members.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    for (id, cfg) in &list {
+                        sink(id, cfg, open);
+                    }
+                })
+            };
+            let handle = if cfg.source == Source::Tsl {
                 rt.spawn(run_tsl(
-                    id.clone(),
-                    cfg.clone(),
+                    key.clone(),
+                    cfg,
                     self.status.clone(),
-                    sink.clone(),
+                    fan,
                     self.ports.clone(),
                 ))
             } else {
-                rt.spawn(run(
-                    id.clone(),
-                    cfg.clone(),
-                    self.status.clone(),
-                    sink.clone(),
-                ))
+                rt.spawn(run(key.clone(), cfg, self.status.clone(), fan))
             };
-            tasks.insert(id, (cfg, h));
+            tasks.insert(key, Group { members, handle });
         }
     }
 }
@@ -841,6 +919,76 @@ mod tests {
             ]
         );
         hub.sync(Vec::new());
+        assert!(hub.status().is_empty());
+    }
+
+    #[tokio::test]
+    async fn followers_with_the_same_source_share_one_connection_and_all_are_told() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        // the fake sender accepts exactly one connection
+        let addr = fake_sender(rx, got.clone()).await;
+        let seen: Arc<Mutex<Vec<(String, OnClose, bool)>>> = Arc::default();
+        let hub = FaderHub::new();
+        let s = seen.clone();
+        hub.set_sink(Arc::new(move |id, cfg, open| {
+            s.lock().unwrap().push((id.into(), cfg.on_close, open))
+        }));
+        let cfg = |on_close| FaderCfg {
+            enabled: true,
+            url: format!("ws://{addr}/x"),
+            source_id: ID.into(),
+            on_close,
+            ..Default::default()
+        };
+        hub.sync(vec![
+            ("p1".into(), cfg(OnClose::Stop)),
+            ("pad:p2:0:3".into(), cfg(OnClose::Fade)),
+        ]);
+        assert_eq!(hub.connections(), 1, "one source, one connection");
+        for _ in 0..250 {
+            let st = hub.status();
+            if st.get("p1").is_some_and(|s| s.connected) && st.contains_key("pad:p2:0:3") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(hub.status()["pad:p2:0:3"].connected);
+        // the starting point first, then the fader opens
+        tx.send(false).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tx.send(true).unwrap();
+        for _ in 0..250 {
+            if seen.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let mut got = seen.lock().unwrap().clone();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            got,
+            [
+                ("p1".to_string(), OnClose::Stop, true),
+                ("pad:p2:0:3".to_string(), OnClose::Fade, true)
+            ],
+            "each follower gets its own setting"
+        );
+        // a changed on-close keeps the connection; a different source makes a second one
+        hub.sync(vec![
+            ("p1".into(), cfg(OnClose::None)),
+            ("pad:p2:0:3".into(), cfg(OnClose::Fade)),
+        ]);
+        assert_eq!(hub.connections(), 1);
+        let mut other = cfg(OnClose::Fade);
+        other.threshold = -30.0;
+        hub.sync(vec![
+            ("p1".into(), cfg(OnClose::None)),
+            ("pad:p2:0:3".into(), other),
+        ]);
+        assert_eq!(hub.connections(), 2);
+        hub.sync(Vec::new());
+        assert_eq!(hub.connections(), 0);
         assert!(hub.status().is_empty());
     }
 }
