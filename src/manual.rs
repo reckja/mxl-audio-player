@@ -16,99 +16,9 @@ const MANUAL_DE: &str = include_str!("../docs/manual.de.md");
 /// Images the manual refers to: path below `docs/`, content type, bytes.
 const IMAGES: &[(&str, &str, &[u8])] = &[
     (
-        "screenshots/cartwall-menu.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/cartwall-menu.png"),
-    ),
-    (
-        "screenshots/control-surface.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/control-surface.png"),
-    ),
-    (
-        "screenshots/controls-dialog.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/controls-dialog.png"),
-    ),
-    (
-        "screenshots/cue-popup.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/cue-popup.png"),
-    ),
-    (
-        "screenshots/editor-level-curve.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/editor-level-curve.png"),
-    ),
-    (
-        "screenshots/editor-markers-grid.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/editor-markers-grid.png"),
-    ),
-    (
-        "screenshots/editor-pan-curve.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/editor-pan-curve.png"),
-    ),
-    (
-        "screenshots/editor-surround-pan.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/editor-surround-pan.png"),
-    ),
-    (
-        "screenshots/export-dialog.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/export-dialog.png"),
-    ),
-    (
-        "screenshots/fader-start.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/fader-start.png"),
-    ),
-    (
-        "screenshots/page-cartwall.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/page-cartwall.png"),
-    ),
-    (
-        "screenshots/page-cuelist.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/page-cuelist.png"),
-    ),
-    (
-        "screenshots/page-stream-phone.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/page-stream-phone.png"),
-    ),
-    (
-        "screenshots/routing-channels.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/routing-channels.png"),
-    ),
-    (
-        "screenshots/routing-matrix.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/routing-matrix.png"),
-    ),
-    (
-        "screenshots/ui-dark-edit.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/ui-dark-edit.png"),
-    ),
-    (
-        "screenshots/ui-light.png",
-        "image/png",
-        include_bytes!("../docs/screenshots/ui-light.png"),
-    ),
-    (
         "icons/add-player.svg",
         "image/svg+xml",
         include_bytes!("../docs/icons/add-player.svg"),
-    ),
-    (
-        "icons/c-chev.svg",
-        "image/svg+xml",
-        include_bytes!("../docs/icons/c-chev.svg"),
     ),
     (
         "icons/c-cont.svg",
@@ -124,11 +34,6 @@ const IMAGES: &[(&str, &str, &[u8])] = &[
         "icons/c-follow.svg",
         "image/svg+xml",
         include_bytes!("../docs/icons/c-follow.svg"),
-    ),
-    (
-        "icons/c-full.svg",
-        "image/svg+xml",
-        include_bytes!("../docs/icons/c-full.svg"),
     ),
     (
         "icons/c-gear.svg",
@@ -179,16 +84,6 @@ const IMAGES: &[(&str, &str, &[u8])] = &[
         "icons/c-stop.svg",
         "image/svg+xml",
         include_bytes!("../docs/icons/c-stop.svg"),
-    ),
-    (
-        "icons/c-wave.svg",
-        "image/svg+xml",
-        include_bytes!("../docs/icons/c-wave.svg"),
-    ),
-    (
-        "icons/c-x.svg",
-        "image/svg+xml",
-        include_bytes!("../docs/icons/c-x.svg"),
     ),
     (
         "icons/controls.svg",
@@ -256,9 +151,44 @@ const IMAGES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../docs/icons/theme-light.svg"),
     ),
     (
-        "icons/waveform.svg",
-        "image/svg+xml",
-        include_bytes!("../docs/icons/waveform.svg"),
+        "screenshots/cartwall-menu.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/cartwall-menu.png"),
+    ),
+    (
+        "screenshots/controls-dialog.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/controls-dialog.png"),
+    ),
+    (
+        "screenshots/cue-popup.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/cue-popup.png"),
+    ),
+    (
+        "screenshots/editor-markers-grid.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/editor-markers-grid.png"),
+    ),
+    (
+        "screenshots/fader-start.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/fader-start.png"),
+    ),
+    (
+        "screenshots/log-dialog.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/log-dialog.png"),
+    ),
+    (
+        "screenshots/pad-dialog.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/pad-dialog.png"),
+    ),
+    (
+        "screenshots/routing-matrix.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/routing-matrix.png"),
     ),
 ];
 
@@ -647,7 +577,7 @@ mod route_tests {
         let (st, ct, body) = get_text(&app, "/manual?lang=en").await;
         assert_eq!(st, 200);
         assert!(ct.starts_with("text/html"));
-        assert!(body.contains("Manual: symbols and colours"));
+        assert!(body.contains("Quick start"));
         let (st, _, body) = get_text(&app, "/manual?lang=de").await;
         assert_eq!(st, 200);
         assert!(body.contains("lang=\"de\""));
@@ -655,7 +585,7 @@ mod route_tests {
         assert_eq!(st, 200);
         assert!(ct.starts_with("text/markdown"));
         assert!(body.starts_with("# "));
-        let (st, ct, _) = get_text(&app, "/manual/img/screenshots/page-cuelist.png").await;
+        let (st, ct, _) = get_text(&app, "/manual/img/screenshots/cue-popup.png").await;
         assert_eq!((st, ct.as_str()), (200, "image/png"));
         assert_eq!(
             get_text(&app, "/manual/img/screenshots/none.png").await.0,

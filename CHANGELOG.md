@@ -11,16 +11,14 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **The manual is shorter and sorted by task** (Quick start, Players and cues, Layers and editor, Cartwall, Show mode, Outputs and routing, Control, Library, Log, Troubleshooting), in English and German; the screenshots of the cue popup, editor, Fader Start, pad settings, cartwall menu, Controls and Log are retaken and the manual embeds only the images it uses (the binary gets smaller).
 - **Cue popup: «Done» sits at the right edge and a click beside the popup closes it.** A click on the dimmed area left or right of the popup closes it like «Done»; if the waveform editor has unsaved changes, a dialog asks first (Save / Discard / Cancel, the same for Esc). Only a full click counts: a drag in the waveform that ends outside does not close it. Dialogs also close only on a full click on the backdrop.
 - **Messages are easier to read.** Toasts and dialog errors use 15 px text, more padding, a severity icon and a title (Error / Done / Notice); an error stays until you click it (60 s at most), at most four messages are shown at once.
+- **Show mode is cleaner.** In Show mode the pencil in the cue rows is hidden (only the play triangle stays), the cue popup with the waveform editor cannot be opened and is closed when you switch to Show, and the rail button «Waveform» is gone (cues show no waveforms in Show mode). Edit mode is unchanged. In German the mode switch now reads «Show» (it was «Anzeigen»); the filter button of the log dialog is called «Load» («Laden»).
 
 ### Fixed
 
 - **The editor keys work in the cue popup.** Space (preview), the zoom keys, the marker key and Delete on a marker did nothing in the waveform editor inside the cue popup (they only worked in the old stand-alone editor window). Typing into the fields of the popup is unchanged.
-
-### Changed
-
-- **Show mode is cleaner.** In Show mode the pencil in the cue rows is hidden (only the play triangle stays), the cue popup with the waveform editor cannot be opened and is closed when you switch to Show, and the rail button «Waveform» is gone (cues show no waveforms in Show mode). Edit mode is unchanged. In German the mode switch now reads «Show» (it was «Anzeigen»); the filter button of the log dialog is called «Load» («Laden»).
 
 ## [0.9.0] - 2026-12-17
 
