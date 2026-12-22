@@ -732,6 +732,25 @@ mod tests {
     }
 
     #[test]
+    fn no_colours_of_the_old_look_are_left() {
+        // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "#4c8dff",
+            "#0e1116",
+            "#eceff4",
+            "#d3342b",
+            "#ff7a70",
+            "rgba(110,168,220",
+            "#232b36",
+        ] {
+            assert!(!ui.contains(s), "{s}");
+        }
+        assert!(ui.contains("--faint:#93939b;"));
+        assert!(ui.contains("--faint:#62626a;"));
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
