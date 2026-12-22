@@ -650,6 +650,57 @@ body.show .wfthumb{cursor:default}
 .edfade label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
 .edfade input,.edfade select{min-height:34px;font-size:13px}
 .edfade input{width:7em}
+/* ---- audio/ui-style controls (own code; look and interaction after audio/ui: LCD value fields, switch, segmented groups, LEDs, thin level track) ---- */
+.editor{--aui-r:6px;--aui-h:30px;--aui-led-off:var(--line2);--aui-led-ok:var(--run);--aui-led-hot:var(--warn);--aui-led-clip:var(--danger);--aui-ring:var(--edit)}
+.editor :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--aui-ring);outline-offset:1px}
+/* value fields: an inset LCD-style readout */
+.editor .edinfo input.inl{background:var(--inset);border:1px solid var(--line);border-radius:var(--aui-r);padding:0 8px;min-height:var(--aui-h);font-family:var(--mono);letter-spacing:.02em}
+.editor .edinfo input.inl:focus{border-color:var(--aui-ring);background:var(--inset)}
+.editor .edinfo input.inl:hover:not(:focus){border-color:var(--line2)}
+.editor .edinfo input.inl.mono:not(.lvl){width:9.8em}
+.editor .edinfo .aui-val input.inl{width:4.8em;background:transparent;border-color:transparent;padding:0 4px}
+.editor .edinfo .aui-val input.inl:focus{background:var(--inset);border-color:var(--aui-ring)}
+.lpop .editor .edinfo input.inl{padding:0 8px}
+/* the level field: label (drag handle), LCD value, unit, and a thin track with the 0 dB tick under it */
+.aui-val{position:relative;display:inline-flex;align-items:center;gap:8px;padding:0 10px 5px;border:1px solid var(--line);border-radius:var(--aui-r);background:var(--cues-bg);min-height:36px}
+.editor .edinfo .aui-val{min-height:36px;gap:8px;padding:0 10px 5px}
+.aui-val .aui-lbl{font-size:12px;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;user-select:none}
+.aui-val .aui-unit{font-size:12px;color:var(--dim)}
+.edinfo .aui-val input.inl{width:4.8em;text-align:right;margin-top:2px}
+.aui-bar{position:absolute;left:8px;right:8px;bottom:4px;height:3px;border-radius:2px;background:var(--line2);cursor:ew-resize;touch-action:none;display:block}
+.aui-bar::before{content:"";position:absolute;left:-4px;right:-4px;top:-8px;bottom:-8px}
+.aui-bar b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--aui-fill,var(--edit));width:0}
+.aui-bar u{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--text);opacity:.7;left:83.33%;text-decoration:none}
+.aui-val.over .aui-bar b{background:var(--aui-led-clip)}
+.aui-val.muted{opacity:.6}
+/* LED */
+.aui-led{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--aui-led-off);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);flex:0 0 auto}
+.aui-led.ok{background:var(--aui-led-ok)}
+.aui-led.hot{background:var(--aui-led-hot);box-shadow:0 0 6px var(--aui-led-hot)}
+.aui-led.clip{background:var(--aui-led-clip);box-shadow:0 0 7px var(--aui-led-clip)}
+.aui-ledt{display:inline-flex;align-items:center;gap:6px}
+/* switch (checkboxes with role=switch) */
+.editor input[type=checkbox][role=switch]{appearance:none;-webkit-appearance:none;width:34px!important;height:20px!important;border-radius:10px;background:var(--raised2);border:1px solid var(--line2);position:relative;margin:0;cursor:pointer;flex:0 0 auto;transition:background .12s}
+.editor input[type=checkbox][role=switch]::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:transform .12s,background .12s}
+.editor input[type=checkbox][role=switch]:checked{background:var(--pri);border-color:var(--pri-line)}
+.editor input[type=checkbox][role=switch]:checked::after{transform:translateX(14px);background:#fff}
+.editor label.chk{display:inline-flex;align-items:center;gap:8px}
+/* segmented groups in the toolbar, toggle buttons with a LED */
+.editor .edtools .grp:not(.edright){gap:0}
+.editor .edtools .grp:not(.edright)>button{border-radius:0;margin-left:-1px}
+.editor .edtools .grp:not(.edright)>button:first-child{border-radius:var(--aui-r) 0 0 var(--aui-r);margin-left:0}
+.editor .edtools .grp:not(.edright)>button:last-child{border-radius:0 var(--aui-r) var(--aui-r) 0}
+.editor .edtools .grp:not(.edright)>button:only-child{border-radius:var(--aui-r)}
+.editor .edtools .grp:not(.edright)>button:focus-visible{position:relative;z-index:1}
+.editor .edtools button[aria-pressed]{display:inline-flex;align-items:center;gap:7px}
+.editor .edtools button[aria-pressed]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--aui-led-off);flex:0 0 auto}
+.editor .edtools button[aria-pressed=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
+.editor .edtools button[aria-pressed=true]::before{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
+/* fades row as fields */
+.editor .edfade{background:var(--cues-bg);border-radius:var(--aui-r)}
+.editor .edfade label{font-size:12px;color:var(--dim);letter-spacing:.02em}
+.editor .edfade input,.editor .edfade select{background:var(--inset);border:1px solid var(--line);border-radius:var(--aui-r);font-family:var(--mono)}
+.editor .edfade select{font-family:inherit}
 .edhead{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;color:var(--dim);font-size:13px}
 .edhead b{color:var(--text);font-weight:600}
 .edtools{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
@@ -5032,9 +5083,9 @@ async function openLayerEditor(t, host) {
       <span>Length <b class="mono" id="edLen"></b></span>
       <label title="The layer starts this long after the start of the cue (silence in front of it)" ${host ? 'hidden' : ''}>Start delay (ms) <input type="number" id="edOff" class="inl" min="0" max="3600000" step="10"></label>
       <span class="spacer"></span>
-      <label class="lvlf" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB."><span id="edLvlLbl">Level</span> <input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"> dB</label>
-      <label class="chk"><input type="checkbox" id="edMute">Mute</label>
-      <span class="small mono" id="edLvlT"></span>
+      <label class="lvlf aui-val" id="edLvlBox" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB."><span id="edLvlLbl" class="aui-lbl">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"><span class="aui-unit">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
+      <label class="chk"><input type="checkbox" id="edMute" role="switch">Mute</label>
+      <span class="aui-ledt"><span class="aui-led" id="edLed" aria-hidden="true"></span><span class="small mono" id="edLvlT"></span></span>
     </div>
     <div class="lmw" id="edMW" role="status" hidden></div>
     <div class="edfade" id="edFadeRow" hidden>
@@ -5050,7 +5101,7 @@ async function openLayerEditor(t, host) {
       <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
       <span class="spacer"></span>
       <div class="grp edright"><button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
-      <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp"> Compensate delay <span class="small mono" id="edLat"></span></label>
+      <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp" role="switch"> Compensate delay <span class="small mono" id="edLat"></span></label>
       <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button></div>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
@@ -5275,6 +5326,10 @@ async function openLayerEditor(t, host) {
     if (pk != null && isFinite(gdb)) lv = pk + gdb;
     txt(R('edLvlT'), E.mute ? 'muted' : !isFinite(gdb) ? 'Level off (−∞ dB)' : pk == null ? '' : `Peak ${dbStr(lv)} dBFS`);
     R('edLvlT').style.color = lv != null && lv > 0 && !E.mute ? 'var(--danger-text)' : '';
+    { const over = lv != null && lv > 0 && !E.mute, hot = lv != null && lv > -3 && !E.mute;
+      R('edLed').className = 'aui-led' + (over ? ' clip' : hot ? ' hot' : lv != null && !E.mute ? ' ok' : '');
+      R('edLvlBox').classList.toggle('over', over); R('edLvlBox').classList.toggle('muted', !!E.mute);
+      R('edLvlFill').style.width = (clamp((E.db + 60) / 72, 0, 1) * 100).toFixed(1) + '%'; }
     { const lu = stats && stats.lufs != null && isFinite(gdb) && !E.mute ? stats.lufs + gdb : null;
       txt(R('edLvlL'), lu == null ? 'Loudness: –' : `Loudness: ${dbStr(lu)} LUFS`); }
     // warnings
@@ -5337,6 +5392,12 @@ async function openLayerEditor(t, host) {
     lb.addEventListener('pointermove', e => { if (g) setDb(g.db + (g.y - e.clientY) * (e.shiftKey ? 0.02 : 0.1)); });
     for (const ev of ['pointerup', 'pointercancel']) lb.addEventListener(ev, () => { g = null; });
     lb.addEventListener('dblclick', () => setDb(0)); }
+  { const bar = R('edLvlBar'); let on = false;
+    const at = e => { const r = bar.getBoundingClientRect(); setDb(-60 + clamp((e.clientX - r.left) / r.width, 0, 1) * 72); };
+    bar.addEventListener('pointerdown', e => { on = true; bar.setPointerCapture(e.pointerId); e.preventDefault(); at(e); });
+    bar.addEventListener('pointermove', e => { if (on) at(e); });
+    for (const ev of ['pointerup', 'pointercancel']) bar.addEventListener(ev, () => { on = false; });
+    bar.addEventListener('dblclick', () => setDb(0)); }
   R('edMute').onchange = e => { E.mute = e.target.checked; sync(); };
 
   /* ---- normalise ---- */
