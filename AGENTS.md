@@ -25,6 +25,9 @@ Read `SPECIFICATION.md` first. It is normative. If it is unclear or contradicts 
 - Audio files without a clear free licence. Tests generate their own signals (sine, noise, clicks).
 - Code from GPL projects (Audacity and others). Third-party code only with a fitting licence and an entry in `THIRD_PARTY_NOTICES.md`.
 
+## UI design
+- UI changes follow `docs/DESIGN.md` (tokens in the style of [audio/ui](https://www.audio-ui.dev); ideas only, no copied code). Check light and dark, English and German.
+
 ## Audio thread
 - No allocation, no locks, no file or network access, no logging in the audio thread.
 - The engine is its own service and keeps playing without the web UI.

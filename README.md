@@ -31,6 +31,10 @@ Ports: web `8200` (`/livez`, `/readyz`, `/metrics`), NMOS `3352`. Exit codes: 75
 
 `docs/manual.md` (English) and `docs/manual.de.md` (German) explain every symbol and colour of the web UI: header buttons, player card, the end-of-cue symbols (continue, follow, loop, solo), colours of the time display, cartwall tiles, stream card and meter bridge.
 
+## Design
+
+The UI follows the design guideline in [docs/DESIGN.md](docs/DESIGN.md), inspired by [audio/ui](https://www.audio-ui.dev) (MIT). No code of that project is used.
+
 ## Screenshots
 
 The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meter bridge on the right (one frame per player, the Main LTC at the end) and the header bar on the left:
