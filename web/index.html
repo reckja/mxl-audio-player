@@ -131,6 +131,11 @@ button:disabled{opacity:.4;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,#panRing:focus-visible{outline:2px solid var(--edit);outline-offset:1px}
 button.primary{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
 button.danger{color:var(--danger-text)}
+button.armdel{background:var(--danger);border-color:var(--danger);color:#fff;font-size:0!important;gap:0;font-weight:600}
+button.armdel>*{display:none}
+button.armdel::after{content:attr(data-armed);font-size:var(--armfs,14px)}
+button.icon.armdel{width:auto;padding:0 12px}
+button.armdel:hover,button.armdel:active{background:var(--danger);filter:brightness(1.1)}
 button.icon{padding:0;width:var(--hit)}
 svg.i{width:20px;height:20px;fill:currentColor;flex:none}
 input[type=text],input[type=number],input[type=password],select{background:var(--inset);border:1px solid var(--line2);border-radius:6px;min-height:40px;padding:0 10px;min-width:0}
@@ -1296,6 +1301,37 @@ function toast(msg, kind = 'info') {
   box.appendChild(el);
   setTimeout(kill, kind === 'err' ? 60000 : 5000);               // an error stays until it is clicked (60 s at most)
 }
+
+/** Delete with two presses (like in the audio mixer): the first press turns the button red with «Press again», the
+ *  second one within 3 s does it. Anything else (time, leaving the button, another click, Esc) takes it back.
+ *  `key` names what would be deleted, so that a popup that is redrawn meanwhile still counts the second press. */
+let armedDel = null;
+function disarmDelete() {
+  const a = armedDel; if (!a) return;
+  armedDel = null; clearTimeout(a.timer);
+  const b = a.btn;
+  b.classList.remove('armdel'); b.removeAttribute('data-armed'); b.style.minWidth = a.minWidth;
+  if (a.label == null) b.removeAttribute('aria-label'); else b.setAttribute('aria-label', a.label);
+}
+function armedDelete(btn, key) {
+  if (armedDel && armedDel.key === key) { disarmDelete(); return true; }
+  disarmDelete();
+  const a = armedDel = { btn, key, minWidth: btn.style.minWidth, label: btn.getAttribute('aria-label') };
+  btn.style.setProperty('--armfs', getComputedStyle(btn).fontSize);
+  btn.style.minWidth = btn.offsetWidth + 'px';              // the button does not shrink when the label changes
+  btn.dataset.armed = tr('Press again');
+  btn.setAttribute('aria-label', tr('Press again'));
+  btn.classList.add('armdel');
+  let live = $('#armlive');
+  if (!live) { live = document.createElement('div'); live.id = 'armlive'; live.setAttribute('role', 'status'); live.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden'; document.body.appendChild(live); }
+  live.textContent = ''; setTimeout(() => { live.textContent = tr('Press again'); }, 30);
+  a.timer = setTimeout(disarmDelete, 3000);
+  btn.addEventListener('mouseleave', () => { if (armedDel === a) disarmDelete(); }, { once: true });
+  btn.addEventListener('blur', () => { if (armedDel === a) disarmDelete(); }, { once: true });
+  return false;
+}
+window.addEventListener('pointerdown', e => { if (armedDel && !armedDel.btn.contains(e.target)) disarmDelete(); }, true);
+window.addEventListener('keydown', e => { if (armedDel && e.key === 'Escape') { disarmDelete(); e.stopPropagation(); e.preventDefault(); } }, true);
 
 /**
  * Generic dialog. buttons: [{label, value, cls, onclick(m)}]. m.done resolves with the
@@ -2836,6 +2872,7 @@ async function onPlayerClick(e) {
       if (await ask('Delete player?', p.kind === 'cartwall' ? `«${p.name}» with ${p.banks.length} bank(s) will be deleted.` : `«${p.name}» with ${p.cues.length} cue(s) will be deleted.`, 'Delete', 'danger', outsOf(p.id).length ? PLATFORM_NOTE : '')) done(call('DELETE', base));
       return;
     case 'delcue':
+      if (!armedDelete(btn, `delcue:${p.id}:${i}`)) return;
       closePop();
       return editCues(p.id, cues => { cues.splice(i, 1); });
     case 'addcue': {
@@ -2851,6 +2888,7 @@ async function onPlayerClick(e) {
     case 'dellayer': {
       const j = +btn.closest('.layer').dataset.l;
       if (p.cues[i].layers.length < 2) { toast('A cue needs at least one layer. To remove the whole cue use «Delete cue».', 'err'); return; }
+      if (!armedDelete(btn, `dellayer:${p.id}:${i}:${j}`)) return;
       if (ui.pop) ui.pop.j = Math.max(0, Math.min(j < ui.pop.j ? ui.pop.j - 1 : ui.pop.j, p.cues[i].layers.length - 2));
       return editCues(p.id, cues => { cues[i].layers.splice(j, 1); });
     }
@@ -6791,6 +6829,7 @@ const DE = {
   "Custom": "Beliebig",
   "Default": "Standard",
   "Delete": "Löschen",
+  "Press again": "Nochmal drücken",
   "Delete all": "Alle löschen",
   "Delete all mappings?": "Alle Zuordnungen löschen?",
   "Delete bank": "Bank löschen",
