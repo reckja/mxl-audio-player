@@ -64,6 +64,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/preview/{session}/pause", post(preview_pause))
         .route("/preview/{session}/resume", post(preview_resume))
         .route("/preview/{session}/seek", post(preview_seek))
+        .route("/preview/{session}/gain", put(preview_gain))
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
@@ -1793,6 +1794,22 @@ async fn preview_seek(
     ok()
 }
 
+#[derive(Deserialize)]
+struct PreviewGainBody {
+    /// Linear level, 0 to 16.
+    gain: f32,
+}
+
+/// Change the level of a running preview (the editor's level field follows live).
+async fn preview_gain(
+    State(app): Shared,
+    Path(session): Path<String>,
+    Json(b): Json<PreviewGainBody>,
+) -> Reply {
+    app.previews.set_gain(&session, b.gain)?;
+    ok()
+}
+
 // ---- Analysis for the editor -------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -2634,6 +2651,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
+            "/api/v1/preview/{session}/gain": { "put": op("Change the level of a running preview {gain} (linear 0 to 16, ramped)", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/export": { "post": op("Render one layer to a WAV file (24-bit or 32-bit float, 48 kHz): {file, in_frame?, out_frame?, fade_in_ms?, fade_out_ms?, curve?, channels?, env?, gain?, format: pcm24|f32, target: download|library, name?, overwrite?}. download answers with the file; library stores it (edit mode; not over a file that cues use). No routing or pan; the original is not changed", true) },
             "/api/v1/grid": { "put": op("Set or remove the beat grid of a library file ?file= {grid:{bpm (20-400), first_beat (frames at 48 kHz), beats_per_bar (1-16)} | null} (edit mode; the markers stay); shown and snapped to in the waveform editor, and used by the cue option start_quant", true) },
@@ -3620,6 +3638,24 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/preview/abc/gain",
+            json!({"gain": 0.5}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/v1/preview/abc/gain",
+            json!({"gain": 99.0}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
         let (st, _) = call(&app, "DELETE", "/api/v1/preview/abc", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         let (st, _) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;

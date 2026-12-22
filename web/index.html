@@ -4693,6 +4693,7 @@ const PFL = (() => {
   }
   /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, channel, offset} */
   async function start(spec) {
+    gSent = gWant = spec.gain == null ? 1 : spec.gain; clearTimeout(gT); gT = 0;
     teardown(); state.error = ''; state.playing = false; active = true; lat = 0; lastJb = null; emit();
     try {
       const info = await api('GET', '/preview');
@@ -4713,7 +4714,17 @@ const PFL = (() => {
       }, 120);
     } catch (e) { state.error = e.message; await stop(true); }
   }
+  /** Level of the running preview (linear): the server ramps to it within 10 ms. Sent at most every 30 ms, the last value always. */
+  let gSent = null, gWant = null, gT = 0;
+  function setGain(g) {
+    if (!active || !state.playing) return;
+    gWant = g;
+    if (gT) return;
+    const send = () => { gT = 0; if (gWant === gSent || !active) return; gSent = gWant; api('PUT', `/preview/${session}/gain`, { gain: gSent }).catch(() => {}); gT = setTimeout(() => { gT = 0; send(); }, 30); };
+    send();
+  }
   async function stop(tellServer = true) {
+    gSent = gWant = null; clearTimeout(gT); gT = 0;
     teardown(); active = false; state.playing = false; emit();
     if (tellServer) { try { await api('DELETE', `/preview/${session}`); } catch (e) { /* already gone */ } }
   }
@@ -4724,7 +4735,7 @@ const PFL = (() => {
   /** Estimated delay (ms), also when the compensation is off. */
   const estimate = () => { const o = override(); return o != null ? o : lat; };
   const latency = () => comp() ? estimate() : 0;
-  return { start, stop, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+  return { start, stop, setGain, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
@@ -5083,7 +5094,7 @@ async function openLayerEditor(t, host) {
       <span>Length <b class="mono" id="edLen"></b></span>
       <label title="The layer starts this long after the start of the cue (silence in front of it)" ${host ? 'hidden' : ''}>Start delay (ms) <input type="number" id="edOff" class="inl" min="0" max="3600000" step="10"></label>
       <span class="spacer"></span>
-      <label class="lvlf aui-val" id="edLvlBox" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB."><span id="edLvlLbl" class="aui-lbl">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"><span class="aui-unit">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
+      <label class="lvlf aui-val" id="edLvlBox" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview."><span id="edLvlLbl" class="aui-lbl">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"><span class="aui-unit">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
       <label class="chk"><input type="checkbox" id="edMute" role="switch">Mute</label>
       <span class="aui-ledt"><span class="aui-led" id="edLed" aria-hidden="true"></span><span class="small mono" id="edLvlT"></span></span>
     </div>
@@ -5320,6 +5331,8 @@ async function openLayerEditor(t, host) {
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
     if (typeof gridUi === 'function') gridUi();
+    // the level acts on the running preview at once (not saved until Save)
+    PFL.setGain(E.db <= -60 ? 0 : dbToGain(E.db));
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
     let lv = null;
@@ -7378,7 +7391,7 @@ const DE = {
   "Split": "Teilen",
   "In point: drag the marker on the waveform, or click here and type": "In-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
   "Out point: drag the marker on the waveform, or click here and type": "Out-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
-  "Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB.": "Pegel dieses Layers in dB. Das Wort «Pegel» nach oben/unten ziehen, Mausrad oder Pfeiltasten (Umschalt: fein), Doppelklick: 0 dB.",
+  "Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview.": "Pegel dieses Layers in dB. Das Wort «Pegel» nach oben/unten ziehen, Mausrad oder Pfeiltasten (Umschalt: fein), Doppelklick: 0 dB. Wirkt sofort auf ein laufendes Vorhören.",
   "Export …": "Exportieren …",
   "Download": "Herunterladen",
   "Save to library": "In Bibliothek speichern",

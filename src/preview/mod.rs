@@ -63,8 +63,8 @@ impl PreviewSpec {
     }
 
     /// One layer sample (before the downmix) with the level, fades and envelope applied.
-    fn gain_at(&self, off: usize) -> f32 {
-        self.gain
+    fn gain_at(&self, level: f32, off: usize) -> f32 {
+        level
             * crate::engine::shape_gain_of(
                 self.fade_in,
                 self.fade_out,
@@ -78,6 +78,12 @@ impl PreviewSpec {
     /// The stereo frame (interleaved L R) that starts `pos` frames into the range.
     /// Beyond the range it is silent.
     pub fn render(&self, pos: usize, out: &mut [f32; FRAME * 2]) {
+        self.render_ramp(pos, (self.gain, self.gain), out);
+    }
+
+    /// Like `render`, the level moves linearly from `level.0` to `level.1` over the frame
+    /// (live level change without a step).
+    pub fn render_ramp(&self, pos: usize, level: (f32, f32), out: &mut [f32; FRAME * 2]) {
         const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
         let ch = self.clip.channels;
         for k in 0..FRAME {
@@ -101,7 +107,8 @@ impl PreviewSpec {
                         _ => (s[0], s[1]),
                     };
                 }
-                let g = self.gain_at(off);
+                let lv = level.0 + (level.1 - level.0) * (k as f32 / FRAME as f32);
+                let g = self.gain_at(lv, off);
                 (l, r) = ((l * g).clamp(-1.0, 1.0), (r * g).clamp(-1.0, 1.0));
             }
             out[2 * k] = l;
@@ -117,6 +124,8 @@ struct Ctl {
     /// Position to jump to (frames into the range), or -1.
     seek: AtomicI64,
     pos: AtomicU64,
+    /// Level of the layer (f32 bits, linear): the editor changes it while the preview plays.
+    gain: AtomicU32,
     /// Largest sample (f32 bits) sent since the status was last read.
     peak: AtomicU32,
     state: AtomicU8,
@@ -316,6 +325,13 @@ impl Previews {
             paused: AtomicBool::new(false),
             seek: AtomicI64::new(-1),
             pos: AtomicU64::new(offset),
+            gain: AtomicU32::new(
+                match &source {
+                    Source::File(s) => s.gain,
+                    Source::Live(_) => 1.0,
+                }
+                .to_bits(),
+            ),
             peak: AtomicU32::new(0),
             state: AtomicU8::new(CONNECTING),
             length,
@@ -347,6 +363,17 @@ impl Previews {
         let c = self.get(id)?;
         c.touch();
         c.paused.store(paused, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Change the level of a running preview (linear, 0 to 16); it ramps within one frame.
+    pub fn set_gain(&self, id: &str, gain: f32) -> Result<(), Error> {
+        if !gain.is_finite() || !(0.0..=16.0).contains(&gain) {
+            return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()));
+        }
+        let c = self.get(id)?;
+        c.touch();
+        c.gain.store(gain.to_bits(), Ordering::Relaxed);
         Ok(())
     }
 
@@ -444,6 +471,7 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
     let mut k: u64 = 0;
     // After the end a little silence goes out, so that the last samples are heard.
     let mut tail = 5;
+    let mut level = spec.as_ref().map_or(1.0, |s| s.gain);
     loop {
         if ctl.stop.load(Ordering::Relaxed) || ctl.idle() > GRACE {
             break;
@@ -466,7 +494,10 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
             if ctl.paused.load(Ordering::Relaxed) {
                 frame.fill(0.0);
             } else if pos < spec.len() {
-                spec.render(pos, &mut frame);
+                // 10 ms: the level follows the field within one frame
+                let to = f32::from_bits(ctl.gain.load(Ordering::Relaxed));
+                spec.render_ramp(pos, (level, to), &mut frame);
+                level = to;
                 pos += FRAME;
             } else if tail > 0 {
                 frame.fill(0.0);
@@ -571,6 +602,19 @@ mod tests {
         let m = spec(clip(1, 2000, |i, _| if i == 7 { 0.5 } else { 0.1 }));
         let f = frame(&m, 0);
         assert!((f.iter().fold(0.0f32, |a, v| a.max(v.abs())) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_level_change_ramps_over_the_frame() {
+        let s = spec(clip(1, 4800, |_, _| 0.5));
+        let mut f = [0.0; FRAME * 2];
+        s.render_ramp(0, (0.0, 1.0), &mut f);
+        let base = 0.5;
+        assert!(f[0].abs() < 1e-6, "starts at the old level");
+        for k in 1..FRAME {
+            let (a, b) = (f[2 * (k - 1)].abs(), f[2 * k].abs());
+            assert!(b - a <= base / FRAME as f32 * 1.01 + 1e-6, "no step at {k}");
+        }
     }
 
     #[test]

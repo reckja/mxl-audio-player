@@ -121,9 +121,9 @@ Der **Wellenform-Editor** sitzt im grossen Layer (nicht im Show-Modus). Er verä
 
 | Element | Was es macht |
 | --- | --- |
-| In, Out | Gespielter Bereich: Ränder ziehen oder *In hier* / *Out hier* am Cursor |
 | Fade-Griffe | Fade-in und Fade-out mit Kurve |
-| Pegel, **Normalisieren** | Ein Pegel pro Layer; Normalisieren aus gemessener Spitze oder Lautheit |
+| In, Out | Gespielter Bereich: Zeit anklicken und tippen, Ränder ziehen oder *In hier* / *Out hier* am Cursor. Die Fade-Zeile erscheint, sobald ein Fade gesetzt oder ein Fade-Griff gewählt ist |
+| Pegel, **Normalisieren** | Ein Pegel pro Layer: dB tippen, das Wort «Pegel» ziehen, Mausrad oder Pfeiltasten (Umschalt: fein), Doppelklick: 0 dB. Er wirkt **live**: ein laufendes Vorhören folgt sofort (geglättet, ohne Knacken); gespeichert wird mit *Speichern*. In der Layer-Zeile folgt ein laufender Cue dem Regler live. Normalisieren (eingeklappter Block) setzt ihn aus gemessener Spitze oder Lautheit |
 | **Level-Kurve** | Pegel über die Zeit: Klick fügt einen Punkt hinzu, ziehen, Doppelklick löscht (unten = −∞). Gerade in dB zwischen den Punkten, über Pegel und Fades; das Vorhören spielt sie |
 | **Pan-Kurve** | Stereo-Position über die Zeit, gleiche Bedienung; Mono = konstante Leistung, Stereo = Balance. Das Vorhören spielt sie nicht |
 | **Pan-Kurve (Surround)** | Auf Surround-Ausgängen (3, 6, 8, 10, 12 Kanäle, Mono- oder Stereo-Datei, Panning an): Azimut über die Zeit (−180° … +180°). **Punkt anklicken** öffnet den Lautsprecherring: Azimut, Höhe (10/12 Kanäle), Spreizung, Divergenz, LFE. Den Puck um den Ring ziehen (Azimut) oder zur Mitte (Divergenz; Mitte = gleicher Pegel = 100 %). Tasten: Links/Rechts Azimut, Hoch/Runter Divergenz (Umschalt ×10). «Feste Position» = ein Punkt |

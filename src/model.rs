@@ -75,6 +75,9 @@ pub struct LayerSpec {
     pub output: usize,
     pub gain: f32,
     pub mute: bool,
+    /// Level the engine applies right now: it follows `gain` (0 when muted) in a short ramp when
+    /// that changes while the layer plays. Negative: not set yet, the first block takes the target.
+    pub applied: f32,
     /// Played range of the clip in frames, `in_frame..out_frame` (non-destructive).
     pub in_frame: usize,
     pub out_frame: usize,
@@ -114,6 +117,7 @@ impl LayerSpec {
             output,
             gain: 1.0,
             mute: false,
+            applied: -1.0,
             in_frame: 0,
             out_frame,
             fade_in: 0,
