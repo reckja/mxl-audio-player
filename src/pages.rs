@@ -655,6 +655,19 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_layer_or_cue_needs_a_second_press() {
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "function armedDelete(btn, key)",
+            "armedDelete(btn, `dellayer:",
+            "armedDelete(btn, `delcue:",
+            "\"Press again\": \"Nochmal drücken\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
