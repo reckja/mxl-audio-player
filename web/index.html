@@ -550,10 +550,11 @@ body.show .lgrip{visibility:hidden}
 }
 /* routing: channel list and matrix */
 .rtlist{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;background:var(--bg)}
-.rthead{display:flex;align-items:center;gap:6px;width:100%;padding:0;border:0;background:none;font:inherit;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);cursor:pointer;text-align:left}
+.rthead{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:0;border:0;background:none;font:inherit;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);cursor:pointer;text-align:left}
+.rtlist .rthead{background:none;border:0;box-shadow:none;min-height:0;height:auto;padding:2px 0}
 .rthead:hover{color:var(--text)}
 .rthead .i{width:14px;height:14px;transition:transform .12s}
-.rtlist.closed .rthead .i{transform:rotate(-90deg)}
+.rtlist:not(.closed) .rthead .i{transform:rotate(180deg)}
 .rtlist.closed .rtrow{display:none}
 .rtrow{display:grid;grid-template-columns:90px minmax(120px,1fr) minmax(0,2fr);gap:10px;align-items:center;padding:3px 0;border-top:1px solid var(--line)}
 .rtrow:first-of-type{border-top:0}
@@ -2540,7 +2541,7 @@ function rtListHtml(p, l, f) {
       <canvas class="wfthumb rtstrip" data-fc="${k}" data-file="${esc(l.file)}" aria-hidden="true"></canvas>
       <div class="rtcells">${chips || '<span class="ltag">not routed</span>'}<select class="lock rtadd" data-f="rtadd" title="Add a target for this file channel">${opts}</select></div></div>`;
   }
-  return `<div class="rtlist${rtFolded ? ' closed' : ''}"><button type="button" class="rthead" data-act="rtfold" aria-expanded="${!rtFolded}" title="Show or hide the channel list"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>Channel routing</button>${rows}</div>`;
+  return `<div class="rtlist${rtFolded ? ' closed' : ''}"><button type="button" class="rthead" data-act="rtfold" aria-expanded="${!rtFolded}" title="Show or hide the channel list"><span>Channel routing</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>${rows}</div>`;
 }
 
 const mutLayer = (p, i, j, fn) => editCues(p.id, cues => fn(cues[i].layers[j], cues[i]));
