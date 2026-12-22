@@ -10,6 +10,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Times as audio/ui writes them.** In, Out, length, cursor, markers, first beat and the preview position show `m:ss.mmm` (hours only past an hour, `h:mm:ss.mmm`) instead of `00:00:00.000`. The ruler over the waveform counts in 1-2-5 steps with at least 64 px per label, as the ruler of audio/ui, and writes `m:ss` with only the decimals the step needs. Typing `m:ss.mmm`, `h:mm:ss.mmm` or seconds works as before.
 - **Waveform shade follows the level.** In the editor the grey of the waveform is lighter where it is quiet and full where it is loud (from −42 dBFS up), as in the waveform of audio/ui.
 - **Black and white waveforms.** The waveform in the editor and in the cue rows is drawn in the neutral Zinc greys (light grey on dark, dark grey on light) instead of green; markers are amber.
 - **Screenshots updated** (main view dark and light, cue popup, own pages of a cue list and a cartwall) to the new look; the other pictures in `docs/screenshots` still show the old one.

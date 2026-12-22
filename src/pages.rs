@@ -668,6 +668,24 @@ mod tests {
     }
 
     #[test]
+    fn ui_writes_times_as_audio_ui_does() {
+        // m:ss.mmm with hours only past an hour, and the 1-2-5 ruler (checked in the browser as well).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "function fmtPrecise(sec)",
+            "`${h ? h + ':' + pad2(m) : m}:${pad2(s)}.",
+            "function rulerStep(spanS, w)",
+            "function fmtRuler(t, step)",
+            "Times as m:ss.mmm or seconds.",
+            "Zeiten als m:ss.mmm oder Sekunden.",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(!ui.contains("fmtHMS"));
+        assert!(!ui.contains("hh:mm:ss.mmm"));
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
