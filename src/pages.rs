@@ -686,6 +686,24 @@ mod tests {
     }
 
     #[test]
+    fn waveform_draws_the_range_as_an_accent_area() {
+        // audio/ui waveform: selection bg-primary/15, playhead in the accent, inverted marker chips, no extra hues.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "--cv-sel:",
+            "g.fillStyle = CC.sel;",
+            "g.fillStyle = CC.playhead;",
+            "--cv-chip:",
+            "const chip = (x, y, lab, right) =>",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        for s in ["CC.dim", "CC.out", "'#ff5a3c'", "'#3b9bd6'", "'#8a63d2'", "--cv-master"] {
+            assert!(!ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
