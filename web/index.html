@@ -88,10 +88,12 @@
   --audio-level:#2fae6e; --audio-warn:#e3c23a; --audio-clip:#ff4a3d;
   --destructive:var(--danger); --info:var(--edit); --success:var(--run); --warning:var(--warn); --invert:var(--text);
   /* canvas colours (read by the script, see "Theme") */
-  --cv-bg:#0c0c0e; --cv-mid:#27272a; --cv-in:#e4e4e7; --cv-out:#52525b; --cv-dim:rgba(8,10,14,.6);
-  --cv-fade-fill:rgba(106,165,255,.18); --cv-fade:#6aa5ff; --cv-edge:#6aa5ff; --cv-mark:#e9b23a; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
-  --cv-handle:#6aa5ff; --cv-handle-line:#09090b; --cv-ruler:#18181b; --cv-tick:#3f3f46; --cv-tick2:#71717a; --cv-lab:#9aa5b5;
-  --cv-view:rgba(106,165,255,.16); --cv-mini:#0c0c0e;
+  /* canvas of the waveform (audio/ui waveform parts): wave in the ink, the In..Out range as an accent area (primary/15)
+     with accent edges, playhead in the accent, markers as ink lines with inverted chips, grid lines in faint ink */
+  --cv-bg:#0c0c0e; --cv-mid:#27272a; --cv-in:#e4e4e7; --cv-sel:rgba(106,165,255,.15);
+  --cv-fade-fill:rgba(9,9,11,.55); --cv-fade:#6aa5ff; --cv-edge:#6aa5ff; --cv-mark:rgba(250,250,250,.5); --cv-chip:#fafafa; --cv-chip-text:#09090b; --cv-cursor:#fff; --cv-flag-text:#09090b;
+  --cv-playhead:#6aa5ff; --cv-handle:#6aa5ff; --cv-handle-line:#09090b; --cv-ruler:#18181b; --cv-tick:#3f3f46; --cv-tick2:#71717a; --cv-lab:#a1a1aa;
+  --cv-view:rgba(250,250,250,.14); --cv-view-line:rgba(250,250,250,.5); --cv-mini:#0c0c0e;
   --pcol-0:#4fa3ff; --pcol-1:#ffb454; --pcol-2:#5fd38d; --pcol-3:#e06cd6; --pcol-4:#ef6b6b; --pcol-5:#4fd1c5; --pcol-6:#c3a6ff; --pcol-7:#d7e05a;
 }
 html[data-theme=light]{
@@ -116,10 +118,10 @@ html[data-theme=light]{
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
   --mt-grid:rgba(255,255,255,.7);
   --audio-groove:#f4f4f5; --audio-readout:#09090b; --audio-level:#3f8a1a; --audio-warn:#d9b21c; --audio-clip:#d0372f;
-  --cv-bg:#ffffff; --cv-mid:#e4e4e7; --cv-in:#27272a; --cv-out:#b4b4bb; --cv-dim:rgba(236,239,244,.72);
-  --cv-fade-fill:rgba(31,95,208,.14); --cv-fade:#1f5fd0; --cv-edge:#1f5fd0; --cv-mark:#a16207; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
-  --cv-handle:#1f5fd0; --cv-handle-line:#fff; --cv-ruler:#f4f4f5; --cv-tick:#d4d4d8; --cv-tick2:#a1a1aa; --cv-lab:#4a5565;
-  --cv-view:rgba(31,95,208,.14); --cv-mini:#f4f4f5;
+  --cv-bg:#ffffff; --cv-mid:#e4e4e7; --cv-in:#27272a; --cv-sel:rgba(31,95,208,.12);
+  --cv-fade-fill:rgba(255,255,255,.6); --cv-fade:#1f5fd0; --cv-edge:#1f5fd0; --cv-mark:rgba(9,9,11,.5); --cv-chip:#09090b; --cv-chip-text:#fafafa; --cv-cursor:#09090b; --cv-flag-text:#fff;
+  --cv-playhead:#1f5fd0; --cv-handle:#1f5fd0; --cv-handle-line:#fff; --cv-ruler:#f4f4f5; --cv-tick:#d4d4d8; --cv-tick2:#a1a1aa; --cv-lab:#52525b;
+  --cv-view:rgba(9,9,11,.08); --cv-view-line:rgba(9,9,11,.45); --cv-mini:#f4f4f5;
   --pcol-0:#1f6fd1; --pcol-1:#c0620a; --pcol-2:#168a4a; --pcol-3:#b0319f; --pcol-4:#cf3a3a; --pcol-5:#0e8a82; --pcol-6:#7248d0; --pcol-7:#8a8700;
 }
 body.show{--mode:var(--show)}
@@ -457,9 +459,9 @@ body.show .lgrip{visibility:hidden}
 .lpl .ldly{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);white-space:nowrap}
 .lpl .ldly input{width:84px;text-align:right}
 .lpl .lprow{gap:10px 14px}
-.lmw{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 0;padding:4px 10px;border-radius:6px;font-size:12px;color:var(--text);background:color-mix(in srgb,var(--cv-master) 14%,transparent);border:1px solid color-mix(in srgb,var(--cv-master) 50%,transparent)}
+.lmw{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 0;padding:4px 10px;border-radius:var(--radius);font-size:12px;color:var(--warn-soft-text);background:var(--warn-soft);border:1px solid var(--warn-soft-line)}
 .lmw[hidden]{display:none}
-.lmw .mwi{color:var(--cv-master)}
+.lmw .mwi{color:var(--warn-soft-text)}
 .lmw .mwbtn{font-size:12px;padding:2px 8px}
 .lmw .mwnote{color:var(--dim)}
 .lpbig{display:flex;flex-direction:column;gap:10px;margin-top:10px}
@@ -4884,9 +4886,9 @@ const wfThumbData = file => wfFetch(file, 'buckets=300', 't300');
 const CC = {};
 function loadCC() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue('--cv-' + n).trim();
-  Object.assign(CC, { bg: v('bg'), mid: v('mid'), in: v('in'), out: v('out'), dim: v('dim'), fadeFill: v('fade-fill'), fade: v('fade'),
-    edge: v('edge'), mark: v('mark'), cursor: v('cursor'), flagText: v('flag-text'), handle: v('handle'), handleLine: v('handle-line'), ruler: v('ruler'),
-    tick: v('tick'), tick2: v('tick2'), lab: v('lab'), view: v('view'), master: v('master') || '#d96bd6' });
+  Object.assign(CC, { bg: v('bg'), mid: v('mid'), in: v('in'), sel: v('sel'), fadeFill: v('fade-fill'), fade: v('fade'),
+    edge: v('edge'), mark: v('mark'), chip: v('chip'), chipText: v('chip-text'), cursor: v('cursor'), flagText: v('flag-text'), playhead: v('playhead'),
+    handle: v('handle'), handleLine: v('handle-line'), ruler: v('ruler'), tick: v('tick'), tick2: v('tick2'), lab: v('lab'), view: v('view'), viewLine: v('view-line') });
 }
 loadCC();
 
@@ -4919,19 +4921,18 @@ function drawWave(cv, o) {
       for (let b = b0; b <= b1; b++) { const v = e.envelope[b]; if (v[0] < lo) lo = v[0]; if (v[1] > hi) hi = v[1]; }
       if (lo > hi) continue;
       const y1 = mid - Math.min(1, hi) * amp, y2 = mid - Math.max(-1, lo) * amp;
-      const inside = f0 >= o.inF && f0 < o.outF;
-      // the shade follows the level (like the waveform of audio/ui): quiet parts lighter, loud parts full ink
+      // the shade follows the level (like the waveform of audio/ui): quiet parts lighter, loud parts full ink;
+      // the same ink inside and outside In..Out (the range is shown by the accent area, nothing is faded out)
       const pk = Math.max(Math.abs(lo), Math.abs(hi)), db = pk > 0 ? 20 * Math.log10(pk) : -96;
-      g.globalAlpha = inside ? 0.3 + 0.7 * Math.max(0, Math.min(1, (db + 42) / 42)) : 1;
-      g.fillStyle = inside ? CC.in : CC.out;
+      g.globalAlpha = 0.3 + 0.7 * Math.max(0, Math.min(1, (db + 42) / 42));
+      g.fillStyle = CC.in;
       g.fillRect(x, y1, px, Math.max(px, y2 - y1));
     }
     g.globalAlpha = 1;
   }
   const xi = X(o.inF), xo = X(o.outF);
-  g.fillStyle = CC.dim;
-  if (xi > 0) g.fillRect(0, 0, Math.min(w, xi), h);
-  if (xo < w) g.fillRect(Math.max(0, xo), 0, w - Math.max(0, xo), h);
+  // the played range In..Out: a see-through accent area over the wave (audio/ui: selection bg-primary/15)
+  { const a = Math.max(0, xi), b = Math.min(w, xo); if (b > a) { g.fillStyle = CC.sel; g.fillRect(a, 0, b - a, h); } }
   // fade shapes: the dimmed area above the line is the part of the level that is taken away
   const fade = (f0, f1, rising) => {
     if (f1 <= f0) return;
@@ -4961,7 +4962,7 @@ function drawWave(cv, o) {
     g.moveTo(Math.min(0, X(ks[0].f)), yOf(ks[0].db));
     ks.forEach(k => g.lineTo(X(k.f), yOf(k.db)));
     g.lineTo(Math.max(w, X(ks[ks.length - 1].f)), yOf(ks[ks.length - 1].db));
-    g.strokeStyle = colour; g.lineWidth = active ? 2 : 1.4; g.globalAlpha = active || !o.envOn ? 1 : 0.45; g.stroke(); g.globalAlpha = 1;
+    g.strokeStyle = active || !o.envOn ? colour : CC.in; g.lineWidth = active ? 2 : 1.4; g.globalAlpha = active || !o.envOn ? 1 : 0.45; g.stroke(); g.globalAlpha = 1;
     if (o.envOn && active) ks.forEach(k => {
       const x = X(k.f); if (x < -8 || x > w + 8) return;
       const on = o.envKeys[o.envSel] === k;     // the selected point is bigger with a dark outline
@@ -4970,8 +4971,11 @@ function drawWave(cv, o) {
     });
   };
   if (o.envOn) { g.fillStyle = CC.mid; g.fillRect(0, o.cm === 'gain' ? 3 + (h - 6) * 12 / 72 : h / 2, w, 1); }
-  drawCurve(o.panKeys, v => 3 + (h - 6) * (v + 1) / 2, '#3b9bd6', o.cm === 'pan');
-  drawCurve(o.spKeys, az => 3 + (h - 6) * (az + 180) / 360, '#8a63d2', o.cm === 'sp');
+  // one accent for every curve (the one being edited); the others in faint ink, the pan curves dashed
+  g.setLineDash([5, 4]);
+  drawCurve(o.panKeys, v => 3 + (h - 6) * (v + 1) / 2, CC.fade, o.cm === 'pan');
+  drawCurve(o.spKeys, az => 3 + (h - 6) * (az + 180) / 360, CC.fade, o.cm === 'sp');
+  g.setLineDash([]);
   drawCurve(o.gainKeys, db => 3 + (h - 6) * (12 - Math.max(-60, db)) / 72, CC.fade, o.cm === 'gain');
   if (o.envOn && o.cm === 'sp') {
     g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.fillStyle = CC.lab; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('−180° rear', 40, 4);
@@ -4987,47 +4991,44 @@ function drawWave(cv, o) {
     if (beatPx >= 7 || barPx >= 7) {
       const everyBeat = beatPx >= 7;
       let k = Math.ceil((o.from - G.first_beat) / per), n = 0;
-      g.fillStyle = CC.mark;
+      g.fillStyle = CC.in;
       for (; n < 3000; k++, n++) {
         const f = G.first_beat + k * per, x = X(f);
         if (x > w + 1) break;
         const bar = ((k % bpb) + bpb) % bpb === 0;
         if (!bar && !everyBeat) continue;
-        g.globalAlpha = bar ? 0.55 : 0.22;
+        g.globalAlpha = bar ? 0.3 : 0.12;
         g.fillRect(Math.round(x) - .5, bar ? 0 : h * 0.35, 1, bar ? h : h * 0.3);
       }
       g.globalAlpha = 1;
     }
   }
+  // a chip in inverted colours (ink ground, page text), 10 px, as the labels of audio/ui's waveform
+  const chip = (x, y, lab, right) => {
+    g.font = '500 10px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
+    const tw = g.measureText(lab).width + 8, cx = right ? x - tw : x;
+    g.fillStyle = CC.chip; g.beginPath(); if (g.roundRect) g.roundRect(cx, y, tw, 15, 2); else g.rect(cx, y, tw, 15); g.fill();
+    g.fillStyle = CC.chipText; g.fillText(lab, cx + 4, y + 8);
+  };
   if (o.marks && o.marks.length) {
-    g.font = '600 12px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
     for (const [i, k] of o.marks.entries()) {
       const xm = X(k.position);
       if (xm < -1 || xm > w + 1) continue;
-      g.fillStyle = CC.mark; g.fillRect(Math.round(xm) - 1, 0, 2, h);
-      if (o.markLabels) {
-        const lab = k.name || ('M' + (i + 1)), tw = g.measureText(lab).width + 10;
-        g.fillRect(Math.round(xm), 20, tw, 18);
-        g.fillStyle = CC.flagText; g.fillText(lab, Math.round(xm) + 5, 29);
-      }
+      g.fillStyle = CC.mark; g.fillRect(Math.round(xm), 0, 1, h);
+      if (o.markLabels) chip(Math.round(xm) + 1, 20, k.name || ('M' + (i + 1)));
     }
   }
   if (o.master != null) {                  // where the master of the cue ends (only in a lower layer that runs longer)
     const xm = X(o.master);
     if (xm >= -1 && xm <= w + 1) {
-      g.fillStyle = CC.master; g.fillRect(Math.round(xm) - 1, 0, 2, h);
-      if (o.markLabels) {
-        g.font = '600 12px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle'; g.textAlign = 'left';
-        const tw = g.measureText('Master').width + 10;
-        g.fillRect(Math.round(xm) - tw, 42, tw, 18);
-        g.fillStyle = CC.flagText; g.fillText('Master', Math.round(xm) - tw + 5, 51);
-      }
+      g.fillStyle = CC.in; g.setLineDash([]); g.fillRect(Math.round(xm) - 1, 0, 2, h);
+      if (o.markLabels) chip(Math.round(xm) - 1, 40, 'Master', true);
     }
   }
   if (o.cursor != null) { const xc = X(o.cursor); if (xc >= 0 && xc <= w) { g.fillStyle = CC.cursor; g.fillRect(xc - .5, 0, 1, h); } }
-  if (o.playhead != null) { const xp = X(o.playhead); if (xp >= 0 && xp <= w) { g.fillStyle = '#ff5a3c'; g.fillRect(Math.round(xp) - 1, 0, 2, h); } }
+  if (o.playhead != null) { const xp = X(o.playhead); if (xp >= 0 && xp <= w) { g.fillStyle = CC.playhead; g.fillRect(Math.round(xp) - 1, 0, 2, h); } }
   if (o.handles) {
-    g.font = '600 11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
+    g.font = '500 10px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
     const flag = (x, txt, left) => {
       if (x < -30 || x > w + 30) return;
       const fw = 30, fx = left ? x - fw - 1 : x + 1;
@@ -5085,7 +5086,7 @@ function drawRuler(cv, from, to, marks) {
   }
   // markers: a clear handle on the ruler (the fine line goes through the waveform below)
   if (marks) {
-    g.fillStyle = CC.mark;
+    g.fillStyle = CC.chip;
     for (const k of marks) {
       const x = Math.round((k.position - from) / SR * pps);
       if (x < -10 || x > w + 10) continue;
@@ -5379,8 +5380,8 @@ async function openLayerEditor(t, host) {
     drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
     const a = view.from / frames * w, b = view.to / frames * w;
-    g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);
-    g.strokeStyle = CC.edge; g.lineWidth = 2; g.strokeRect(a + 1, 1, Math.max(2, b - a) - 2, h - 2);
+    g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);   // the window shown, as audio/ui's scroll thumb (ink, not accent)
+    g.strokeStyle = CC.viewLine; g.lineWidth = 1; g.strokeRect(a + .5, .5, Math.max(2, b - a) - 1, h - 1);
   }
   wave._repaint = redraw;
   new ResizeObserver(redraw).observe(wave);
