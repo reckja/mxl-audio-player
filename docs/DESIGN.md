@@ -14,6 +14,13 @@ aPlay follows the **Modern** direction of [audio/ui](https://github.com/ouestlab
 8. Dangerous actions (delete) need a second press, as on a mixing desk. Errors get their own row. Fold arrows are large and on the right.
 9. Light and dark are equal: check both, and English and German.
 
+## Decisions for aPlay
+
+- **Meter zones** stay green, amber and red on the channel (not a gradient on the moving bar): a broadcast meter needs the headroom zones. This deviates from the flat rule of audio/ui («one colour, red on clipping»), on purpose.
+- **One accent for players.** Cards and meter frames have no colour per player; the key bar is neutral and shows the signal colour while the player runs. Pad colours are content (the user chooses them) and stay.
+- **Time as LCD.** The big clock and the timecode sit in a groove box with tabular digits; the digits take the signal colour while a cue runs, amber and red in the last seconds.
+- **Transport** is one segmented row (shared borders), after the transport bar of the DAW app.
+
 ## Tokens (Modern)
 
 | Token | Use | Dark | Light |
