@@ -433,6 +433,7 @@ body.show .lgrip{visibility:hidden}
 .lpl .lfile{flex:1 1 200px;min-width:0;width:auto}
 .lpl .lout{flex:1 1 170px;min-width:0;width:auto}
 .ltag{font-size:12px;color:var(--dim);white-space:nowrap}
+.lpop .lpl .mtag{display:inline-block;min-width:3.6em}
 .lstrip{flex:3 1 220px;min-width:0}
 .lstrip .wfthumb{height:36px;width:100%}
 .lpop .lpl .lgain{flex:1 1 170px;min-width:120px;display:flex;gap:8px;align-items:center}
@@ -2489,7 +2490,7 @@ function lpLayerHtml(p, l, j, big, inl) {
       </div>` : '';
   const row = `<div class="lprow">
       <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
-      <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ''}
+      <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag mtag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? '<span class="ltag mtag" aria-hidden="true"></span>' : ''}
       <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <label class="ldly" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)">Delay <input type="number" class="lock num mono" data-f="offset" min="0" max="3600000" step="10" value="${l.offset_ms | 0}" aria-label="Start delay in ms"> ms</label>
       <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
