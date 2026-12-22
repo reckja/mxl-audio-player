@@ -711,6 +711,27 @@ mod tests {
     }
 
     #[test]
+    fn number_fields_behave_as_audio_ui_parameter_fields() {
+        // Keys, scrubbing on the name and the unit, reset by double-click, no wheel (behaviour checked in the browser).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "function pfSet(pf, v, commit)",
+            "const dir = { ArrowUp: 1, ArrowDown: -1, PageUp: 1, PageDown: -1 }[e.key];",
+            "e.target.closest('.pf-l,.pf-u')",
+            "id=\"edFi\"",
+            "data-f=\"after-wait\"",
+            "\"Start delay\": \"Startverzögerung\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(!ui.contains("R('edGainN').addEventListener('wheel'"));
+        assert!(!ui.contains("type=\"number\" id=\"edFi\""));
+        // Faders: double-click, Alt + click and Delete reset to data-def.
+        assert!(ui.contains("function faderReset(sl)"));
+        assert!(ui.contains("id=\"pdGain\" min=\"-60\" max=\"12\" step=\"0.5\" data-def=\"0\""));
+    }
+
+    #[test]
     fn page_data_is_escaped() {
         // The marker exists in the UI and the id cannot close the script.
         assert!(include_str!("../web/index.html").contains("window.MXL_PAGE=null;"));
