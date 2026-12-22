@@ -153,6 +153,23 @@ pub enum Command {
     },
 }
 
+/// Length of the ramp for a live level change, in samples (15 ms at 48 kHz): a change from 0 to 1
+/// takes this long. Bigger levels ramp with the same time per unit of level above 1.
+pub const GAIN_RAMP: f32 = 720.0;
+
+/// `cur` moved toward `target` by one block of `n` samples: linear, at most `1/GAIN_RAMP` per
+/// sample (times the larger level when that is above 1), so the step stays small.
+pub fn ramp_to(cur: f32, target: f32, n: usize) -> f32 {
+    let slope = cur.max(target).max(1.0) / GAIN_RAMP;
+    let max = slope * n as f32;
+    let d = target - cur;
+    if d.abs() <= max {
+        target
+    } else {
+        cur + max.copysign(d)
+    }
+}
+
 /// How a voice plays beyond the cue itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayOpts {
@@ -1113,7 +1130,16 @@ impl Core {
                     (abs, commit as i64)
                 };
                 for layer in &voice.cue.layers {
-                    let gain = if layer.mute { 0.0 } else { layer.gain };
+                    // level of the layer: constant ramp from what was applied to the target,
+                    // so a live change does not step (see `ramp_to`)
+                    let target = if layer.mute { 0.0 } else { layer.gain };
+                    let lg0 = if layer.applied < 0.0 {
+                        target
+                    } else {
+                        layer.applied
+                    };
+                    let lg1 = ramp_to(lg0, target, commit);
+                    let dg = (lg1 - lg0) / commit as f32;
                     let Some(Some(out)) = self.outputs.get_mut(layer.output) else {
                         continue;
                     };
@@ -1123,7 +1149,7 @@ impl Core {
                     // from `lstart` on
                     let k0 = done + (lstart - pos).max(0);
                     let k1 = end.min(done + lstart + len - pos);
-                    if gain == 0.0 || k1 <= k0 {
+                    if (lg0 == 0.0 && lg1 == 0.0) || k1 <= k0 {
                         continue;
                     }
                     let clip_ch = layer.clip.channels;
@@ -1146,7 +1172,14 @@ impl Core {
                             for k in k0..k1 {
                                 let off = pos + k - done - lstart;
                                 let frame = layer.in_frame + off as usize;
-                                let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                                let g = layer_gain(
+                                    voice,
+                                    layer,
+                                    lg0 + dg * k as f32,
+                                    len,
+                                    off,
+                                    start as i64 + k,
+                                );
                                 let v = layer.clip.data[frame * clip_ch + src] * g * w;
                                 if !live_muted {
                                     dst[k as usize] += v;
@@ -1169,7 +1202,14 @@ impl Core {
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                            let g = layer_gain(
+                                voice,
+                                layer,
+                                lg0 + dg * k as f32,
+                                len,
+                                off,
+                                start as i64 + k,
+                            );
                             let p = bal_pos(&layer.bal, off);
                             let (l, r) = if stereo {
                                 (
@@ -1210,7 +1250,14 @@ impl Core {
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                            let g = layer_gain(
+                                voice,
+                                layer,
+                                lg0 + dg * k as f32,
+                                len,
+                                off,
+                                start as i64 + k,
+                            );
                             let t = (k - k0) as f32 / span;
                             for s in 0..width {
                                 let src = layer.channels.as_ref().map_or(s, |m| usize::from(m[s]));
@@ -1238,7 +1285,14 @@ impl Core {
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(voice, layer, gain, len, off, start as i64 + k);
+                            let g = layer_gain(
+                                voice,
+                                layer,
+                                lg0 + dg * k as f32,
+                                len,
+                                off,
+                                start as i64 + k,
+                            );
                             let v = layer.clip.data[frame * clip_ch + src] * g;
                             if !live_muted {
                                 dst[k as usize] += v;
@@ -1251,6 +1305,18 @@ impl Core {
                     }
                 }
                 done = end;
+            }
+        }
+        // the ramps move on by one block; what does not play takes its target at once
+        for voice in self.voices.iter_mut().flatten() {
+            let playing = matches!(voice.transport, Transport::Playing);
+            for l in &mut voice.cue.layers {
+                let target = if l.mute { 0.0 } else { l.gain };
+                l.applied = if playing && l.applied >= 0.0 {
+                    ramp_to(l.applied, target, commit)
+                } else {
+                    target
+                };
             }
         }
         self.render_streams(commit, &mon_active);
@@ -2938,42 +3004,77 @@ mod tests {
     fn set_layer_changes_a_playing_cue() {
         let (mut core, _g) = core();
         let out = output(&mut core, 0, 1);
-        play_steady(&mut core, 1, 1000, 0);
+        play_steady(&mut core, 1, 2000, 0);
+        core.render(0);
+        let set = |core: &mut Core, gain, mute, layer, at| {
+            core.apply(
+                Command::SetLayer {
+                    id: 1,
+                    layer,
+                    gain,
+                    mute,
+                },
+                at,
+            )
+        };
+        set(&mut core, 0.5, false, 0, 8);
+        // the ramp takes about 15 ms (720 samples): 100 blocks of 8 are plenty
+        for i in 1..=100u64 {
+            core.render(8 * i);
+        }
+        set(&mut core, 0.5, true, 0, 808);
+        for i in 101..=200u64 {
+            core.render(8 * i);
+        }
+        set(&mut core, 1.0, false, 9, 1608);
+        assert_eq!(core.shared.rejected_commands.load(Ordering::Relaxed), 1);
+        let blocks = out.lock().unwrap();
+        assert_eq!(blocks[0].1[0], 1.0);
+        assert_eq!(blocks[100].1[7], 0.5);
+        assert_eq!(blocks[200].1[7], 0.0);
+    }
+
+    #[test]
+    fn a_live_level_change_ramps_without_a_step() {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, 1);
+        play_steady(&mut core, 1, 4000, 0);
         core.render(0);
         core.apply(
             Command::SetLayer {
                 id: 1,
                 layer: 0,
-                gain: 0.5,
+                gain: 0.0,
                 mute: false,
             },
             8,
         );
-        core.render(8);
-        core.apply(
-            Command::SetLayer {
-                id: 1,
-                layer: 0,
-                gain: 0.5,
-                mute: true,
-            },
-            16,
-        );
-        core.render(16);
-        core.apply(
-            Command::SetLayer {
-                id: 1,
-                layer: 9,
-                gain: 1.0,
-                mute: false,
-            },
-            24,
-        );
-        assert_eq!(core.shared.rejected_commands.load(Ordering::Relaxed), 1);
+        for i in 1..=120u64 {
+            core.render(8 * i);
+        }
         let blocks = out.lock().unwrap();
-        assert_eq!(blocks[0].1[0], 1.0);
-        assert_eq!(blocks[1].1[0], 0.5);
-        assert_eq!(blocks[2].1[0], 0.0);
+        let s: Vec<f32> = blocks.iter().flat_map(|b| b.1.iter().copied()).collect();
+        let slope = 1.0 / GAIN_RAMP;
+        let mut falling = 0;
+        for w in s.windows(2) {
+            assert!(w[0] - w[1] <= slope * 1.01, "step {} -> {}", w[0], w[1]);
+            assert!(w[1] <= w[0] + 1e-6, "no rise");
+            if w[0] > w[1] {
+                falling += 1;
+            }
+        }
+        assert!(
+            falling >= 700,
+            "it ramps over about {GAIN_RAMP} samples, took {falling}"
+        );
+        assert_eq!(*s.last().unwrap(), 0.0);
+        // a change that is not larger than one block's slope arrives at once
+        assert_eq!(
+            ramp_to(1.0, 1.0 - 0.5 * 8.0 / GAIN_RAMP, 8),
+            1.0 - 0.5 * 8.0 / GAIN_RAMP
+        );
+        // louder than 1: the slope grows with the level, the ramp time stays
+        assert!(ramp_to(8.0, 0.0, 8) > 8.0 - 8.0 * 8.0 / GAIN_RAMP - 1e-4);
     }
 
     #[test]

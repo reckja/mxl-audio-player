@@ -631,6 +631,76 @@ body.show .wfthumb{cursor:default}
 .dialog.editor.inline .dbtns{padding:8px 0 0}
 .editor .dbody{gap:10px}
 .editor .dbody>*{flex-shrink:0}
+.edinfo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;color:var(--dim);font-size:13px}
+.edinfo b{color:var(--text);font-weight:600}
+.edinfo .spacer{flex:1 1 0}
+.edinfo label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:inherit;color:var(--dim);min-height:0}
+.edinfo label[hidden]{display:none}
+.lpop .edinfo label{flex-direction:row;align-items:center;font-size:var(--fs-s)}
+.lpop .edinfo input.inl{width:8.6em;min-height:30px;padding:0 2px;font-size:var(--fs)}
+.lpop .edinfo .lvlf input.inl{width:4.6em}
+.lpop .edinfo label.chk{min-height:30px}
+.lpop .edfade input,.lpop .edfade select{min-height:34px;font-size:var(--fs)}
+.edinfo label.chk{color:var(--text)}
+.edinfo input.inl{width:8.6em;min-height:30px;background:transparent;border:0;border-bottom:1px dashed var(--line2);border-radius:0;color:var(--text);padding:0 2px;font-size:inherit}
+.edinfo input.inl:focus{border-bottom-style:solid;outline:0;background:var(--cues-bg)}
+.edinfo .lvlf input.inl{width:4.6em;text-align:right}
+.edinfo input[type=checkbox]{width:18px;height:18px;margin:0}
+.edfade{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--cues-bg)}
+.edfade label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
+.edfade input,.edfade select{min-height:34px;font-size:13px}
+.edfade input{width:7em}
+/* ---- audio/ui-style controls (own code; look and interaction after audio/ui: LCD value fields, switch, segmented groups, LEDs, thin level track) ---- */
+.editor{--aui-r:6px;--aui-h:30px;--aui-led-off:var(--line2);--aui-led-ok:var(--run);--aui-led-hot:var(--warn);--aui-led-clip:var(--danger);--aui-ring:var(--edit)}
+.editor :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--aui-ring);outline-offset:1px}
+/* value fields: an inset LCD-style readout */
+.editor .edinfo input.inl{background:var(--inset);border:1px solid var(--line);border-radius:var(--aui-r);padding:0 8px;min-height:var(--aui-h);font-family:var(--mono);letter-spacing:.02em}
+.editor .edinfo input.inl:focus{border-color:var(--aui-ring);background:var(--inset)}
+.editor .edinfo input.inl:hover:not(:focus){border-color:var(--line2)}
+.editor .edinfo input.inl.mono:not(.lvl){width:9.8em}
+.editor .edinfo .aui-val input.inl{width:4.8em;background:transparent;border-color:transparent;padding:0 4px}
+.editor .edinfo .aui-val input.inl:focus{background:var(--inset);border-color:var(--aui-ring)}
+.lpop .editor .edinfo input.inl{padding:0 8px}
+/* the level field: label (drag handle), LCD value, unit, and a thin track with the 0 dB tick under it */
+.aui-val{position:relative;display:inline-flex;align-items:center;gap:8px;padding:0 10px 5px;border:1px solid var(--line);border-radius:var(--aui-r);background:var(--cues-bg);min-height:36px}
+.editor .edinfo .aui-val{min-height:36px;gap:8px;padding:0 10px 5px}
+.aui-val .aui-lbl{font-size:12px;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;user-select:none}
+.aui-val .aui-unit{font-size:12px;color:var(--dim)}
+.edinfo .aui-val input.inl{width:4.8em;text-align:right;margin-top:2px}
+.aui-bar{position:absolute;left:8px;right:8px;bottom:4px;height:3px;border-radius:2px;background:var(--line2);cursor:ew-resize;touch-action:none;display:block}
+.aui-bar::before{content:"";position:absolute;left:-4px;right:-4px;top:-8px;bottom:-8px}
+.aui-bar b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--aui-fill,var(--edit));width:0}
+.aui-bar u{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--text);opacity:.7;left:83.33%;text-decoration:none}
+.aui-val.over .aui-bar b{background:var(--aui-led-clip)}
+.aui-val.muted{opacity:.6}
+/* LED */
+.aui-led{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--aui-led-off);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);flex:0 0 auto}
+.aui-led.ok{background:var(--aui-led-ok)}
+.aui-led.hot{background:var(--aui-led-hot);box-shadow:0 0 6px var(--aui-led-hot)}
+.aui-led.clip{background:var(--aui-led-clip);box-shadow:0 0 7px var(--aui-led-clip)}
+.aui-ledt{display:inline-flex;align-items:center;gap:6px}
+/* switch (checkboxes with role=switch) */
+.editor input[type=checkbox][role=switch]{appearance:none;-webkit-appearance:none;width:34px!important;height:20px!important;border-radius:10px;background:var(--raised2);border:1px solid var(--line2);position:relative;margin:0;cursor:pointer;flex:0 0 auto;transition:background .12s}
+.editor input[type=checkbox][role=switch]::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:transform .12s,background .12s}
+.editor input[type=checkbox][role=switch]:checked{background:var(--pri);border-color:var(--pri-line)}
+.editor input[type=checkbox][role=switch]:checked::after{transform:translateX(14px);background:#fff}
+.editor label.chk{display:inline-flex;align-items:center;gap:8px}
+/* segmented groups in the toolbar, toggle buttons with a LED */
+.editor .edtools .grp:not(.edright){gap:0}
+.editor .edtools .grp:not(.edright)>button{border-radius:0;margin-left:-1px}
+.editor .edtools .grp:not(.edright)>button:first-child{border-radius:var(--aui-r) 0 0 var(--aui-r);margin-left:0}
+.editor .edtools .grp:not(.edright)>button:last-child{border-radius:0 var(--aui-r) var(--aui-r) 0}
+.editor .edtools .grp:not(.edright)>button:only-child{border-radius:var(--aui-r)}
+.editor .edtools .grp:not(.edright)>button:focus-visible{position:relative;z-index:1}
+.editor .edtools button[aria-pressed]{display:inline-flex;align-items:center;gap:7px}
+.editor .edtools button[aria-pressed]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--aui-led-off);flex:0 0 auto}
+.editor .edtools button[aria-pressed=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
+.editor .edtools button[aria-pressed=true]::before{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
+/* fades row as fields */
+.editor .edfade{background:var(--cues-bg);border-radius:var(--aui-r)}
+.editor .edfade label{font-size:12px;color:var(--dim);letter-spacing:.02em}
+.editor .edfade input,.editor .edfade select{background:var(--inset);border:1px solid var(--line);border-radius:var(--aui-r);font-family:var(--mono)}
+.editor .edfade select{font-family:inherit}
 .edhead{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;color:var(--dim);font-size:13px}
 .edhead b{color:var(--text);font-weight:600}
 .edtools{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
@@ -4623,6 +4693,7 @@ const PFL = (() => {
   }
   /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, channel, offset} */
   async function start(spec) {
+    gSent = gWant = spec.gain == null ? 1 : spec.gain; clearTimeout(gT); gT = 0;
     teardown(); state.error = ''; state.playing = false; active = true; lat = 0; lastJb = null; emit();
     try {
       const info = await api('GET', '/preview');
@@ -4643,7 +4714,17 @@ const PFL = (() => {
       }, 120);
     } catch (e) { state.error = e.message; await stop(true); }
   }
+  /** Level of the running preview (linear): the server ramps to it within 10 ms. Sent at most every 30 ms, the last value always. */
+  let gSent = null, gWant = null, gT = 0;
+  function setGain(g) {
+    if (!active || !state.playing) return;
+    gWant = g;
+    if (gT) return;
+    const send = () => { gT = 0; if (gWant === gSent || !active) return; gSent = gWant; api('PUT', `/preview/${session}/gain`, { gain: gSent }).catch(() => {}); gT = setTimeout(() => { gT = 0; send(); }, 30); };
+    send();
+  }
   async function stop(tellServer = true) {
+    gSent = gWant = null; clearTimeout(gT); gT = 0;
     teardown(); active = false; state.playing = false; emit();
     if (tellServer) { try { await api('DELETE', `/preview/${session}`); } catch (e) { /* already gone */ } }
   }
@@ -4654,7 +4735,7 @@ const PFL = (() => {
   /** Estimated delay (ms), also when the compensation is off. */
   const estimate = () => { const o = override(); return o != null ? o : lat; };
   const latency = () => comp() ? estimate() : 0;
-  return { start, stop, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+  return { start, stop, setGain, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
@@ -5007,39 +5088,36 @@ async function openLayerEditor(t, host) {
 
   const html = `
     <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtHMS(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
+    <div class="edinfo">
+      <label>In <input type="text" id="edIn" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="In point" title="In point: drag the marker on the waveform, or click here and type"></label>
+      <label>Out <input type="text" id="edOut" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="Out point" title="Out point: drag the marker on the waveform, or click here and type"></label>
+      <span>Length <b class="mono" id="edLen"></b></span>
+      <label title="The layer starts this long after the start of the cue (silence in front of it)" ${host ? 'hidden' : ''}>Start delay (ms) <input type="number" id="edOff" class="inl" min="0" max="3600000" step="10"></label>
+      <span class="spacer"></span>
+      <label class="lvlf aui-val" id="edLvlBox" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview."><span id="edLvlLbl" class="aui-lbl">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"><span class="aui-unit">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
+      <label class="chk"><input type="checkbox" id="edMute" role="switch">Mute</label>
+      <span class="aui-ledt"><span class="aui-led" id="edLed" aria-hidden="true"></span><span class="small mono" id="edLvlT"></span></span>
+    </div>
+    <div class="lmw" id="edMW" role="status" hidden></div>
+    <div class="edfade" id="edFadeRow" hidden>
+      <label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
+      <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
+      <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    </div>
     <div class="edtools">
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div><span class="sep"></span>
       <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
-      <div class="grp"><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div><span class="sep"></span>
+      <div class="grp"><button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split</button><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div><span class="sep"></span>
       <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
       <span class="spacer"></span>
       <div class="grp edright"><button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
-      <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp"> Compensate delay <span class="small mono" id="edLat"></span></label>
+      <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp" role="switch"> Compensate delay <span class="small mono" id="edLat"></span></label>
       <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button></div>
     </div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
     <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as hh:mm:ss.mmm or seconds.">?</span></div>
-    <div class="edsets">
-      <section class="edsec edbox"><h4>Range (the file stays unchanged)</h4>
-        <div class="frow3"><label>In<input type="text" id="edIn" class="mono" autocomplete="off" inputmode="decimal" aria-label="In point"></label>
-          <label>Out<input type="text" id="edOut" class="mono" autocomplete="off" inputmode="decimal" aria-label="Out point"></label>
-          <label>Length<span class="mono ro" id="edLen"></span></label></div>
-        <div class="frow3 two"><label title="The layer starts this long after the start of the cue (silence in front of it)">Start delay (ms)<input type="number" id="edOff" min="0" max="3600000" step="10"></label>
-          <label>&nbsp;<button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split at cursor</button></label></div>
-        <div class="lmw" id="edMW" role="status" hidden></div>
-        </section>
-      <section class="edsec edbox"><h4>Fades and curve</h4>
-        <div class="frow3"><label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
-          <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
-          <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></section>
-      <section class="edsec edbox"><h4>Level</h4>
-        <div class="row"><input type="range" id="edGain" min="-60" max="12" step="0.5" aria-label="Level"><input type="number" id="edGainN" class="num mono" min="-60" max="12" step="0.1" aria-label="Level in dB"><span class="mono">dB</span>
-          <label class="chk"><input type="checkbox" id="edMute">Mute</label></div>
-        <div class="lvl" aria-hidden="true"><div class="mask" id="edLvlMask"></div><div class="zero"></div></div>
-        <div class="lvlt"><span id="edLvlT"></span><span>0 dBFS</span></div><div class="lvlt"><span id="edLvlL"></span></div></section>
-    </div>
     <div class="edwarn" id="edWarn"></div>
     <details class="adv edadv" data-adv="ed-grid"><summary>Beat grid (for steady recorded music, not live music)</summary><div class="edbox gridbox">
       <div class="gridrow">
@@ -5059,7 +5137,7 @@ async function openLayerEditor(t, host) {
         <div class="row"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
           <label>Value<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
           <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
-        <div class="small mono" id="edNPrev"></div>
+        <div class="small mono" id="edNPrev"></div><div class="small mono" id="edLvlL"></div>
         <div class="row"><button id="edNApply" class="primary">Apply level</button></div>
         <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div></details>`;
 
@@ -5093,8 +5171,6 @@ async function openLayerEditor(t, host) {
   };
   const liveMeter = pk => {
     const db = pk > 0 ? 20 * Math.log10(pk) : -Infinity;
-    meterHold = Math.max(isFinite(db) ? clamp((db + 60) / 66, 0, 1) : 0, meterHold - 0.03);
-    R('edLvlMask').style.width = ((1 - meterHold) * 100).toFixed(1) + '%';
     txt(R('edLvlT'), `Preview peak: ${dbStr(db)} dBFS`);
   };
   R('edComp').checked = PFL.comp();
@@ -5242,25 +5318,31 @@ async function openLayerEditor(t, host) {
   /* ---- keeping the controls in step ---- */
   const setVal = (el, v) => { if (document.activeElement !== el && el.value !== String(v)) el.value = v; };
   const peakDb = () => stats && stats.peak_db != null ? stats.peak_db : null;
-  let envSel = -1;
+  let envSel = -1, fadeSel = false;
   function sync() {
     setVal(R('edIn'), fmtHMS(E.inF / SR)); setVal(R('edOut'), fmtHMS(E.outF / SR));
     R('edIn').classList.remove('bad'); R('edOut').classList.remove('bad');
     txt(R('edLen'), fmtHMS((E.outF - E.inF) / SR));
     setVal(R('edFi'), E.fi); setVal(R('edFo'), E.fo); R('edCurve').value = E.curve;
-    setVal(R('edGain'), E.db); setVal(R('edGainN'), E.db <= -60 ? -60 : +E.db.toFixed(1)); R('edMute').checked = E.mute;
+    setVal(R('edGainN'), E.db <= -60 ? '-60' : (+E.db.toFixed(1)).toFixed(1)); R('edMute').checked = E.mute;
+    { const fr = R('edFadeRow'), f = fr.contains(document.activeElement); fr.hidden = !(E.fi > 0 || E.fo > 0 || fadeSel || f); }
     const onMk = E.cursor == null ? null : E.mk.find(k => k.position === Math.round(E.cursor));
     txt(R('edCur'), E.cursor == null ? 'Cursor: click on the waveform' : 'Cursor: ' + fmtHMS(E.cursor / SR) + (onMk ? ' · ' + (onMk.name || 'Marker ' + (E.mk.indexOf(onMk) + 1)) : ''));
     R('edSetIn').disabled = R('edSetOut').disabled = E.cursor == null;
     R('edMk').disabled = E.cursor == null || E.mk.length >= 64;
     if (typeof gridUi === 'function') gridUi();
+    // the level acts on the running preview at once (not saved until Save)
+    PFL.setGain(E.db <= -60 ? 0 : dbToGain(E.db));
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
     let lv = null;
     if (pk != null && isFinite(gdb)) lv = pk + gdb;
-    const pos = lv == null ? 0 : clamp((lv + 60) / 66, 0, 1);
-    R('edLvlMask').style.width = ((1 - pos) * 100).toFixed(1) + '%';
-    txt(R('edLvlT'), E.mute ? 'muted' : !isFinite(gdb) ? 'Level off (−∞ dB)' : pk == null ? 'File peak unknown' : `Peak after level: ${dbStr(lv)} dBFS`);
+    txt(R('edLvlT'), E.mute ? 'muted' : !isFinite(gdb) ? 'Level off (−∞ dB)' : pk == null ? '' : `Peak ${dbStr(lv)} dBFS`);
+    R('edLvlT').style.color = lv != null && lv > 0 && !E.mute ? 'var(--danger-text)' : '';
+    { const over = lv != null && lv > 0 && !E.mute, hot = lv != null && lv > -3 && !E.mute;
+      R('edLed').className = 'aui-led' + (over ? ' clip' : hot ? ' hot' : lv != null && !E.mute ? ' ok' : '');
+      R('edLvlBox').classList.toggle('over', over); R('edLvlBox').classList.toggle('muted', !!E.mute);
+      R('edLvlFill').style.width = (clamp((E.db + 60) / 72, 0, 1) * 100).toFixed(1) + '%'; }
     { const lu = stats && stats.lufs != null && isFinite(gdb) && !E.mute ? stats.lufs + gdb : null;
       txt(R('edLvlL'), lu == null ? 'Loudness: –' : `Loudness: ${dbStr(lu)} LUFS`); }
     // warnings
@@ -5308,9 +5390,27 @@ async function openLayerEditor(t, host) {
   };
   numField('edFi', 'fi'); numField('edFo', 'fo');
   R('edCurve').onchange = e => { E.curve = e.target.value; sync(); };
-  R('edGain').addEventListener('input', e => { E.db = +e.target.value; E.gainTouched = true; normMsg = ''; sync(); });
-  R('edGainN').addEventListener('input', e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { E.db = clamp(v, -60, 12); E.gainTouched = true; normMsg = ''; sync(); } });
+  const setDb = v => { E.db = clamp(Math.round(v * 10) / 10, -60, 12); E.gainTouched = true; normMsg = ''; R('edGainN').value = E.db <= -60 ? '-60' : E.db.toFixed(1); sync(); };
+  R('edGainN').addEventListener('input', e => { const v = parseFloat(e.target.value.replace(',', '.').replace('−', '-')); if (!isNaN(v)) { E.db = clamp(v, -60, 12); E.gainTouched = true; normMsg = ''; sync(); } });
   R('edGainN').addEventListener('change', e => { e.target.value = ''; sync(); });
+  R('edGainN').addEventListener('keydown', e => {
+    if (e.key === 'Enter') e.target.blur();
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDb(E.db + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5)); }
+  });
+  R('edGainN').addEventListener('wheel', e => { if (document.activeElement !== e.target) return; e.preventDefault(); setDb(E.db + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5)); }, { passive: false });
+  R('edGainN').addEventListener('dblclick', () => setDb(0));
+  { const lb = R('edLvlLbl'); let g = null;
+    lb.style.cursor = 'ns-resize'; lb.style.touchAction = 'none';
+    lb.addEventListener('pointerdown', e => { g = { y: e.clientY, db: E.db }; lb.setPointerCapture(e.pointerId); });
+    lb.addEventListener('pointermove', e => { if (g) setDb(g.db + (g.y - e.clientY) * (e.shiftKey ? 0.02 : 0.1)); });
+    for (const ev of ['pointerup', 'pointercancel']) lb.addEventListener(ev, () => { g = null; });
+    lb.addEventListener('dblclick', () => setDb(0)); }
+  { const bar = R('edLvlBar'); let on = false;
+    const at = e => { const r = bar.getBoundingClientRect(); setDb(-60 + clamp((e.clientX - r.left) / r.width, 0, 1) * 72); };
+    bar.addEventListener('pointerdown', e => { on = true; bar.setPointerCapture(e.pointerId); e.preventDefault(); at(e); });
+    bar.addEventListener('pointermove', e => { if (on) at(e); });
+    for (const ev of ['pointerup', 'pointercancel']) bar.addEventListener(ev, () => { on = false; });
+    bar.addEventListener('dblclick', () => setDb(0)); }
   R('edMute').onchange = e => { E.mute = e.target.checked; sync(); };
 
   /* ---- normalise ---- */
@@ -5401,6 +5501,7 @@ async function openLayerEditor(t, host) {
     const what = hit(p.x, p.y, e.pointerType !== 'mouse');
     drag = { what, id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false };
     if (what) normMsg = '';
+    { const fs = what === 'fi' || what === 'fo'; if (fs !== fadeSel) { fadeSel = fs; sync(); } }
     if (what === 'mk') { drag.mk = mkNear(p.x, 30); drag.f0 = drag.mk.position; drag.fx0 = fx(p.x); }
     if (what && what.startsWith('ep:')) { envSel = +what.slice(3); sync(); }
   });
@@ -7287,6 +7388,10 @@ const DE = {
   "Level in dB: type a value and press Enter": "Pegel in dB: Wert eingeben und Enter drücken",
   "Level (double-click: 0 dB)": "Pegel (Doppelklick: 0 dB)",
   "Split at cursor": "Am Cursor teilen",
+  "Split": "Teilen",
+  "In point: drag the marker on the waveform, or click here and type": "In-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
+  "Out point: drag the marker on the waveform, or click here and type": "Out-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
+  "Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview.": "Pegel dieses Layers in dB. Das Wort «Pegel» nach oben/unten ziehen, Mausrad oder Pfeiltasten (Umschalt: fein), Doppelklick: 0 dB. Wirkt sofort auf ein laufendes Vorhören.",
   "Export …": "Exportieren …",
   "Download": "Herunterladen",
   "Save to library": "In Bibliothek speichern",
@@ -7442,6 +7547,7 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^(.*?) ← (.*?)$", "$1 ← $2", "12"],
   ["^«(.*?)» is on pad (.*?)$", "«$1» liegt auf Kachel $2", ""],
   ["^Loudness: (.*?) LUFS$", "Lautheit: $1 LUFS", ""],
+  ["^Peak (.*?) dBFS$", "Spitze $1 dBFS", ""],
   ["^Peak after level: (.*?) dBFS$", "Spitze nach Pegel: $1 dBFS", ""],
   ["^Mapping (.*?): control invalid$", "Zuordnung $1: Steuerelement ungültig", ""],
   ["^Surround pan: (.*?)$", "Surround-Pan: $1", ""],
