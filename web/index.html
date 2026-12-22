@@ -4919,9 +4919,14 @@ function drawWave(cv, o) {
       for (let b = b0; b <= b1; b++) { const v = e.envelope[b]; if (v[0] < lo) lo = v[0]; if (v[1] > hi) hi = v[1]; }
       if (lo > hi) continue;
       const y1 = mid - Math.min(1, hi) * amp, y2 = mid - Math.max(-1, lo) * amp;
-      g.fillStyle = f0 >= o.inF && f0 < o.outF ? CC.in : CC.out;
+      const inside = f0 >= o.inF && f0 < o.outF;
+      // the shade follows the level (like the waveform of audio/ui): quiet parts lighter, loud parts full ink
+      const pk = Math.max(Math.abs(lo), Math.abs(hi)), db = pk > 0 ? 20 * Math.log10(pk) : -96;
+      g.globalAlpha = inside ? 0.3 + 0.7 * Math.max(0, Math.min(1, (db + 42) / 42)) : 1;
+      g.fillStyle = inside ? CC.in : CC.out;
       g.fillRect(x, y1, px, Math.max(px, y2 - y1));
     }
+    g.globalAlpha = 1;
   }
   const xi = X(o.inF), xo = X(o.outF);
   g.fillStyle = CC.dim;
