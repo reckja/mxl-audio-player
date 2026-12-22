@@ -124,7 +124,7 @@ The **waveform editor** sits in the big layer (not in Show mode). It never chang
 | Fade handles | Fade-in and fade-out with a curve |
 | In, Out | Played range: click the time to type it, drag the borders, or *Set In* / *Set Out* at the cursor. The fade row appears when a fade is set or a fade handle is selected |
 | Level, **Normalize** | One level per layer: type dB, drag the word «Level», mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. It acts **live**: a running preview follows at once (ramped, no click); it is saved with *Save*. In the layer row a running cue follows the slider live. Normalize (collapsed block) sets it from measured peak or loudness |
-| **Level curve** | Level over time: click to add a point, drag, double-click to delete (bottom = −∞). Straight in dB between points, on top of level and fades; the preview plays it |
+| **Level curve** | Level over time: click to add a point, drag, double-click to delete (bottom = −∞). **Shift** while dragging a point = a quarter of the speed, **Ctrl/Cmd** = no rounding of the level. Straight in dB between points, on top of level and fades; the preview plays it |
 | **Pan curve** | Stereo position over time, same handling; mono = constant power, stereo = balance. The preview does not play it |
 | **Pan curve (surround)** | On surround outputs (3, 6, 8, 10, 12 channels, mono or stereo file, panning on): azimuth over time (−180° … +180°). **Click a point** for the speaker ring: azimuth, height (10/12 ch), spread, divergence, LFE. Drag the puck around the ring (azimuth) or to the centre (divergence; centre = equal level = 100 %). Keys: Left/Right azimuth, Up/Down divergence (Shift ×10). «Fixed position» = one point |
 | **Clear curve** | Removes all points |
