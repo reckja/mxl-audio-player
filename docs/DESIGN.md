@@ -6,7 +6,7 @@ aPlay follows the **Modern** direction of [audio/ui](https://github.com/ouestlab
 
 1. **One accent.** One accent (`--edit`, a calm blue) for focus, selection, the active switch and the fader fill; it never takes the colour of a state. A second hue only for danger (clipping, delete). The mode colour of Show mode (amber) and the running state (green) stay as status colours.
 2. **Type is a tool.** Labels small, uppercase, tracked; values in tabular numbers (`.mono`, `font-variant-numeric: tabular-nums`), so they do not jitter while dragging.
-3. **State is drawn.** `:hover`, `:active`, `[aria-pressed]`, `:disabled`, `:focus-visible` always visible; a dragged fader cap takes the signal colour.
+3. **State is drawn.** `:hover`, `:active`, `[aria-pressed]`, `:disabled`, `:focus-visible` always visible; a dragged fader cap takes the accent.
 4. **Hit areas.** A drawn cap of 14 px is still grabbed at 24 px or more; touch targets are at least 40 px.
 5. **Contrast.** Value text and focus rings at 4.5:1 and 3:1 against their background; the dim ink is for secondary labels only. Depth never carries meaning alone.
 6. **Motion.** 60 to 120 ms on the properties that change, no bounce; `prefers-reduced-motion` switches it off.

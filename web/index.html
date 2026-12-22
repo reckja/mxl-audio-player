@@ -873,9 +873,9 @@ body.cwfull #lib{z-index:5}
 .toast.err{border-left-color:var(--danger);background:var(--toast-err-bg)}
 .toast.ok{border-left-color:var(--run)}
 .overlay{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;z-index:40;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(520px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
+.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:10px;width:min(520px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
 .dialog.wide{width:min(760px,100%)}
-.dialog h2{margin:0;padding:16px 18px 8px;font-size:18px;flex:none}
+.dialog h2{margin:0;padding:16px 18px 8px;font-size:16px;font-weight:600;letter-spacing:-.005em;flex:none}
 .dbody{padding:4px 18px 8px;overflow:auto;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
 .dbody p{margin:0;color:var(--dim);line-height:1.5;font-size:15px}
 .derr::before{content:'!';position:absolute;left:12px;top:13px;width:22px;height:22px;border-radius:50%;background:var(--danger);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
@@ -1005,7 +1005,7 @@ body.fixedgrid .pos{min-height:0}
   #conn span{display:none}
   .dialog.wide,.dialog.editor,.dialog{width:100%}
   .overlay{padding:0;align-items:stretch}
-  .dialog{max-height:100vh;max-height:100dvh;height:auto;margin-top:auto;border-radius:14px 14px 0 0;border-width:1px 0 0}
+  .dialog{max-height:100vh;max-height:100dvh;height:auto;margin-top:auto;border-radius:10px 10px 0 0;border-width:1px 0 0}
   .dialog h2{padding:14px 14px 6px;font-size:17px}
   .dbody{padding:4px 14px 8px}
   .dbtns{padding:12px 14px max(14px,env(safe-area-inset-bottom));position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line)}
