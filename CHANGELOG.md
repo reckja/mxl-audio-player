@@ -10,6 +10,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Main view in the Modern look.** GO in the signal colour, the big clock and timecode as an LCD box, the transport as one segmented row, a flat position bar, neutral cards and meter frames (no colour per player; the running card shows the signal colour). Look only.
 - **Design guideline and token layer (audio/ui «Modern»).** New `docs/DESIGN.md` (values and rules from the Modern direction of audio/ui, MIT; no code copied). Flat graphite in steps and one signal colour in dark and light, `--audio-*` tokens (socket, cap, groove, accent, print, readout, level, warn, clip, depth, roundness), the older colour names map onto them. Buttons, cards, fields, faders (all range inputs: groove, fill, cap with one line), meters and lamps are restyled; motion 80 ms and `prefers-reduced-motion`. Look only: behaviour, keys and ARIA are unchanged.
 - **Preview errors get their own row.** An error of the editor's «Preview» is shown in a red row under the toolbar instead of squeezing into the toolbar line.
 - **Clear fold arrows.** «Advanced», «Beat grid», «Markers of the file» and «Normalize» show a large arrow on the right (up when open) instead of the very small browser triangle.

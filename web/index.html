@@ -1167,6 +1167,27 @@ button,input,select{transition:background-color 80ms,border-color 80ms,color 80m
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms!important;animation-duration:0.01ms!important}}
 /* Meter: groove channel, rounded, level -> warn -> clip */
 .mbar,.lvl{border-radius:calc(3px*var(--audio-roundness));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(45% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
+
+/* ---------- step 2: main view (DAW-like: LCD readouts, segmented transport, one accent, neutral surfaces) ---------- */
+.mframe{border:1px solid var(--line);background:var(--panel);border-top:3px solid color-mix(in srgb,var(--pc,var(--line)) 80%,transparent)}   /* the player colour is only a key bar */
+.mframe>.mfh{color:var(--dim)}
+button.go{background:var(--pri);border-color:var(--pri);color:var(--pri-fg);border-radius:var(--radius)}
+button.go:hover{background:var(--pri);filter:brightness(1.08)}button.go:active{filter:brightness(.92)}
+.clock{background:var(--audio-groove);border:1px solid var(--line);border-radius:var(--radius);padding:8px 14px}
+.remain.run{color:var(--audio-accent)}
+.cuename{color:var(--dim);text-transform:none}
+.tc{background:var(--audio-groove);border-color:var(--line);color:var(--audio-readout)}
+.tc.run .v{color:var(--audio-accent)}
+.transport{gap:0}
+.transport button{min-height:46px;border-radius:0;margin-left:-1px}
+.transport button:first-child{border-radius:var(--radius) 0 0 var(--radius);margin-left:0}
+.transport button:last-child{border-radius:0 var(--radius) var(--radius) 0}
+.pos .f{background:var(--pos-b)}
+.pos{background:var(--audio-groove);border-color:var(--line)}
+.badge{letter-spacing:.12em;font-weight:600}
+.card,.mframe,.mgrp{--pc:var(--line2)!important}   /* one accent: no colour per player; the running card shows the signal colour */
+.card.playing,.mframe.playing{--pc:var(--audio-accent)!important}
+.card{border-top-width:2px}
 </style>
 </head>
 <body class="edit">
