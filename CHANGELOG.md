@@ -10,6 +10,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Preview errors get their own row.** An error of the editor's «Preview» is shown in a red row under the toolbar instead of squeezing into the toolbar line.
 - **Clear fold arrows.** «Advanced», «Beat grid», «Markers of the file» and «Normalize» show a large arrow on the right (up when open) instead of the very small browser triangle.
 - **Layers can be folded in the cue popup.** The arrow of the big layer (or a click on its number) folds it so all layers are slim rows. A cue with one layer opens with that layer big, a cue with several layers opens with all folded (before, the master was opened).
 - **Aligned layer rows.** Lower layers get an empty place where the top layer says «Master», so the columns of all rows line up.
