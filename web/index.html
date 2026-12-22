@@ -52,19 +52,20 @@
 <style>
 :root{
   color-scheme:dark;
-  --bg:#0e1116; --panel:#151a21; --raised:#1c222b; --raised2:#242b36; --line:#2a313c; --line2:#38414f;
-  --text:#dde2ea; --dim:#8b95a5; --faint:#848e9d;
-  --edit:#6ea8dc; --show:#e9a63a; --show-text:#e9a63a; --run:#3fbf8a; --standby:#6ea8dc; --danger:#e0453d; --warn:#e9a63a;
+  /* Modern direction of audio/ui: flat graphite in steps, one signal colour (--edit), danger only for clipping and delete */
+  --bg:#161616; --panel:#202020; --raised:#2a2a2a; --raised2:#303030; --line:#3a3a3a; --line2:#5a5a5a;
+  --text:#ededed; --dim:#909090; --faint:#8c8c8c;
+  --edit:#d7ff3a; --show:#e9a63a; --show-text:#e9a63a; --run:#3fbf8a; --standby:#d7ff3a; --danger:#ff4a3d; --warn:#e9a63a;
   --mono:ui-monospace,"SF Mono","Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  --hit:44px; --radius:8px;
+  --hit:44px; --radius:calc(6px*var(--audio-roundness));
   --mode:var(--edit);
   /* surfaces */
-  --inset:#10141a; --cues-bg:#11151b; --panel2:#0d1015; --hover:#2c3441; --active:#343e4d;
-  --scrim:rgba(5,7,10,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#222a35; --toast-err-bg:#2d1b1c;
-  --veil:rgba(14,40,64,.82);
+  --inset:#181818; --cues-bg:#1b1b1b; --panel2:#121212; --hover:#363636; --active:#414141;
+  --scrim:rgba(5,7,10,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#2a2a2a; --toast-err-bg:#2d1b1c;
+  --veil:rgba(22,22,22,.88);
   /* accent buttons */
-  --pri:#27496b; --pri-line:#3b6a97; --pri-fg:#fff;
+  --pri:#d7ff3a; --pri-line:#d7ff3a; --pri-fg:#161616;
   --go:#1f7a57; --go-line:#3fbf8a; --go-hover:#25906a; --go-active:#2fae80;
   --panic-bg:#d13a32; --panic-line:#ff7a72; --panic-ring:#5a1511; --panic-hover:#ec544c; --panic-flash:#ff6a62; --panic-armed-bg:#fff; --panic-armed-line:#fff;
   --mute-on:#5a1f1c;
@@ -73,29 +74,35 @@
   --warn-soft:#33290f; --warn-soft-line:#7a5f1d; --warn-soft-text:#ffd78a;
   --ok-soft:#12302a; --ok-soft-line:#2d6e56; --ok-soft-text:#a8f0cf;
   --badge-run:#17382c; --badge-pause:#3a2e14; --run-line:#2d6e56;
-  --show-head:linear-gradient(#2b2212,#1d1a14); --show-on:#1b1304;
+  --show-head:#2a2414; --show-on:#1b1304;
   --learn-bg:#3b2f0a; --learn-line:#8a6d1a; --learn-fg:#ffd666;
   /* pads */
-  --tile:#232b36; --tile-miss-a:#2c2f35; --tile-miss-b:#23262b; --tile-miss-fg:#a2a8b3; --tile-miss-line:#5a616d; --tile-reason:#ffcf8a;
+  --tile:#2a2a2a; --tile-miss-a:#2c2c2c; --tile-miss-b:#242424; --tile-miss-fg:#a2a8b3; --tile-miss-line:#5a616d; --tile-reason:#ffcf8a;
   --pos-a:#1e5d46; --pos-b:#2f9a72;
   /* meters */
-  --mt-mask:#0f1319; --mt-pk:#f2f4f7; --mt-grid:rgba(0,0,0,.45); --mt-green:#2fae6e; --mt-yellow:#e3c23a; --mt-red:#e0453d;
+  --mt-mask:var(--audio-groove); --mt-pk:var(--audio-readout); --mt-grid:rgba(0,0,0,.45); --mt-green:var(--audio-level); --mt-yellow:var(--audio-warn); --mt-red:var(--audio-clip);
+  /* audio/ui token layer (see docs/DESIGN.md): skin axes and the audio tokens; the older names above map onto them */
+  --audio-depth:0; --audio-roundness:1;   /* Modern is flat: depth 0 */
+  --audio-socket:var(--raised); --audio-cap:var(--raised2); --audio-groove:#161616; --audio-accent:var(--edit);
+  --audio-print:var(--faint); --audio-readout:#ededed; --audio-readout-ink:var(--bg);
+  --audio-level:#8fe03a; --audio-warn:#e3c23a; --audio-clip:#ff4a3d;
+  --destructive:var(--danger); --info:var(--edit); --success:var(--run); --warning:var(--warn); --invert:var(--text);
   /* canvas colours (read by the script, see "Theme") */
-  --cv-bg:#0b0e13; --cv-mid:#1f2733; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
-  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6ea8dc; --cv-mark:#3ec9a7; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
-  --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#10141a; --cv-tick:#3b4553; --cv-tick2:#6a7585; --cv-lab:#9aa5b5;
-  --cv-view:rgba(110,168,220,.18); --cv-mini:#0d1015;
+  --cv-bg:#121212; --cv-mid:#262626; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
+  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#d7ff3a; --cv-mark:#3ec9a7; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
+  --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#161616; --cv-tick:#444; --cv-tick2:#777; --cv-lab:#9aa5b5;
+  --cv-view:rgba(215,255,58,.14); --cv-mini:#121212;
   --pcol-0:#4fa3ff; --pcol-1:#ffb454; --pcol-2:#5fd38d; --pcol-3:#e06cd6; --pcol-4:#ef6b6b; --pcol-5:#4fd1c5; --pcol-6:#c3a6ff; --pcol-7:#d7e05a;
 }
 html[data-theme=light]{
   color-scheme:light;
-  --bg:#eceff4; --panel:#ffffff; --raised:#f3f5f9; --raised2:#e4e9f0; --line:#d3d9e2; --line2:#97a2b2;
-  --text:#1a212b; --dim:#4a5565; --faint:#5f6a79;
-  --edit:#1a68b0; --show:#d98a00; --show-text:#8a5300; --run:#0b7d52; --standby:#1a68b0; --danger:#c4281f; --warn:#9c5c00;
-  --inset:#f7f9fc; --cues-bg:#f8fafc; --panel2:#f1f4f8; --hover:#d9dfe8; --active:#cbd3df;
+  --bg:#f6f5f1; --panel:#fcfbf8; --raised:#efede7; --raised2:#e6e3db; --line:#d9d7d0; --line2:#8c8a83;
+  --text:#17181a; --dim:#5f5f5a; --faint:#66665f;
+  --edit:#4d6b00; --show:#d98a00; --show-text:#8a5300; --run:#0b7d52; --standby:#4d6b00; --danger:#c4281f; --warn:#9c5c00;
+  --inset:#f1efe9; --cues-bg:#f9f8f4; --panel2:#efede7; --hover:#e2dfd7; --active:#d6d2c8;
   --scrim:rgba(20,28,40,.45); --shadow:rgba(20,30,50,.28); --toast-bg:#ffffff; --toast-err-bg:#fdeceb;
-  --veil:rgba(214,230,248,.9);
-  --pri:#2160a3; --pri-line:#174a82; --pri-fg:#fff;
+  --veil:rgba(246,245,241,.9);
+  --pri:#4d6b00; --pri-line:#3b5200; --pri-fg:#fff;
   --go:#137a50; --go-line:#0b5e3c; --go-hover:#0f6a45; --go-active:#0b5a3a;
   --panic-bg:#c4281f; --panic-line:#8f1a14; --panic-ring:#6e100b; --panic-hover:#d8352c; --panic-flash:#d8352c; --panic-armed-bg:#fff; --panic-armed-line:#c4281f;
   --mute-on:#c4281f;
@@ -103,15 +110,16 @@ html[data-theme=light]{
   --warn-soft:#fff3d6; --warn-soft-line:#d9a63a; --warn-soft-text:#6b4300;
   --ok-soft:#e2f6ec; --ok-soft-line:#6bbf9a; --ok-soft-text:#0b5a3a;
   --badge-run:#d5f1e3; --badge-pause:#fdebc4; --run-line:#6bbf9a;
-  --show-head:linear-gradient(#ffeccb,#ffdf9f); --show-on:#1b1304;
+  --show-head:#ffe9b8; --show-on:#1b1304;
   --learn-bg:#fff0c2; --learn-line:#c99a1d; --learn-fg:#6b4300;
-  --tile:#dfe5ee; --tile-miss-a:#e9ebef; --tile-miss-b:#dde0e6; --tile-miss-fg:#515a68; --tile-miss-line:#98a0ad; --tile-reason:#7a4a00;
+  --tile:#e6e3db; --tile-miss-a:#ecebe6; --tile-miss-b:#e0ded7; --tile-miss-fg:#515a68; --tile-miss-line:#98a0ad; --tile-reason:#7a4a00;
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
-  --mt-mask:#dde3ea; --mt-pk:#1a212b; --mt-grid:rgba(255,255,255,.7); --mt-green:#25a266; --mt-yellow:#d9b21c; --mt-red:#d0372f;
-  --cv-bg:#fbfcfe; --cv-mid:#dde3eb; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
-  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1a68b0; --cv-mark:#0b8f6f; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
-  --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#f1f4f8; --cv-tick:#b6c0cd; --cv-tick2:#7d889a; --cv-lab:#4a5565;
-  --cv-view:rgba(26,104,176,.16); --cv-mini:#f1f4f8;
+  --mt-grid:rgba(255,255,255,.7);
+  --audio-groove:#ebe9e3; --audio-readout:#17181a; --audio-level:#3f8a1a; --audio-warn:#d9b21c; --audio-clip:#d0372f;
+  --cv-bg:#fcfbf8; --cv-mid:#e0ded7; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
+  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#4d6b00; --cv-mark:#0b8f6f; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
+  --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#efede7; --cv-tick:#bdbab2; --cv-tick2:#807d75; --cv-lab:#4a5565;
+  --cv-view:rgba(77,107,0,.16); --cv-mini:#efede7;
   --pcol-0:#1f6fd1; --pcol-1:#c0620a; --pcol-2:#168a4a; --pcol-3:#b0319f; --pcol-4:#cf3a3a; --pcol-5:#0e8a82; --pcol-6:#7248d0; --pcol-7:#8a8700;
 }
 body.show{--mode:var(--show)}
@@ -259,7 +267,7 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 #noplayers{max-width:560px;margin:40px auto;color:var(--dim);text-align:center;line-height:1.6}
 
 /* ---------- player card ---------- */
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:calc(8px*var(--audio-roundness));padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card.playing{border-color:var(--run-line);border-top-color:var(--pc,var(--run-line))}   /* the top bar keeps the player colour (it is the key to the meter frames) */
 .chead{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .edit .chead{cursor:grab}
@@ -1132,6 +1140,33 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   .cue .cstat{grid-column:3;grid-row:2;justify-self:end}
   .cue .cacts{grid-column:4;grid-row:1/span 2;justify-content:flex-end}
 }
+
+/* ---------- audio/ui layer: shared components in the look of docs/DESIGN.md (depth and roundness are skin axes) ---------- */
+.lamp,#conn i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--audio-groove);box-shadow:inset 0 1px 2px rgba(0,0,0,calc(.6*var(--audio-depth)))}
+.lamp.on{background:var(--run);box-shadow:0 0 8px color-mix(in srgb,var(--run) 70%,transparent)}
+#conn i{background:var(--danger)}#conn.ok i{background:var(--run);box-shadow:0 0 6px color-mix(in srgb,var(--run) 60%,transparent)}#conn.wait i{background:var(--warn)}
+button:not(.seg button):not(.pmenu button):not(.swatches button){box-shadow:inset 0 1px 0 color-mix(in srgb,#fff calc(9% * var(--audio-depth)),transparent),0 1px 2px color-mix(in srgb,#000 calc(32% * var(--audio-depth)),transparent)}
+button:active:not(.seg button):not(.pmenu button){box-shadow:inset 0 1px 3px color-mix(in srgb,#000 calc(35% * var(--audio-depth)),transparent)}
+button.tgl.on{box-shadow:inset 0 0 0 1px var(--run),0 0 8px color-mix(in srgb,var(--run) 35%,transparent)}
+.card{box-shadow:inset 0 1px 0 color-mix(in srgb,#fff calc(5% * var(--audio-depth)),transparent),0 8px 18px -12px color-mix(in srgb,#000 calc(70% * var(--audio-depth)),transparent)}
+input[type=text],input[type=number],input[type=password],select{background:var(--audio-groove);border-radius:calc(6px*var(--audio-roundness));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(40% * var(--audio-depth)),transparent)}
+input.dbn,input.num,input.mono{color:var(--audio-readout)}
+/* Fader: every range input. --p (fill share) is kept by paintRanges() */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;--p:50%;cursor:pointer;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--audio-accent) var(--p),var(--audio-groove) var(--p));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(50% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--audio-groove);box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(50% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
+input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--audio-accent)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:26px;margin-top:-11px;border-radius:2px;border:1px solid var(--dim);box-sizing:border-box;
+  background:linear-gradient(var(--text),var(--text)) center/2px 100% no-repeat,var(--audio-cap);transition:border-color 80ms}
+input[type=range]::-moz-range-thumb{width:14px;height:26px;border-radius:2px;border:1px solid var(--dim);box-sizing:border-box;background:linear-gradient(var(--text),var(--text)) center/2px 100% no-repeat,var(--audio-cap)}
+input[type=range]:active::-webkit-slider-thumb{border-color:var(--audio-accent);background:linear-gradient(var(--audio-accent),var(--audio-accent)) center/2px 100% no-repeat,var(--audio-cap)}
+input[type=range]:active::-moz-range-thumb{border-color:var(--audio-accent);background:linear-gradient(var(--audio-accent),var(--audio-accent)) center/2px 100% no-repeat,var(--audio-cap)}
+input[type=range]:focus-visible{outline:none}input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--edit);outline-offset:1px}
+input[type=range]:disabled{opacity:.4;cursor:default}
+button,input,select{transition:background-color 80ms,border-color 80ms,color 80ms}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms!important;animation-duration:0.01ms!important}}
+/* Meter: groove channel, rounded, level -> warn -> clip */
+.mbar,.lvl{border-radius:calc(3px*var(--audio-roundness));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(45% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
 </style>
 </head>
 <body class="edit">
@@ -7774,6 +7809,13 @@ refreshState();
 refreshLibrary();
 connect();
 setInterval(() => { if (!document.hidden) refreshLibrary(); }, 20000);   // files added by other browsers
+
+/* Fader fill: --p of every range input follows its value (input events and a slow sweep for changes made by the script) */
+(() => {
+  const paint = r => { const mn = r.min === '' ? 0 : +r.min, mx = r.max === '' ? 100 : +r.max, p = mx > mn ? Math.max(0, Math.min(100, (+r.value - mn) / (mx - mn) * 100)) : 0, v = p.toFixed(1) + '%'; if (r._p !== v) { r._p = v; r.style.setProperty('--p', v); } };
+  document.addEventListener('input', e => { if (e.target instanceof HTMLInputElement && e.target.type === 'range') paint(e.target); }, true);
+  setInterval(() => { if (!document.hidden) document.querySelectorAll('input[type=range]').forEach(paint); }, 250);
+})();
 </script>
 </body>
 </html>

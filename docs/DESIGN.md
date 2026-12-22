@@ -1,0 +1,49 @@
+# Design guideline
+
+aPlay follows the **Modern** direction of [audio/ui](https://github.com/ouestlabs/audio-ui) (MIT, Ouest Labs; site https://www.audio-ui.dev): a flat instrument UI, graphite in steps, **one signal colour**, hairline borders, dense like a DAW. The token values and the rules below are taken from its design skill (`skills/design`: `design.md`, `styles/modern.css`, the rules). The UI stays one file without dependencies, CDN or build step. Only values and principles are used, no source code (see `THIRD_PARTY_NOTICES.md`).
+
+## Rules for every UI change
+
+1. **One accent.** One signal colour for value, selection and the active state (`--edit`, the signal). A second hue only for danger (clipping, delete). The mode colour of Show mode (amber) and the running state (green) stay as status colours.
+2. **Type is a tool.** Labels small, uppercase, tracked; values in tabular numbers (`.mono`, `font-variant-numeric: tabular-nums`), so they do not jitter while dragging.
+3. **State is drawn.** `:hover`, `:active`, `[aria-pressed]`, `:disabled`, `:focus-visible` always visible; a dragged fader cap takes the signal colour.
+4. **Hit areas.** A drawn cap of 14 px is still grabbed at 24 px or more; touch targets are at least 40 px.
+5. **Contrast.** Value text and focus rings at 4.5:1 and 3:1 against their background; the dim ink is for secondary labels only. Depth never carries meaning alone.
+6. **Motion.** 60 to 120 ms on the properties that change, no bounce; `prefers-reduced-motion` switches it off.
+7. **Meter zones on the channel**, not as a gradient on the moving bar. We keep green, amber and red zones (a broadcast meter needs the headroom zones), a flat direction would use one colour and red on clipping only.
+8. Dangerous actions (delete) need a second press, as on a mixing desk. Errors get their own row. Fold arrows are large and on the right.
+9. Light and dark are equal: check both, and English and German.
+
+## Tokens (Modern)
+
+| Token | Use | Dark | Light |
+|---|---|---|---|
+| `--bg` | page | `#161616` | `#f6f5f1` |
+| `--panel` | surface of cards and bars | `#202020` | `#fcfbf8` |
+| `--raised`, `--raised2` | raised controls | `#2a2a2a`, `#303030` | `#efede7`, `#e6e3db` |
+| `--line` | hairline borders | `#3a3a3a` | `#d9d7d0` |
+| `--text`, `--dim` | ink, secondary ink | `#ededed`, `#909090` | `#17181a`, `#5f5f5a` |
+| `--edit` (signal) | accent: value, selection, focus, primary button | `#d7ff3a` | `#4d6b00` |
+| `--danger` | clipping, delete | `#ff4a3d` | `#c4281f` |
+| `--audio-socket` | bed or ring of a control | `--raised` | `--raised` |
+| `--audio-cap` | fader cap, knob body | `--raised2` | `--raised2` |
+| `--audio-groove` | fader track, meter channel, input fields | `#161616` | `#ebe9e3` |
+| `--audio-accent` | fader fill, active mark | `--edit` | `--edit` |
+| `--audio-print` | ticks, scale labels | `--faint` | `--faint` |
+| `--audio-readout` | value chips, meter peak | `#ededed` | `#17181a` |
+| `--audio-level`, `--audio-warn`, `--audio-clip` | meter zones | `#8fe03a`, `#e3c23a`, `#ff4a3d` | `#3f8a1a`, `#d9b21c`, `#d0372f` |
+| `--audio-depth` | 1 = shadows and highlights, 0 = flat (Modern: 0) | 0 | 0 |
+| `--audio-roundness` | scales `--radius` (6 px) and the card radius (8 px) | 1 | 1 |
+
+Semantic aliases: `--destructive` = `--danger`, `--info` = `--edit`, `--success` = `--run`, `--warning` = `--warn`, `--invert` = `--text`. Older names map onto the audio tokens: `--mt-mask` = groove, `--mt-pk` = readout, `--mt-green`, `--mt-yellow`, `--mt-red` = level, warn, clip.
+
+## Components
+
+- **Button.** Flat raised cap, hairline border; pressed = inset; the primary button is the signal colour with dark ink. A toggle that is on shows the run colour.
+- **Fader** (every `input[type=range]`). A 4 px groove with a fill in the signal colour, a rectangular cap with one line across it (14 x 26 px); while dragged the cap and its line take the signal colour. Native range behaviour: click or drag, arrows step, PageUp/PageDown and Home/End.
+- **Readout / parameter field.** Number and text fields sit in the groove, values in the monospace font.
+- **Meter.** Groove channel with zones, a peak-hold line in the readout colour.
+- **Lamp.** `.lamp` and the connection dot: off = groove, on = glow (a glow belongs to lamps only).
+- **Card.** Flat surface with a hairline border.
+- **Envelope** (level and pan curve, step 4): round point handles, smaller handles in the middle of each segment to bend, double-click to add or remove a point, Shift = quarter speed, Ctrl or Cmd = no snapping, a short shake for a refused action.
+- **Layout** (steps 2 to 4): after the DAW app of audio/ui: a header with the transport and time display, signal-flow grouping, edit options in context instead of all at once, tooltips with the key shortcut.
