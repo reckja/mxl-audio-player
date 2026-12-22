@@ -489,6 +489,7 @@ body.show .lgrip{visibility:hidden}
 .lpop .lpcue .pafter label select,.lpop .lpcue .pafter label input[type=number]{width:100%;font-size:var(--fs);color:var(--text)}
 .lpop .lpcue .pafter label:has(input[type=checkbox]){flex:none;flex-direction:row;align-items:center;gap:8px;min-height:var(--ctl);font-size:var(--fs);color:var(--text)}
 .lpop .lpcue .pafter input[type=checkbox]{width:18px;height:18px;margin:0}
+.lpop .lpcue .pafter label.pf{flex:none}
 /* layer rows */
 .lpop .lpl{padding:10px 12px}
 .lpop .lpl .lprow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
@@ -660,14 +661,9 @@ body.show .wfthumb{cursor:default}
 .edinfo label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:inherit;color:var(--dim);min-height:0}
 .edinfo label[hidden]{display:none}
 .lpop .edinfo label{flex-direction:row;align-items:center;font-size:var(--fs-s)}
-.lpop .edinfo input.inl{width:8.6em;min-height:30px;padding:0 2px;font-size:var(--fs)}
-.lpop .edinfo .lvlf input.inl{width:4.6em}
 .lpop .edinfo label.chk{min-height:30px}
 .lpop .edfade input,.lpop .edfade select{min-height:34px;font-size:var(--fs)}
 .edinfo label.chk{color:var(--text)}
-.edinfo input.inl{width:8.6em;min-height:30px;background:transparent;border:0;border-bottom:1px dashed var(--line2);border-radius:0;color:var(--text);padding:0 2px;font-size:inherit}
-.edinfo input.inl:focus{border-bottom-style:solid;outline:0;background:var(--cues-bg)}
-.edinfo .lvlf input.inl{width:4.6em;text-align:right}
 .edinfo input[type=checkbox]{width:18px;height:18px;margin:0}
 .edfade{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--cues-bg)}
 .edfade label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
@@ -677,19 +673,28 @@ body.show .wfthumb{cursor:default}
 .editor{--aui-r:6px;--aui-h:30px;--aui-led-off:var(--line2);--aui-led-ok:var(--run);--aui-led-hot:var(--warn);--aui-led-clip:var(--danger);--aui-ring:var(--edit)}
 .editor :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--aui-ring);outline-offset:1px}
 /* value fields: an inset LCD-style readout */
-.editor .edinfo input.inl{background:var(--inset);border:1px solid var(--line);border-radius:var(--aui-r);padding:0 8px;min-height:var(--aui-h);font-family:var(--mono);letter-spacing:.02em}
-.editor .edinfo input.inl:focus{border-color:var(--aui-ring);background:var(--inset)}
-.editor .edinfo input.inl:hover:not(:focus){border-color:var(--line2)}
-.editor .edinfo input.inl.mono:not(.lvl){width:9.8em}
-.editor .edinfo .aui-val input.inl{width:4.8em;background:transparent;border-color:transparent;padding:0 4px}
-.editor .edinfo .aui-val input.inl:focus{background:var(--inset);border-color:var(--aui-ring)}
-.lpop .editor .edinfo input.inl{padding:0 8px}
+/* parameter field (audio/ui ParameterField: the input group's shape; the name small, uppercase and muted, the unit muted,
+   both dragged to scrub; the value at the end in tabular monospace). Read-only values (.pfro) share the type. */
+.pf{display:inline-flex!important;flex-direction:row!important;align-items:center!important;gap:6px!important;min-height:var(--ctl,34px);padding:0 8px;
+  border:1px solid var(--line);border-radius:var(--radius);background:var(--audio-groove);color:var(--dim);white-space:nowrap;transition:border-color 80ms linear}
+.pf[hidden]{display:none!important}
+.pf:hover{border-color:var(--line2)}
+.pf:focus-within,.pf[data-dragging]{border-color:var(--edit);box-shadow:0 0 0 1px var(--edit)}
+.pf .pf-l,.pf .pf-u,.pfro .pf-l{font-size:11px;letter-spacing:.06em;line-height:1;color:var(--dim);user-select:none;-webkit-user-select:none}
+.pf .pf-l,.pfro .pf-l{text-transform:uppercase}
+.pf .pf-l,.pf .pf-u{cursor:ew-resize;touch-action:none;padding:8px 0}
+.pf input{border:0!important;background:transparent!important;outline:0!important;box-shadow:none!important;padding:0!important;min-height:0!important;margin:0!important;
+  width:6ch;text-align:right;font-family:var(--mono)!important;font-variant-numeric:tabular-nums;color:var(--text);font-size:13px}
+.pf.pft input{width:8.5ch}
+.pf.aui-val input{width:4.5ch}
+.pfro{display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl,34px);padding:0 2px}
+.pfro b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;color:var(--text);font-size:13px}
+body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:default}
 /* the level field: label (drag handle), LCD value, unit, and a thin track with the 0 dB tick under it */
 .aui-val{position:relative;display:inline-flex;align-items:center;gap:8px;padding:0 10px 5px;border:1px solid var(--line);border-radius:var(--aui-r);background:var(--cues-bg);min-height:36px}
 .editor .edinfo .aui-val{min-height:36px;gap:8px;padding:0 10px 5px}
 .aui-val .aui-lbl{font-size:12px;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;user-select:none}
 .aui-val .aui-unit{font-size:12px;color:var(--dim)}
-.edinfo .aui-val input.inl{width:4.8em;text-align:right;margin-top:2px}
 .aui-bar{position:absolute;left:8px;right:8px;bottom:4px;height:3px;border-radius:2px;background:var(--line2);cursor:ew-resize;touch-action:none;display:block}
 .aui-bar::before{content:"";position:absolute;left:-4px;right:-4px;top:-8px;bottom:-8px}
 .aui-bar b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--aui-fill,var(--edit));width:0}
@@ -1216,7 +1221,7 @@ button.go:hover{background:var(--pri);filter:brightness(1.08)}button.go:active{f
   <button id="btnMenu" class="menu-only" aria-expanded="false" aria-controls="tools" title="More controls" aria-label="Menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   <div id="tools">
     <button id="btnDownmix" title="Stereo downmix for the monitor: import or export a preset from the audio mixer"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="m8 6 4-4 4 4" /> <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" /> <path d="m20 22-5-5" /></svg><span class="bl">Downmix</span></button>
-    <input type="range" id="monVol" min="0" max="100" step="1" value="100" hidden title="Volume of the monitor in this browser (it does not change what the players send to the outputs)" aria-label="Monitor volume">
+    <input type="range" id="monVol" min="0" max="100" step="1" value="100" data-def="100" hidden title="Volume of the monitor in this browser (it does not change what the players send to the outputs)" aria-label="Monitor volume">
     <span id="monCount" hidden title="Browsers currently listening live"></span>
     <button id="btnLearn" class="lock" aria-pressed="false" title="Learn: click a control, then press a key or move a fader (Edit mode)"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M10 13v4" /> <path d="M14 13v4" /> <path d="M18 13v4" /> <path d="M2 13h20" /> <path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z" /> <path d="M6 13v4" /></svg><span class="bl">Learn</span></button>
     <button id="btnLog" title="As-run log: which cues played and when; settings, download, delete"><svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg><span class="bl">Log</span></button>
@@ -2479,7 +2484,7 @@ function renderPop() {
         <option value="hold"${cue.after === 'hold' ? ' selected' : ''}>Stop: the next cue waits for GO</option>
         <option value="continue"${cue.after === 'continue' ? ' selected' : ''}>Auto-Continue: next starts together</option>
         <option value="follow"${cue.after === 'follow' ? ' selected' : ''}>Auto-Follow: next starts at the end</option></select></label>
-      <label${cue.after === 'continue' || cue.after === 'follow' || ((!cue.after || cue.after === 'player') && p.auto_continue) ? '' : ' hidden'}>Wait <input type="number" class="lock" data-f="after-wait" min="0" max="600" step="0.1" value="${(cue.after_wait_ms || 0) / 1000}"> s</label>
+      <label${cue.after === 'continue' || cue.after === 'follow' || ((!cue.after || cue.after === 'player') && p.auto_continue) ? '' : ' hidden'} class="pf" data-step="0.1" data-large="1" data-small="0.01" data-def="0"><span class="pf-l">Wait</span><input type="text" inputmode="decimal" class="lock mono" data-f="after-wait" min="0" max="600" value="${(cue.after_wait_ms || 0) / 1000}" aria-label="Wait in seconds"><span class="pf-u">s</span></label>
       <label title="When this cue is stopped by hand (Stop, console, Fader Start closing), the standby moves on to the next cue. It does not start by itself."><input type="checkbox" class="lock" data-f="stopadv"${cue.stop_advance ? ' checked' : ''}> When stopped by hand: continue with the next cue</label>
       <label title="When this cue starts, the cues that run stop with a short fade"><input type="checkbox" class="lock" data-f="solo"${cue.solo ? ' checked' : ''}> Solo</label>
       <label><input type="checkbox" class="lock" data-f="loop"${cue.looping ? ' checked' : ''}> Loop</label>
@@ -2554,18 +2559,18 @@ function lpLayerHtml(p, l, j, big, inl) {
         : `${f && (f.channels > 2 || l.channels) ? `<label class="rng lock" title="Which file channels this layer plays, in this order (1-based), e.g. 7,8 or 1-6. Empty = all.">Channels <input type="text" data-f="chans" style="width:150px" placeholder="all (${f.channels})" value="${l.channels ? esc(fmtChans(l.channels)) : ''}"></label>` : ''}
         ${p.panning && p.panning !== 'off' ? `<button class="lock" data-act="panlayer" title="Surround pan: position in the speaker ring">Pan: ${esc(panText(l.pan))}</button>` : ''}
         <button class="lock" data-act="rtenable" title="Route each file channel to any channels of any outputs, with a level per cell">${ic('grid')} Routing …</button>`}
-        ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
+        ${inl ? '' : '<div class="gain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" data-def="0" aria-label="Level" title="Level (double-click, Alt + click or Delete: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
       </div>` : '';
   const row = `<div class="lprow">
       <span class="lgrip" title="Drag to reorder the layers">${ic('grip')}</span>
       <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag mtag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? '<span class="ltag mtag" aria-hidden="true"></span>' : ''}
       <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-      <label class="ldly" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)">Delay <input type="number" class="lock num mono" data-f="offset" min="0" max="3600000" step="10" value="${l.offset_ms | 0}" aria-label="Start delay in ms"> ms</label>
+      <label class="ldly pf" data-step="10" data-large="100" data-small="1" data-def="0" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)"><span class="pf-l">Delay</span><input type="text" inputmode="numeric" class="lock num mono" data-f="offset" min="0" max="3600000" value="${l.offset_ms | 0}" aria-label="Start delay in ms"><span class="pf-u">ms</span></label>
       <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
       ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
       ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
         : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
-      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" aria-label="Level" title="Level (double-click: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
+      ${big ? '' : '<div class="gain lgain"><input type="range" min="-60" max="12" step="0.5" data-f="gain" data-def="0" aria-label="Level" title="Level (double-click, Alt + click or Delete: 0 dB)"><input type="number" class="dbn num mono" data-f="gainn" min="-60" max="12" step="0.1" aria-label="Level in dB" title="Level in dB: type a value and press Enter"><span class="dbu mono">dB</span></div>'}
       ${fieldsHtml}
       <span class="lbtns"><button class="mute" data-act="mute" title="Mute this layer">Mute</button>
       <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
@@ -3610,7 +3615,7 @@ function createStream(p) {
       </div>
       <div class="srow">
         <button class="primary splay" data-r="play" data-act="stplay"></button>
-        <div class="slvl"><span>Level</span><input type="range" min="0" max="150" step="1" data-r="lvl"><span class="mono" data-r="lvlv">0 dB</span></div>
+        <div class="slvl"><span>Level</span><input type="range" min="0" max="150" step="1" data-r="lvl" data-def="100" title="Level (double-click, Alt + click or Delete: 0 dB)"><span class="mono" data-r="lvlv">0 dB</span></div>
       </div>
       <div class="srow"><span class="sstat" data-r="stat"></span><div class="sfill" title="Audio in the buffer"><i data-r="fill"></i></div></div>
       <div class="smeter" title="Level of the stream audio, left and right (-60 to 0 dBFS)"><div class="smbar"><i data-r="mL"></i></div><div class="smbar"><i data-r="mR"></i></div></div>
@@ -3899,7 +3904,7 @@ async function padDialog(pid, bi, idx) {
         <input type="color" id="pdColor" value="${color || DEF_TILE}" aria-label="Choose color"></div></label>
       <label>File<select id="pdFile">${files.map(n => { const f = lib.map[n]; return `<option value="${esc(n)}"${n === layer.file ? ' selected' : ''}>${esc(n)}${f ? '' : ' (missing)'}</option>`; }).join('')}</select></label>
       <label>Output<select id="pdOut"></select></label>
-      <label>Level<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
+      <label>Level<div class="gainrow"><input type="range" id="pdGain" min="-60" max="12" step="0.5" data-def="0" title="Level (double-click, Alt + click or Delete: 0 dB)" value="${isFinite(db0) ? db0 : -60}"><span class="db mono" id="pdDb"></span></div></label>
       <div class="frow"><label>Start mode${sel('pdMode', MODE_NAME, pad.mode)}</label><label>On repeated press${sel('pdRet', RETRIG_NAME, pad.retrigger)}</label></div>
       <div><button type="button" id="pdWave" title="Range, fades on the range, level and normalize">${ic('wave')} Waveform / Edit</button></div>
       ${advHtml('pad', `
@@ -4869,6 +4874,83 @@ function parseTime(s) {
   return t;
 }
 
+/* ---- parameter fields (behaviour of audio/ui's ParameterField, own code) ----
+ * <label class="pf" data-step data-large data-small data-def [data-kind=time]><span class="pf-l">Name</span><input><span class="pf-u">unit</span></label>
+ * Type and Enter (Escape drops the typing); arrows step, Shift a large step, Alt a small one, Page Up/Down a large one;
+ * drag the name or the unit to scrub (right is more, one step every 4 px, Shift coarse, Alt fine); double-click the name
+ * or the unit: back to the default. The mouse wheel never changes a value. The field's own "input" handler applies the
+ * value, a "change" ends the gesture (as typing does). */
+const pfOf = el => el && el.closest && el.closest('.pf');
+function pfGet(pf) {
+  const inp = $('input', pf), v = pf.dataset.kind === 'time' ? parseTime(inp.value) : parseFloat(String(inp.value).replace(',', '.').replace('−', '-'));
+  return v == null || isNaN(v) ? (pf._pf0v != null ? pf._pf0v : +pf.dataset.def || 0) : v;
+}
+function pfSet(pf, v, commit) {
+  const inp = $('input', pf), lo = inp.getAttribute('min'), hi = inp.getAttribute('max'), small = +pf.dataset.small || +pf.dataset.step || 1;
+  if (lo != null && lo !== '') v = Math.max(+lo, v);
+  if (hi != null && hi !== '') v = Math.min(+hi, v);
+  const dec = Math.max(0, Math.ceil(-Math.log10(small) - 1e-9));
+  v = Math.round(v * Math.pow(10, dec)) / Math.pow(10, dec);
+  inp.value = pf.dataset.kind === 'time' ? fmtPrecise(v) : v.toFixed(dec);
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  if (commit) { if (document.activeElement === inp) inp.blur(); pf._pfDirty = false; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+  else { pf._pfDirty = true; pf._pf0 = inp.value; }      // a step while the field has focus: committed when it loses focus; Escape keeps it
+}
+const pfBy = (pf, e) => e.shiftKey ? +pf.dataset.large || 10 * (+pf.dataset.step || 1) : e.altKey ? +pf.dataset.small || (+pf.dataset.step || 1) / 10 : +pf.dataset.step || 1;
+document.addEventListener('focusin', e => { const pf = pfOf(e.target); if (pf && e.target.tagName === 'INPUT') { pf._pf0 = e.target.value; pf._pf0v = null; pf._pf0v = pfGet(pf); pf._pfDirty = false; } });
+document.addEventListener('focusout', e => { const pf = pfOf(e.target); if (pf && pf._pfDirty) { pf._pfDirty = false; e.target.dispatchEvent(new Event('change', { bubbles: true })); } });
+window.addEventListener('keydown', e => {
+  const pf = pfOf(e.target);
+  if (!pf || e.target.tagName !== 'INPUT' || e.ctrlKey || e.metaKey) return;
+  const dir = { ArrowUp: 1, ArrowDown: -1, PageUp: 1, PageDown: -1 }[e.key];
+  if (dir) {
+    e.preventDefault(); e.stopPropagation();
+    pfSet(pf, pfGet(pf) + dir * (e.key.startsWith('Page') ? +pf.dataset.large || 10 * (+pf.dataset.step || 1) : pfBy(pf, e)), false);
+  } else if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    e.target.value = pf._pf0 != null ? pf._pf0 : e.target.value;
+    e.target.dispatchEvent(new Event('input', { bubbles: true })); e.target.blur();
+  } else if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+}, true);
+document.addEventListener('wheel', e => { const pf = pfOf(e.target); if (pf && e.target === document.activeElement) e.target.blur(); }, { passive: true });
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest && e.target.closest('.pf-l,.pf-u'), pf = pfOf(grip);
+  if (!grip || !pf || e.button !== 0 || $('input', pf).disabled || ($('input', pf).classList.contains('lock') && document.body.classList.contains('show'))) return;
+  e.preventDefault();
+  const x0 = e.clientX, v0 = pfGet(pf); let acc = 0, last = 0, moved = false;
+  grip.setPointerCapture(e.pointerId); pf.dataset.dragging = '';
+  const move = ev => {
+    acc = (ev.clientX - x0) / 4;
+    const whole = Math.trunc(acc);
+    if (whole !== last) { last = whole; moved = true; pfSet(pf, v0 + whole * pfBy(pf, ev), false); }
+  };
+  const end = () => {
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+    delete pf.dataset.dragging;
+    if (moved) { pf._pfDirty = false; $('input', pf).dispatchEvent(new Event('change', { bubbles: true })); grip.addEventListener('click', ev => ev.preventDefault(), { once: true, capture: true }); }
+  };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+});
+document.addEventListener('dblclick', e => {
+  const grip = e.target.closest && e.target.closest('.pf-l,.pf-u'), pf = pfOf(grip);
+  if (!grip || !pf || pf.dataset.def == null || $('input', pf).disabled) return;
+  if ($('input', pf).classList.contains('lock') && document.body.classList.contains('show')) return;
+  e.preventDefault(); pfSet(pf, +pf.dataset.def, true);
+});
+
+/* ---- faders: back to the default as in audio/ui's Fader (double-click, Alt + click, Delete or Backspace) ----
+ * For every range input with data-def. A layer level slider resets through its own double-click handler (it sends the gain). */
+function faderReset(sl) {
+  if (sl.disabled || (sl.classList.contains('lock') && document.body.classList.contains('show'))) return;
+  if (sl.dataset.f === 'gain') { sl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return; }
+  sl.value = sl.dataset.def;
+  sl.dispatchEvent(new Event('input', { bubbles: true })); sl.dispatchEvent(new Event('change', { bubbles: true }));
+}
+const faderOf = t => t && t.matches && t.matches('input[type=range][data-def]') ? t : null;
+document.addEventListener('dblclick', e => { const sl = faderOf(e.target); if (sl && sl.dataset.f !== 'gain') faderReset(sl); });
+document.addEventListener('pointerdown', e => { const sl = faderOf(e.target); if (sl && e.altKey && e.button === 0) { e.preventDefault(); faderReset(sl); } }, true);
+document.addEventListener('keydown', e => { const sl = faderOf(e.target); if (sl && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); faderReset(sl); } });
+
 /* ---- envelope cache ---- */
 const wfCache = new Map();                         // key -> Promise<{from,to,envelope,...}|null>
 const libKey = file => { const f = lib.map[file]; return file + '|' + (f ? f.size + '|' + f.frames : ''); };
@@ -5193,19 +5275,19 @@ async function openLayerEditor(t, host) {
   const html = `
     <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtPrecise(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
     <div class="edinfo">
-      <label>In <input type="text" id="edIn" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="In point" title="In point: drag the marker on the waveform, or click here and type"></label>
-      <label>Out <input type="text" id="edOut" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="Out point" title="Out point: drag the marker on the waveform, or click here and type"></label>
-      <span>Length <b class="mono" id="edLen"></b></span>
-      <label title="The layer starts this long after the start of the cue (silence in front of it)" ${host ? 'hidden' : ''}>Start delay (ms) <input type="number" id="edOff" class="inl" min="0" max="3600000" step="10"></label>
+      <label class="pf pft" data-kind="time" data-step="0.01" data-large="1" data-small="0.001" data-def="0" title="In point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: start of the file"><span class="pf-l">In</span><input type="text" id="edIn" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="In point" min="0" max="${frames / SR}"></label>
+      <label class="pf pft" data-kind="time" data-step="0.01" data-large="1" data-small="0.001" data-def="${frames / SR}" title="Out point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: end of the file"><span class="pf-l">Out</span><input type="text" id="edOut" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="Out point" min="0" max="${frames / SR}"></label>
+      <span class="pfro"><span class="pf-l">Length</span><b class="mono" id="edLen"></b></span>
+      <label class="pf" data-step="10" data-large="100" data-small="1" data-def="0" title="The layer starts this long after the start of the cue (silence in front of it)" ${host ? 'hidden' : ''}><span class="pf-l">Start delay</span><input type="text" inputmode="numeric" id="edOff" class="inl mono" min="0" max="3600000" aria-label="Start delay in ms"><span class="pf-u">ms</span></label>
       <span class="spacer"></span>
-      <label class="lvlf aui-val" id="edLvlBox" title="Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview."><span id="edLvlLbl" class="aui-lbl">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB"><span class="aui-unit">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
+      <label class="lvlf aui-val pf" id="edLvlBox" data-step="0.5" data-large="5" data-small="0.1" data-def="0" title="Level of this layer in dB. Type it, drag the word «Level» or the unit sideways, arrow keys (Shift: 5 dB, Alt: 0.1 dB), double-click the word: 0 dB. Acts at once on a running preview."><span id="edLvlLbl" class="aui-lbl pf-l">Level</span><input type="text" id="edGainN" class="mono inl" inputmode="decimal" autocomplete="off" aria-label="Level in dB" min="-60" max="12"><span class="aui-unit pf-u">dB</span><i class="aui-bar" id="edLvlBar" aria-hidden="true"><b id="edLvlFill"></b><u></u></i></label>
       <label class="chk"><input type="checkbox" id="edMute" role="switch">Mute</label>
       <span class="aui-ledt"><span class="aui-led" id="edLed" aria-hidden="true"></span><span class="small mono" id="edLvlT"></span></span>
     </div>
     <div class="lmw" id="edMW" role="status" hidden></div>
     <div class="edfade" id="edFadeRow" hidden>
-      <label>Fade-in (ms)<input type="number" id="edFi" min="0" max="10000" step="10"></label>
-      <label>Fade-out (ms)<input type="number" id="edFo" min="0" max="10000" step="10"></label>
+      <label class="pf" data-step="10" data-large="100" data-small="1" data-def="0"><span class="pf-l">Fade-in</span><input type="text" inputmode="numeric" id="edFi" class="mono" min="0" max="10000" aria-label="Fade-in in ms"><span class="pf-u">ms</span></label>
+      <label class="pf" data-step="10" data-large="100" data-small="1" data-def="0"><span class="pf-l">Fade-out</span><input type="text" inputmode="numeric" id="edFo" class="mono" min="0" max="10000" aria-label="Fade-out in ms"><span class="pf-u">ms</span></label>
       <label>Curve<select id="edCurve">${Object.entries(CURVE_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     </div>
     <div class="edtools">
@@ -5226,7 +5308,7 @@ async function openLayerEditor(t, host) {
     <div class="edwarn" id="edWarn"></div>
     <details class="adv edadv" data-adv="ed-grid"><summary>Beat grid (for steady recorded music, not live music)</summary><div class="edbox gridbox">
       <div class="gridrow">
-        <label>Tempo (bpm)<input type="number" id="edBpm" min="20" max="400" step="0.1" aria-label="Tempo in beats per minute"></label>
+        <label class="pf" data-step="1" data-large="10" data-small="0.1"><span class="pf-l">Tempo</span><input type="text" inputmode="decimal" id="edBpm" class="mono" min="20" max="400" aria-label="Tempo in beats per minute"><span class="pf-u">bpm</span></label>
         <button id="edTap" title="Tap the beat: the tempo is the average of your taps">Tap</button>
         <button id="edDetect" title="Estimate the tempo and a beat place from the audio (first 150 s). Only an estimate: check it by ear and correct it.">Detect</button>
         <label>First beat<input type="text" id="edFirst" class="mono" autocomplete="off" inputmode="decimal" aria-label="Place of the first beat"></label>
@@ -5498,18 +5580,7 @@ async function openLayerEditor(t, host) {
   const setDb = v => { E.db = clamp(Math.round(v * 10) / 10, -60, 12); E.gainTouched = true; normMsg = ''; R('edGainN').value = E.db <= -60 ? '-60' : E.db.toFixed(1); sync(); };
   R('edGainN').addEventListener('input', e => { const v = parseFloat(e.target.value.replace(',', '.').replace('−', '-')); if (!isNaN(v)) { E.db = clamp(v, -60, 12); E.gainTouched = true; normMsg = ''; sync(); } });
   R('edGainN').addEventListener('change', e => { e.target.value = ''; sync(); });
-  R('edGainN').addEventListener('keydown', e => {
-    if (e.key === 'Enter') e.target.blur();
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDb(E.db + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5)); }
-  });
-  R('edGainN').addEventListener('wheel', e => { if (document.activeElement !== e.target) return; e.preventDefault(); setDb(E.db + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5)); }, { passive: false });
-  R('edGainN').addEventListener('dblclick', () => setDb(0));
-  { const lb = R('edLvlLbl'); let g = null;
-    lb.style.cursor = 'ns-resize'; lb.style.touchAction = 'none';
-    lb.addEventListener('pointerdown', e => { g = { y: e.clientY, db: E.db }; lb.setPointerCapture(e.pointerId); });
-    lb.addEventListener('pointermove', e => { if (g) setDb(g.db + (g.y - e.clientY) * (e.shiftKey ? 0.02 : 0.1)); });
-    for (const ev of ['pointerup', 'pointercancel']) lb.addEventListener(ev, () => { g = null; });
-    lb.addEventListener('dblclick', () => setDb(0)); }
+  // keys, scrubbing on the word and the unit, and the reset: the parameter field (see "parameter fields")
   { const bar = R('edLvlBar'); let on = false;
     const at = e => { const r = bar.getBoundingClientRect(); setDb(-60 + clamp((e.clientX - r.left) / r.width, 0, 1) * 72); };
     bar.addEventListener('pointerdown', e => { on = true; bar.setPointerCapture(e.pointerId); e.preventDefault(); at(e); });
@@ -7497,12 +7568,16 @@ const DE = {
   "Start delay: this layer starts this long after the start of the cue (silence in front of it)": "Startverzögerung: Dieser Layer startet so lange nach dem Start des Cues (Stille davor)",
   "Start delay in ms": "Startverzögerung in ms",
   "Level in dB: type a value and press Enter": "Pegel in dB: Wert eingeben und Enter drücken",
-  "Level (double-click: 0 dB)": "Pegel (Doppelklick: 0 dB)",
+  "Level (double-click, Alt + click or Delete: 0 dB)": "Pegel (Doppelklick, Alt + Klick oder Entf: 0 dB)",
   "Split at cursor": "Am Cursor teilen",
   "Split": "Teilen",
-  "In point: drag the marker on the waveform, or click here and type": "In-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
-  "Out point: drag the marker on the waveform, or click here and type": "Out-Punkt: Marker auf der Wellenform ziehen oder hier anklicken und tippen",
-  "Level of this layer in dB. Drag the word «Level» up or down, mouse wheel or arrow keys (Shift: fine), double-click: 0 dB. Acts at once on a running preview.": "Pegel dieses Layers in dB. Das Wort «Pegel» nach oben/unten ziehen, Mausrad oder Pfeiltasten (Umschalt: fein), Doppelklick: 0 dB. Wirkt sofort auf ein laufendes Vorhören.",
+  "In point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: start of the file": "In-Punkt: Marker auf der Wellenform ziehen oder tippen; das Wort ziehen zum Verstellen, Doppelklick darauf: Anfang der Datei",
+  "Out point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: end of the file": "Out-Punkt: Marker auf der Wellenform ziehen oder tippen; das Wort ziehen zum Verstellen, Doppelklick darauf: Ende der Datei",
+  "Level of this layer in dB. Type it, drag the word «Level» or the unit sideways, arrow keys (Shift: 5 dB, Alt: 0.1 dB), double-click the word: 0 dB. Acts at once on a running preview.": "Pegel dieses Layers in dB. Tippen, das Wort «Pegel» oder die Einheit seitwärts ziehen, Pfeiltasten (Umschalt: 5 dB, Alt: 0,1 dB), Doppelklick auf das Wort: 0 dB. Wirkt sofort auf ein laufendes Vorhören.",
+  "Start delay": "Startverzögerung",
+  "Fade-in in ms": "Fade-in in ms",
+  "Fade-out in ms": "Fade-out in ms",
+  "Wait in seconds": "Warten in Sekunden",
   "Export …": "Exportieren …",
   "Download": "Herunterladen",
   "Save to library": "In Bibliothek speichern",
