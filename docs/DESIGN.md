@@ -60,5 +60,5 @@ Semantic aliases: `--destructive` = `--danger`, `--info` = `--edit`, `--success`
 - **Meter.** Groove channel with zones, a peak-hold line in the readout colour.
 - **Lamp.** `.lamp` and the connection dot: off = groove, on = glow (a glow belongs to lamps only).
 - **Card.** Flat surface with a hairline border.
-- **Envelope** (level and pan curve, step 4): round point handles, smaller handles in the middle of each segment to bend, double-click to add or remove a point, Shift = quarter speed, Ctrl or Cmd = no snapping, a short shake for a refused action.
+- **Envelope** (level and pan curve, step 4): round point handles in the accent, double-click to add or remove a point, Shift = quarter speed, Ctrl or Cmd = no rounding. Bending a segment (audio/ui's middle handle) is not done: the show file has no curve per segment, and the format stays version 1.
 - **Layout** (steps 2 to 4): after the DAW app of audio/ui: a header with the transport and time display, signal-flow grouping, edit options in context instead of all at once, tooltips with the key shortcut.
