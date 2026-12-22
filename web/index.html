@@ -52,20 +52,20 @@
 <style>
 :root{
   color-scheme:dark;
-  /* Modern direction of audio/ui: flat graphite in steps, one signal colour (--edit), danger only for clipping and delete */
-  --bg:#161616; --panel:#202020; --raised:#2a2a2a; --raised2:#303030; --line:#3a3a3a; --line2:#5a5a5a;
-  --text:#ededed; --dim:#909090; --faint:#8c8c8c;
-  --edit:#d7ff3a; --show:#e9a63a; --show-text:#e9a63a; --run:#3fbf8a; --standby:#d7ff3a; --danger:#ff4a3d; --warn:#e9a63a;
+  /* Modern direction of audio/ui in the Zinc scale (Tailwind zinc): --edit is THE accent (focus, selection, active switch, fader fill); states: running green, standby amber, error/clip/delete red */
+  --bg:#09090b; --panel:#18181b; --raised:#27272a; --raised2:#27272a; --line:#27272a; --line2:#52525b;
+  --text:#fafafa; --dim:#a1a1aa; --faint:#8b8b94;
+  --edit:#6aa5ff; --show:#e9a63a; --show-text:#e9a63a; --run:#3fbf8a; --standby:#e9a63a; --danger:#ff4a3d; --warn:#e9a63a;
   --mono:ui-monospace,"SF Mono","Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --hit:44px; --radius:calc(6px*var(--audio-roundness));
   --mode:var(--edit);
   /* surfaces */
-  --inset:#181818; --cues-bg:#1b1b1b; --panel2:#121212; --hover:#363636; --active:#414141;
-  --scrim:rgba(5,7,10,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#2a2a2a; --toast-err-bg:#2d1b1c;
-  --veil:rgba(22,22,22,.88);
+  --inset:#111113; --cues-bg:#111113; --panel2:#0f0f11; --hover:#323237; --active:#3f3f46;
+  --scrim:rgba(5,7,10,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#27272a; --toast-err-bg:#2d1b1c;
+  --veil:rgba(9,9,11,.88);
   /* accent buttons */
-  --pri:#d7ff3a; --pri-line:#d7ff3a; --pri-fg:#161616;
+  --pri:#fafafa; --pri-line:#fafafa; --pri-fg:#18181b;   /* shadcn Zinc: the main button is monochrome */
   --go:#1f7a57; --go-line:#3fbf8a; --go-hover:#25906a; --go-active:#2fae80;
   --panic-bg:#d13a32; --panic-line:#ff7a72; --panic-ring:#5a1511; --panic-hover:#ec544c; --panic-flash:#ff6a62; --panic-armed-bg:#fff; --panic-armed-line:#fff;
   --mute-on:#5a1f1c;
@@ -77,32 +77,32 @@
   --show-head:#2a2414; --show-on:#1b1304;
   --learn-bg:#3b2f0a; --learn-line:#8a6d1a; --learn-fg:#ffd666;
   /* pads */
-  --tile:#2a2a2a; --tile-miss-a:#2c2c2c; --tile-miss-b:#242424; --tile-miss-fg:#a2a8b3; --tile-miss-line:#5a616d; --tile-reason:#ffcf8a;
+  --tile:#27272a; --tile-miss-a:#2a2a2d; --tile-miss-b:#212124; --tile-miss-fg:#a2a8b3; --tile-miss-line:#5a616d; --tile-reason:#ffcf8a;
   --pos-a:#1e5d46; --pos-b:#2f9a72;
   /* meters */
   --mt-mask:var(--audio-groove); --mt-pk:var(--audio-readout); --mt-grid:rgba(0,0,0,.45); --mt-green:var(--audio-level); --mt-yellow:var(--audio-warn); --mt-red:var(--audio-clip);
   /* audio/ui token layer (see docs/DESIGN.md): skin axes and the audio tokens; the older names above map onto them */
   --audio-depth:0; --audio-roundness:1;   /* Modern is flat: depth 0 */
-  --audio-socket:var(--raised); --audio-cap:var(--raised2); --audio-groove:#161616; --audio-accent:var(--edit);
-  --audio-print:var(--faint); --audio-readout:#ededed; --audio-readout-ink:var(--bg);
-  --audio-level:#8fe03a; --audio-warn:#e3c23a; --audio-clip:#ff4a3d;
+  --audio-socket:var(--raised); --audio-cap:var(--raised2); --audio-groove:#09090b; --audio-accent:var(--edit);
+  --audio-print:var(--faint); --audio-readout:#fafafa; --audio-readout-ink:var(--bg);
+  --audio-level:#2fae6e; --audio-warn:#e3c23a; --audio-clip:#ff4a3d;
   --destructive:var(--danger); --info:var(--edit); --success:var(--run); --warning:var(--warn); --invert:var(--text);
   /* canvas colours (read by the script, see "Theme") */
-  --cv-bg:#121212; --cv-mid:#262626; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
-  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#d7ff3a; --cv-mark:#3ec9a7; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
-  --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#161616; --cv-tick:#444; --cv-tick2:#777; --cv-lab:#9aa5b5;
-  --cv-view:rgba(215,255,58,.14); --cv-mini:#121212;
+  --cv-bg:#0c0c0e; --cv-mid:#27272a; --cv-in:#4fc9a2; --cv-out:#566274; --cv-dim:rgba(8,10,14,.6);
+  --cv-fade-fill:rgba(233,166,58,.2); --cv-fade:#e9a63a; --cv-edge:#6aa5ff; --cv-mark:#3ec9a7; --cv-master:#d96bd6; --cv-cursor:#fff; --cv-flag-text:#0b0e13;
+  --cv-handle:#e9a63a; --cv-handle-line:#0b0e13; --cv-ruler:#18181b; --cv-tick:#3f3f46; --cv-tick2:#71717a; --cv-lab:#9aa5b5;
+  --cv-view:rgba(106,165,255,.16); --cv-mini:#0c0c0e;
   --pcol-0:#4fa3ff; --pcol-1:#ffb454; --pcol-2:#5fd38d; --pcol-3:#e06cd6; --pcol-4:#ef6b6b; --pcol-5:#4fd1c5; --pcol-6:#c3a6ff; --pcol-7:#d7e05a;
 }
 html[data-theme=light]{
   color-scheme:light;
-  --bg:#f6f5f1; --panel:#fcfbf8; --raised:#efede7; --raised2:#e6e3db; --line:#d9d7d0; --line2:#8c8a83;
-  --text:#17181a; --dim:#5f5f5a; --faint:#66665f;
-  --edit:#4d6b00; --show:#d98a00; --show-text:#8a5300; --run:#0b7d52; --standby:#4d6b00; --danger:#c4281f; --warn:#9c5c00;
-  --inset:#f1efe9; --cues-bg:#f9f8f4; --panel2:#efede7; --hover:#e2dfd7; --active:#d6d2c8;
+  --bg:#ffffff; --panel:#fafafa; --raised:#f4f4f5; --raised2:#e4e4e7; --line:#e4e4e7; --line2:#a1a1aa;
+  --text:#09090b; --dim:#52525b; --faint:#71717a;
+  --edit:#1f5fd0; --show:#d98a00; --show-text:#8a5300; --run:#0b7d52; --standby:#9c5c00; --danger:#c4281f; --warn:#9c5c00;
+  --inset:#f4f4f5; --cues-bg:#fafafa; --panel2:#f4f4f5; --hover:#e4e4e7; --active:#d4d4d8;
   --scrim:rgba(20,28,40,.45); --shadow:rgba(20,30,50,.28); --toast-bg:#ffffff; --toast-err-bg:#fdeceb;
-  --veil:rgba(246,245,241,.9);
-  --pri:#4d6b00; --pri-line:#3b5200; --pri-fg:#fff;
+  --veil:rgba(255,255,255,.9);
+  --pri:#18181b; --pri-line:#18181b; --pri-fg:#fafafa;
   --go:#137a50; --go-line:#0b5e3c; --go-hover:#0f6a45; --go-active:#0b5a3a;
   --panic-bg:#c4281f; --panic-line:#8f1a14; --panic-ring:#6e100b; --panic-hover:#d8352c; --panic-flash:#d8352c; --panic-armed-bg:#fff; --panic-armed-line:#c4281f;
   --mute-on:#c4281f;
@@ -112,14 +112,14 @@ html[data-theme=light]{
   --badge-run:#d5f1e3; --badge-pause:#fdebc4; --run-line:#6bbf9a;
   --show-head:#ffe9b8; --show-on:#1b1304;
   --learn-bg:#fff0c2; --learn-line:#c99a1d; --learn-fg:#6b4300;
-  --tile:#e6e3db; --tile-miss-a:#ecebe6; --tile-miss-b:#e0ded7; --tile-miss-fg:#515a68; --tile-miss-line:#98a0ad; --tile-reason:#7a4a00;
+  --tile:#e4e4e7; --tile-miss-a:#ececee; --tile-miss-b:#e0e0e3; --tile-miss-fg:#515a68; --tile-miss-line:#98a0ad; --tile-reason:#7a4a00;
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
   --mt-grid:rgba(255,255,255,.7);
-  --audio-groove:#ebe9e3; --audio-readout:#17181a; --audio-level:#3f8a1a; --audio-warn:#d9b21c; --audio-clip:#d0372f;
-  --cv-bg:#fcfbf8; --cv-mid:#e0ded7; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
-  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#4d6b00; --cv-mark:#0b8f6f; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
-  --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#efede7; --cv-tick:#bdbab2; --cv-tick2:#807d75; --cv-lab:#4a5565;
-  --cv-view:rgba(77,107,0,.16); --cv-mini:#efede7;
+  --audio-groove:#f4f4f5; --audio-readout:#09090b; --audio-level:#3f8a1a; --audio-warn:#d9b21c; --audio-clip:#d0372f;
+  --cv-bg:#ffffff; --cv-mid:#e4e4e7; --cv-in:#0f8f69; --cv-out:#a9b3c1; --cv-dim:rgba(236,239,244,.72);
+  --cv-fade-fill:rgba(194,122,0,.18); --cv-fade:#b46f00; --cv-edge:#1f5fd0; --cv-mark:#0b8f6f; --cv-master:#a824a5; --cv-cursor:#1a212b; --cv-flag-text:#fff;
+  --cv-handle:#c27a00; --cv-handle-line:#fff; --cv-ruler:#f4f4f5; --cv-tick:#d4d4d8; --cv-tick2:#a1a1aa; --cv-lab:#4a5565;
+  --cv-view:rgba(31,95,208,.14); --cv-mini:#f4f4f5;
   --pcol-0:#1f6fd1; --pcol-1:#c0620a; --pcol-2:#168a4a; --pcol-3:#b0319f; --pcol-4:#cf3a3a; --pcol-5:#0e8a82; --pcol-6:#7248d0; --pcol-7:#8a8700;
 }
 body.show{--mode:var(--show)}
@@ -1164,7 +1164,8 @@ input[type=range]:active::-moz-range-thumb{border-color:var(--audio-accent);back
 input[type=range]:focus-visible{outline:none}input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--edit);outline-offset:1px}
 input[type=range]:disabled{opacity:.4;cursor:default}
 button,input,select{transition:background-color 80ms,border-color 80ms,color 80ms}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms!important;animation-duration:0.01ms!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after,html.theming *{transition:none!important;animation-duration:0.01ms!important}}
+html.theming *,html.theming *::before,html.theming *::after{transition:background-color 120ms,color 120ms,border-color 120ms,fill 120ms,stroke 120ms!important}
 /* Meter: groove channel, rounded, level -> warn -> clip */
 .mbar,.lvl{border-radius:calc(3px*var(--audio-roundness));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(45% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
 
@@ -1174,10 +1175,10 @@ button,input,select{transition:background-color 80ms,border-color 80ms,color 80m
 button.go{background:var(--pri);border-color:var(--pri);color:var(--pri-fg);border-radius:var(--radius)}
 button.go:hover{background:var(--pri);filter:brightness(1.08)}button.go:active{filter:brightness(.92)}
 .clock{background:var(--audio-groove);border:1px solid var(--line);border-radius:var(--radius);padding:8px 14px}
-.remain.run{color:var(--audio-accent)}
+.remain.run{color:var(--run)}
 .cuename{color:var(--dim);text-transform:none}
 .tc{background:var(--audio-groove);border-color:var(--line);color:var(--audio-readout)}
-.tc.run .v{color:var(--audio-accent)}
+.tc.run .v{color:var(--run)}
 .transport{gap:0}
 .transport button{min-height:46px;border-radius:0;margin-left:-1px}
 .transport button:first-child{border-radius:var(--radius) 0 0 var(--radius);margin-left:0}
@@ -1185,8 +1186,8 @@ button.go:hover{background:var(--pri);filter:brightness(1.08)}button.go:active{f
 .pos .f{background:var(--pos-b)}
 .pos{background:var(--audio-groove);border-color:var(--line)}
 .badge{letter-spacing:.12em;font-weight:600}
-.card,.mframe,.mgrp{--pc:var(--line2)!important}   /* one accent: no colour per player; the running card shows the signal colour */
-.card.playing,.mframe.playing{--pc:var(--audio-accent)!important}
+.card,.mframe,.mgrp{--pc:var(--line2)!important}   /* one accent: no colour per player; the running card shows green */
+.card.playing,.mframe.playing{--pc:var(--run)!important}
 .card{border-top-width:2px}
 </style>
 </head>
@@ -1754,7 +1755,8 @@ $('#modeSwitch').addEventListener('click', async e => {
     if (!b || b.dataset.th === pref) return;
     pref = b.dataset.th;
     try { localStorage.setItem(mxlTheme.KEY, pref); } catch (err) { /* private mode */ }
-    mxlTheme.apply(pref); sync(); paintAll();
+    document.documentElement.classList.add('theming'); mxlTheme.apply(pref); sync(); paintAll();
+    clearTimeout(window._thT); window._thT = setTimeout(() => document.documentElement.classList.remove('theming'), 220);
   });
   window.addEventListener('mxl-themechange', paintAll);      // the system setting changed while on "auto"
   window.addEventListener('storage', e => { if (e.key === mxlTheme.KEY) { pref = mxlTheme.pref(); mxlTheme.apply(pref); sync(); paintAll(); } });
