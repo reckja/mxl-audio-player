@@ -698,7 +698,14 @@ mod tests {
         ] {
             assert!(ui.contains(s), "{s}");
         }
-        for s in ["CC.dim", "CC.out", "'#ff5a3c'", "'#3b9bd6'", "'#8a63d2'", "--cv-master"] {
+        for s in [
+            "CC.dim",
+            "CC.out",
+            "'#ff5a3c'",
+            "'#3b9bd6'",
+            "'#8a63d2'",
+            "--cv-master",
+        ] {
             assert!(!ui.contains(s), "{s}");
         }
     }
