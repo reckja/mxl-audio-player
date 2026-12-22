@@ -12,7 +12,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Layers can be folded in the cue popup.** The arrow of the big layer (or a click on its number) folds it so all layers are slim rows. A cue with one layer opens with that layer big, a cue with several layers opens with all folded (before, the master was opened).
 - **Aligned layer rows.** Lower layers get an empty place where the top layer says «Master», so the columns of all rows line up.
-- **Channel routing can be folded.** The «Channel routing» block of a layer has a triangle to close and open it; the choice is kept in this browser.
+- **Channel routing can be folded.** The «Channel routing» block of a layer has a triangle to close and open it; the arrow is on the right, like on the layer rows; the choice is kept in this browser.
 - **Cue popup and editor, final slim design.** In and Out are click-to-edit times, the fade row shows only when a fade is set or a fade handle is selected, the level has one field in the editor head (type dB, drag the word «Level», mouse wheel, arrow keys, double-click: 0 dB) with a thin track and a peak LED, Mute and «Compensate delay» are switches, the toolbar is grouped. No level fader or meter at the bottom any more; Normalize is a collapsed block.
 - **The level acts live.** Changing the level in the editor while «Preview» runs changes the preview at once (new `PUT /api/v1/preview/{session}/gain` `{gain}`, ramped within 10 ms, additive). A level or mute change of a layer of a running cue (`PUT /players/{id}/cues/{cue}/layers/{layer}`) is now ramped in the engine over 15 ms instead of stepping, so there is no click or zipper noise. The level of the editor is saved only with *Save*.
 
