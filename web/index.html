@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0e1116">
+<meta name="theme-color" content="#09090b">
 <title>MXL Audio Player</title>
 <script>window.MXL_PAGE=null;</script>
 <script>
@@ -18,7 +18,7 @@
     h.setAttribute('data-theme', r); h.setAttribute('data-theme-pref', p);
     var cs = document.querySelector('meta[name=color-scheme]'), tc = document.querySelector('meta[name=theme-color]');
     if (cs) cs.setAttribute('content', p === 'auto' ? 'dark light' : p);
-    if (tc) tc.setAttribute('content', r === 'light' ? '#eceff4' : '#0e1116');
+    if (tc) tc.setAttribute('content', r === 'light' ? '#ffffff' : '#09090b');
     return r;
   }
   window.mxlTheme = { KEY: KEY, pref: pref, apply: apply };
@@ -54,7 +54,7 @@
   color-scheme:dark;
   /* Modern direction of audio/ui in the Zinc scale (Tailwind zinc): --edit is THE accent (focus, selection, active switch, fader fill); states: running green, standby amber, error/clip/delete red */
   --bg:#09090b; --panel:#18181b; --raised:#27272a; --raised2:#27272a; --line:#27272a; --line2:#52525b;
-  --text:#fafafa; --dim:#a1a1aa; --faint:#8b8b94;
+  --text:#fafafa; --dim:#a1a1aa; --faint:#93939b;
   --edit:#6aa5ff; --show:#e9a63a; --show-text:#e9a63a; --run:#3fbf8a; --standby:#e9a63a; --danger:#ff4a3d; --warn:#e9a63a;
   --mono:ui-monospace,"SF Mono","Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
@@ -62,7 +62,7 @@
   --mode:var(--edit);
   /* surfaces */
   --inset:#111113; --cues-bg:#111113; --panel2:#0f0f11; --hover:#323237; --active:#3f3f46;
-  --scrim:rgba(5,7,10,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#27272a; --toast-err-bg:#2d1b1c;
+  --scrim:rgba(9,9,11,.66); --shadow:rgba(0,0,0,.6); --toast-bg:#27272a; --toast-err-bg:#2d1b1c;
   --veil:rgba(9,9,11,.88);
   /* accent buttons */
   --pri:#fafafa; --pri-line:#fafafa; --pri-fg:#18181b;   /* shadcn Zinc: the main button is monochrome */
@@ -77,7 +77,7 @@
   --show-head:#2a2414; --show-on:#1b1304;
   --learn-bg:#3b2f0a; --learn-line:#8a6d1a; --learn-fg:#ffd666;
   /* pads */
-  --tile:#27272a; --tile-miss-a:#2a2a2d; --tile-miss-b:#212124; --tile-miss-fg:#a2a8b3; --tile-miss-line:#5a616d; --tile-reason:#ffcf8a;
+  --tile:#27272a; --tile-miss-a:#2a2a2d; --tile-miss-b:#212124; --tile-miss-fg:#a1a1aa; --tile-miss-line:#52525b; --tile-reason:#ffcf8a;
   --pos-a:#1e5d46; --pos-b:#2f9a72;
   /* meters */
   --mt-mask:var(--audio-groove); --mt-pk:var(--audio-readout); --mt-grid:rgba(0,0,0,.45); --mt-green:var(--audio-level); --mt-yellow:var(--audio-warn); --mt-red:var(--audio-clip);
@@ -99,10 +99,10 @@
 html[data-theme=light]{
   color-scheme:light;
   --bg:#ffffff; --panel:#fafafa; --raised:#f4f4f5; --raised2:#e4e4e7; --line:#e4e4e7; --line2:#a1a1aa;
-  --text:#09090b; --dim:#52525b; --faint:#71717a;
+  --text:#09090b; --dim:#52525b; --faint:#62626a;
   --edit:#1f5fd0; --show:#d98a00; --show-text:#8a5300; --run:#0b7d52; --standby:#9c5c00; --danger:#c4281f; --warn:#9c5c00;
   --inset:#f4f4f5; --cues-bg:#fafafa; --panel2:#f4f4f5; --hover:#e4e4e7; --active:#d4d4d8;
-  --scrim:rgba(20,28,40,.45); --shadow:rgba(20,30,50,.28); --toast-bg:#ffffff; --toast-err-bg:#fdeceb;
+  --scrim:rgba(9,9,11,.4); --shadow:rgba(9,9,11,.2); --toast-bg:#ffffff; --toast-err-bg:#fdeceb;
   --veil:rgba(255,255,255,.9);
   --pri:#18181b; --pri-line:#18181b; --pri-fg:#fafafa;
   --go:#137a50; --go-line:#0b5e3c; --go-hover:#0f6a45; --go-active:#0b5a3a;
@@ -114,7 +114,7 @@ html[data-theme=light]{
   --badge-run:#d5f1e3; --badge-pause:#fdebc4; --run-line:#6bbf9a;
   --show-head:#ffe9b8; --show-on:#1b1304;
   --learn-bg:#fff0c2; --learn-line:#c99a1d; --learn-fg:#6b4300;
-  --tile:#e4e4e7; --tile-miss-a:#ececee; --tile-miss-b:#e0e0e3; --tile-miss-fg:#515a68; --tile-miss-line:#98a0ad; --tile-reason:#7a4a00;
+  --tile:#e4e4e7; --tile-miss-a:#ececee; --tile-miss-b:#e0e0e3; --tile-miss-fg:#52525b; --tile-miss-line:#a1a1aa; --tile-reason:#7a4a00;
   --pos-a:#b4e6cf; --pos-b:#84d3ae;
   --mt-grid:rgba(255,255,255,.7);
   --audio-groove:#f4f4f5; --audio-readout:#09090b; --audio-level:#3f8a1a; --audio-warn:#d9b21c; --audio-clip:#d0372f;
@@ -209,7 +209,7 @@ button[data-act=mon] .mt:empty{display:none}
 .toolbar #btnAddPlayer .bl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
 #btnLtcMute{flex-direction:column;gap:0;line-height:1.1;font-weight:700;letter-spacing:.06em}
 #btnLtcMute small{font-size:10px;font-weight:500;letter-spacing:.04em}
-#btnLtcMute[aria-pressed=true]{background:#d3342b;border-color:#ff7a70;color:#fff}
+#btnLtcMute[aria-pressed=true]{background:var(--danger);border-color:var(--danger);color:var(--bg)}
 #btnLtcMute[hidden]{display:none}
 /* system load (side bar only): CPU and RAM of the container, load of the audio thread */
 #sysload{display:none;flex-direction:column;gap:6px;padding:6px 4px 2px;border-top:1px solid var(--line);font:10px/1.1 var(--mono);color:var(--dim)}
@@ -274,14 +274,14 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .chead{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .edit .chead{cursor:grab}
 .card.pdrag{opacity:.45}
-.card.pdrop-before{box-shadow:-4px 0 0 0 var(--accent,#4c8dff)}
-.card.pdrop-after{box-shadow:4px 0 0 0 var(--accent,#4c8dff)}
-.fixedgrid .card.pdrop-before,.fixedgrid .card.pdrop-after{outline:2px dashed var(--accent,#4c8dff)}
+.card.pdrop-before{box-shadow:-4px 0 0 0 var(--edit)}
+.card.pdrop-after{box-shadow:4px 0 0 0 var(--edit)}
+.fixedgrid .card.pdrop-before,.fixedgrid .card.pdrop-after{outline:2px dashed var(--edit)}
 .chead h3{margin:0;font-size:17px;font-weight:650;flex:1 1 140px;min-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge{font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:3px 8px;border-radius:99px;background:var(--raised2);color:var(--dim)}
 .badge.playing{background:var(--badge-run);color:var(--run)}
 .badge.paused{background:var(--badge-pause);color:var(--warn)}
-.badge.missing{background:#d3342b;color:#fff}
+.badge.missing{background:var(--danger);color:var(--bg)}
 /* stream player */
 .card.st .sbody{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;justify-content:center}
 .card.st .srow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -289,7 +289,7 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card.st .srow>label.wide{flex:3 1 260px}
 .card.st .splay{font-size:18px;padding:12px 28px;min-width:140px}
 .card.st .sstat{font-size:15px;font-weight:600}
-.card.st .sstat.bad{color:#d3342b}
+.card.st .sstat.bad{color:var(--danger-text)}
 .card.st .sinfo{font-size:12px;color:var(--dim)}
 .card.st .sfill{height:6px;background:var(--raised2);border-radius:3px;overflow:hidden;flex:1 1 120px}
 .card.st .sfill>i{display:block;height:100%;width:0;background:var(--run);transition:width .2s}
@@ -299,7 +299,7 @@ main{flex:1;overflow:auto;min-width:0;padding:14px max(16px,env(safe-area-inset-
 .card.st .slvl{flex:2 1 200px;display:flex;gap:8px;align-items:center}
 .card.st .slvl input{flex:1;min-width:60px}
 .card.st .slvl>span{white-space:nowrap}
-.card.st.missing{border-color:#d3342b}
+.card.st.missing{border-color:var(--danger)}
 .cmain{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
 .cmain{container-type:inline-size}
 /* A narrow card: the timecode field goes below GO and the clock instead of running into the digits */
@@ -710,8 +710,8 @@ body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:d
 /* switch (checkboxes with role=switch) */
 .editor input[type=checkbox][role=switch]{appearance:none;-webkit-appearance:none;width:34px!important;height:20px!important;border-radius:10px;background:var(--raised2);border:1px solid var(--line2);position:relative;margin:0;cursor:pointer;flex:0 0 auto;transition:background .12s}
 .editor input[type=checkbox][role=switch]::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:transform .12s,background .12s}
-.editor input[type=checkbox][role=switch]:checked{background:var(--pri);border-color:var(--pri-line)}
-.editor input[type=checkbox][role=switch]:checked::after{transform:translateX(14px);background:#fff}
+.editor input[type=checkbox][role=switch]:checked{background:color-mix(in srgb,var(--edit) 40%,var(--raised2));border-color:var(--edit)}
+.editor input[type=checkbox][role=switch]:checked::after{transform:translateX(14px);background:var(--edit)}
 .editor label.chk{display:inline-flex;align-items:center;gap:8px}
 /* segmented groups in the toolbar, toggle buttons with a LED */
 .editor .edtools .grp:not(.edright){gap:0}
@@ -722,7 +722,7 @@ body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:d
 .editor .edtools .grp:not(.edright)>button:focus-visible{position:relative;z-index:1}
 .editor .edtools button[aria-pressed]{display:inline-flex;align-items:center;gap:7px}
 .editor .edtools button[aria-pressed]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--aui-led-off);flex:0 0 auto}
-.editor .edtools button[aria-pressed=true]{background:var(--pri);border-color:var(--pri-line);color:var(--pri-fg)}
+.editor .edtools button[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
 .editor .edtools button[aria-pressed=true]::before{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
 /* fades row as fields */
 .editor .edfade{background:var(--cues-bg);border-radius:var(--aui-r)}
@@ -829,7 +829,7 @@ body.edit .tile.has .tinfo{padding-right:86px}
 .tile.empty .tadd{min-height:40px;font-size:13px;color:var(--dim)}
 body.show .tile.empty{opacity:.28;pointer-events:none;border-style:dotted}
 body.show .tile.empty>*{display:none}
-.tile.drop{outline:3px dashed var(--edit);outline-offset:-6px;background-color:rgba(110,168,220,.18)}
+.tile.drop{outline:3px dashed var(--edit);outline-offset:-6px;background-color:color-mix(in srgb,var(--edit) 18%,transparent)}
 .cw-exit,.cw-stop{display:none}
 .card.cw.full .pmenu [data-cw=full],.card.cw.full .pmenu [data-cw=full]+hr{display:none}
 .card.cw.full .cw-exit,.card.cw.full .cw-stop{display:inline-flex}
@@ -960,7 +960,7 @@ body.fixedgrid .pos{min-height:0}
 @media (max-width:1100px){#btnPin{display:none}}
 .libhead .lh{display:flex;align-items:center;justify-content:space-between}
 #btnPin{min-height:30px;padding:0 10px;font-size:12px}
-#btnPin[aria-pressed=true]{background:var(--pri);color:var(--pri-fg)}
+#btnPin[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
 /* meters: one frame per player, tinted with the player's colour */
 .mframe{display:flex;flex-direction:column;gap:4px;flex:none;padding:5px 10px 4px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pc,var(--line)) 60%,transparent);background:color-mix(in srgb,var(--pc,var(--faint)) 14%,var(--panel))}
 .mframe>.mfh{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:color-mix(in srgb,var(--pc,var(--dim)) 70%,var(--text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -1067,7 +1067,7 @@ button.tgl.on{background:var(--ok-soft);border-color:var(--run);color:var(--ok-s
 body.show button.tgl.lock{opacity:.6}
 body.show button.tgl.lock.on{opacity:1}
 button[data-act=mon].on,#btnMonAll[aria-pressed=true]{background:var(--ok-soft);border-color:var(--run);color:var(--ok-soft-text)}
-button.lm.on{background:#d3342b;border-color:#ff7a70;color:#fff;font-weight:600}
+button.lm.on{background:var(--danger);border-color:var(--danger);color:var(--bg);font-weight:600}
 .chead .badge{white-space:nowrap;flex:0 0 auto}
 .badge.viewers{background:var(--badge-pause);color:var(--fg);padding-inline:6px}
 .card.livemuted{outline:2px solid var(--danger)}
@@ -3526,7 +3526,7 @@ host.addEventListener('drop', async e => {
  *   - Show mode: pressing a tile starts the pad (pointerdown, not on release), settings are locked.
  *     Edit mode: a tap opens the settings, the small play button on the tile test-plays.
  * ===================================================================== */
-const DEF_TILE = '#232b36';
+const DEF_TILE = '#27272a';
 const PAD_COLORS = ['#2a9d8f', '#3b6a97', '#7a4fa3', '#b5483f', '#c98a1b', '#4f8a3c', '#a8456f', '#58606e'];
 const cwUi = { bank: {}, full: null };          // selected bank per player (local to this browser), fullscreen player id
 const MODE_NAME = { oneshot: 'One-Shot', loop: 'Loop', gate: 'Gate (while held)', toggle: 'Toggle' };
