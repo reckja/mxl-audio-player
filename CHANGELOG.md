@@ -10,6 +10,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Changed
 
+- **Screenshots updated** (main view dark and light, cue popup, own pages of a cue list and a cartwall) to the new look; the other pictures in `docs/screenshots` still show the old one.
 - **Envelope editor look and fine control.** Round point handles and curve in the accent colour; dragging a point with **Shift** moves it at a quarter of the speed, **Ctrl/Cmd** switches off the rounding of the level. Data and show file unchanged.
 - **Zinc palette and a calm blue accent.** Both themes use the Tailwind Zinc scale (white and zinc-50 in light, zinc-950 and zinc-900 in dark), the main button is monochrome, the single accent is blue (`--edit`: focus, selection, active switch, fader fill) so it never clashes with the states (running green, standby amber, error red). The light and dark switch fades in 120 ms. Dialogs and popups use the same flat look (10 px corners, smaller titles). Look only.
 - **Main view in the Modern look.** GO in the signal colour, the big clock and timecode as an LCD box, the transport as one segmented row, a flat position bar, neutral cards and meter frames (no colour per player; the running card shows the signal colour). Look only.
