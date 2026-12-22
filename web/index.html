@@ -549,7 +549,11 @@ body.show .lgrip{visibility:hidden}
 }
 /* routing: channel list and matrix */
 .rtlist{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;background:var(--bg)}
-.rthead{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.rthead{display:flex;align-items:center;gap:6px;width:100%;padding:0;border:0;background:none;font:inherit;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);cursor:pointer;text-align:left}
+.rthead:hover{color:var(--text)}
+.rthead .i{width:14px;height:14px;transition:transform .12s}
+.rtlist.closed .rthead .i{transform:rotate(-90deg)}
+.rtlist.closed .rtrow{display:none}
 .rtrow{display:grid;grid-template-columns:90px minmax(120px,1fr) minmax(0,2fr);gap:10px;align-items:center;padding:3px 0;border-top:1px solid var(--line)}
 .rtrow:first-of-type{border-top:0}
 .rtname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -599,7 +603,7 @@ body.show .lgrip{visibility:hidden}
 
 .cuewrap.dragging{opacity:.4}
 .chev svg{transition:transform .15s}
-.open .chev svg{transform:rotate(180deg)}
+.open .chev svg,.chev.open svg{transform:rotate(180deg)}
 .panel{background:var(--panel2);padding:10px 12px 12px 12px;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line)}
 .panel .phead{display:flex;gap:8px;align-items:center}
 .panel .phead label{flex:1;display:flex;gap:8px;align-items:center;color:var(--dim);font-size:12px}
@@ -2337,7 +2341,8 @@ document.addEventListener('keydown', e => {
 });
 
 function openPop(pid, i, j) {
-  ui.pop = { pid, i, j: j || 0 };
+  if (j == null) { const c = (player(pid) || {}).cues; j = c && c[i] && c[i].layers.length === 1 ? 0 : -1; }   // one layer: open it; several: all folded
+  ui.pop = { pid, i, j };
   renderPop();
   const el = popEl();
   el.hidden = false;
@@ -2372,7 +2377,7 @@ function renderPop() {
   const u = ui.pop, p = u && player(u.pid), cue = p && p.cues[u.i];
   if (!cue) return closePop();
   const el = popEl(), body = $('.lpbody', el), scroll = body.scrollTop;
-  u.j = Math.max(0, Math.min(u.j, cue.layers.length - 1));
+  u.j = Math.max(-1, Math.min(u.j, cue.layers.length - 1));   // -1: all layers folded
   el.dataset.pid = p.id;
   $('.lpdlg', el).dataset.i = u.i;
   $('#lpTitle', el).innerHTML = `<span>Cue</span> ${u.i + 1} · <span translate="no">${esc(cue.name)}</span>`;
@@ -2431,7 +2436,6 @@ function startInlineEd(slot, p, u) {
     const el = $(`.lpop .lpl[data-l="${u.j}"] [data-f=offset]`);
     if (el && document.activeElement !== el && el.value !== String(v)) el.value = v;
   };
-  host.onRange = o => paintMW(u, ed.j, o);      // the hint in the layer row follows the editor's working copy
   openLayerEditor({ kind: 'cue', pid: p.id, i: u.i, j: u.j }, host).then(() => {
     if (u.ed === ed) { u.ed = null; if (ui.pop === u) renderPop(); }
   });
@@ -2496,13 +2500,13 @@ function lpLayerHtml(p, l, j, big, inl) {
       ${fieldsHtml}
       <span class="lbtns"><button class="mute" data-act="mute" title="Mute this layer">Mute</button>
       <button class="icon lock danger" data-act="dellayer" title="Remove layer">${ic('x')}</button>
-      ${big ? '' : `<button class="chev" data-act="lpsel" title="Edit this layer">${ic('chev')}</button>`}</span>
+      <button class="chev${big ? ' open' : ''}" data-act="lpsel" aria-expanded="${!!big}" title="${big ? 'Fold this layer' : 'Edit this layer'}">${ic('chev')}</button></span>
     </div>`;
   const more = big ? `<div class="lpbig">
 ${l.routing && f ? rtListHtml(p, l, f) : ''}
       ${inl ? '<div class="lped-slot"></div>' : `<div class="wfrow"><canvas class="wfthumb bigwf" data-act="editlayer" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
     </div>` : ``;
-  const cueNow = ui.pop && p.cues[ui.pop.i], mwH = mwHtml(cueNow ? masterOver(cueNow, j, ownRange(l)) : null);
+  const cueNow = ui.pop && p.cues[ui.pop.i], mwH = inl ? '' : mwHtml(cueNow ? masterOver(cueNow, j, ownRange(l)) : null);   // with the editor open the hint is in the editor only
   return `<div class="layer lpl ${big ? 'big' : 'slim'}" data-l="${j}">${row}<div class="lmw" data-lmw role="status"${mwH ? '' : ' hidden'}>${mwH}</div>${more}</div>`;
 }
 
@@ -2512,6 +2516,10 @@ const fcName = (f, k) => `${k + 1} · ${(f.tracks && f.tracks[k]) || (channelNam
 const ocName = (o, c) => (channelNames(o.channels) || [])[c] || String(c + 1);
 const cellKey = c => c.file_ch + '|' + c.output + '|' + c.out_ch;
 const clampDb = v => Math.max(-120, Math.min(24, Math.round(v * 10) / 10));
+
+/** The channel list can be folded; the choice is kept in this browser. */
+let rtFolded = false;
+try { rtFolded = localStorage.getItem('mxl-rtfold') === '1'; } catch (e) { /* private mode */ }
 
 /** One row per file channel: waveform strip, the targets (output and channel, level) and a dropdown to add one. */
 function rtListHtml(p, l, f) {
@@ -2531,7 +2539,7 @@ function rtListHtml(p, l, f) {
       <canvas class="wfthumb rtstrip" data-fc="${k}" data-file="${esc(l.file)}" aria-hidden="true"></canvas>
       <div class="rtcells">${chips || '<span class="ltag">not routed</span>'}<select class="lock rtadd" data-f="rtadd" title="Add a target for this file channel">${opts}</select></div></div>`;
   }
-  return `<div class="rtlist"><div class="rthead">Channel routing</div>${rows}</div>`;
+  return `<div class="rtlist${rtFolded ? ' closed' : ''}"><button type="button" class="rthead" data-act="rtfold" aria-expanded="${!rtFolded}" title="Show or hide the channel list"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>Channel routing</button>${rows}</div>`;
 }
 
 const mutLayer = (p, i, j, fn) => editCues(p.id, cues => fn(cues[i].layers[j], cues[i]));
@@ -2906,8 +2914,15 @@ async function onPlayerClick(e) {
     case 'stopcue': e.stopPropagation(); return done(call('POST', `${base}/cues/${i}/stop`));
     case 'playcue': e.stopPropagation(); return done(call('POST', base + '/play', { cue: i }));
     case 'select': if (e.target.closest('button')) return; return done(call('POST', base + '/select', { cue: i }));
-    case 'expand': e.stopPropagation(); if (!isEdit()) return; return openPop(p.id, i, 0);
+    case 'expand': e.stopPropagation(); if (!isEdit()) return; return openPop(p.id, i);
     case 'lpclose': return popConfirmLeave().then(ok => { if (ok) closePop(); });
+    case 'rtfold': {
+      const box = btn.closest('.rtlist');
+      rtFolded = !box.classList.contains('closed');
+      document.querySelectorAll('.rtlist').forEach(b => { b.classList.toggle('closed', rtFolded); const h = b.querySelector('.rthead'); if (h) h.setAttribute('aria-expanded', String(!rtFolded)); });
+      try { localStorage.setItem('mxl-rtfold', rtFolded ? '1' : '0'); } catch (err) { /* private mode */ }
+      return;
+    }
     case 'rtenable': return routingEnable(p, i, +btn.closest('.layer').dataset.l);
     case 'rtclear': { const j = +btn.closest('.layer').dataset.l; return mutLayer(p, i, j, ly => { delete ly.routing; }); }
     case 'rtmatrix': return routeMatrix(p.id, i, +btn.closest('.layer').dataset.l);
@@ -2917,7 +2932,7 @@ async function onPlayerClick(e) {
       return mutLayer(p, i, j, ly => { ly.routing = ly.routing.filter(c => !(c.file_ch === fc && c.output === chip.dataset.o && c.out_ch === +chip.dataset.c)); fixMain(ly); });
     }
     case 'lmout': return setOutToMaster(p, i, +btn.closest('.layer').dataset.l);
-    case 'lpsel': { const j = +btn.closest('.layer').dataset.l; if (ui.pop && ui.pop.j !== j) popConfirmLeave().then(ok => { if (ok && ui.pop) { ui.pop.j = j; renderPop(); } }); return; }
+    case 'lpsel': { const j0 = +btn.closest('.layer').dataset.l; if (ui.pop) popConfirmLeave().then(ok => { if (ok && ui.pop) { ui.pop.j = ui.pop.j === j0 ? -1 : j0; renderPop(); } }); return; }   // click on the open layer folds it
     case 'pmenu': { const pm = btn.closest('.pm'), open = pm.querySelector('.pmenu').hidden; closePMenus(); if (open) openPMenu(pm, e.detail === 0); return; }
     case 'mon': return Mon.toggle(p.id);
     case 'panset': return panModeDialog(p.id);
@@ -2959,7 +2974,7 @@ async function onPlayerClick(e) {
       const j = +btn.closest('.layer').dataset.l;
       if (p.cues[i].layers.length < 2) { toast('A cue needs at least one layer. To remove the whole cue use «Delete cue».', 'err'); return; }
       if (!armedDelete(btn, `dellayer:${p.id}:${i}:${j}`)) return;
-      if (ui.pop) ui.pop.j = Math.max(0, Math.min(j < ui.pop.j ? ui.pop.j - 1 : ui.pop.j, p.cues[i].layers.length - 2));
+      if (ui.pop && ui.pop.j >= 0) ui.pop.j = Math.max(0, Math.min(j < ui.pop.j ? ui.pop.j - 1 : ui.pop.j, p.cues[i].layers.length - 2));
       return editCues(p.id, cues => { cues[i].layers.splice(j, 1); });
     }
     case 'editlayer': {
@@ -6760,6 +6775,8 @@ const DE = {
   "Matrix …": "Matrix …",
   "Clear routing": "Routing löschen",
   "Channel routing": "Kanal-Routing",
+  "Fold this layer": "Layer zuklappen",
+  "Show or hide the channel list": "Kanalliste ein- oder ausblenden",
   "+ Target": "+ Ziel",
   "not routed": "nicht geroutet",
   "Add a target for this file channel": "Ein Ziel für diesen Dateikanal hinzufügen",
