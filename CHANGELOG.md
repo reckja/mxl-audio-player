@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-22
+
 ### Added
 
 - **Delete needs a second press.** In the cue popup, «Delete cue» and the layer's delete button turn red with «Press again» (German «Nochmal drücken») after the first press, like in the audio mixer. The second press within 3 s deletes; time, leaving the button, another click or Esc take it back. Works with two taps and with Enter/Space twice, and is announced to screen readers. Dialogs that already ask (player, bank, file, log) are unchanged.
