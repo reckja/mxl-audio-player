@@ -65,6 +65,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/preview/{session}/resume", post(preview_resume))
         .route("/preview/{session}/seek", post(preview_seek))
         .route("/preview/{session}/gain", put(preview_gain))
+        .route("/preview/{session}/range", put(preview_range))
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
@@ -1367,9 +1368,21 @@ struct PreviewBody {
     /// The browser session (random, kept in the browser): one stream each.
     session: String,
     file: String,
+    gain: Option<f32>,
+    #[serde(flatten)]
+    range: PreviewRange,
+    /// Listen to one channel (0-based) on both ears instead of the downmix.
+    channel: Option<usize>,
+    /// Start this many frames into the range.
+    #[serde(default)]
+    offset: usize,
+}
+
+/// The part of a file that is played, with its fades and level curve.
+#[derive(Deserialize)]
+struct PreviewRange {
     in_frame: Option<usize>,
     out_frame: Option<usize>,
-    gain: Option<f32>,
     #[serde(default)]
     fade_in_ms: u32,
     #[serde(default)]
@@ -1379,11 +1392,43 @@ struct PreviewBody {
     /// Gain envelope of the layer (same points as `env` of a layer): the preview follows it.
     #[serde(default)]
     env: Vec<crate::session::EnvKey>,
-    /// Listen to one channel (0-based) on both ears instead of the downmix.
-    channel: Option<usize>,
-    /// Start this many frames into the range.
-    #[serde(default)]
-    offset: usize,
+    /// Repeat this part of the range (absent: play to the end of the range once).
+    #[serde(rename = "loop")]
+    lp: Option<PreviewLoop>,
+}
+
+/// Frames of the file.
+#[derive(Deserialize)]
+struct PreviewLoop {
+    from: usize,
+    to: usize,
+}
+
+impl PreviewRange {
+    /// Checked; without `out_frame` the range ends with the file (`frames` long).
+    fn check(&self, frames: usize) -> Result<crate::preview::Range, Error> {
+        if self.fade_in_ms > crate::session::MAX_FADE_MS
+            || self.fade_out_ms > crate::session::MAX_FADE_MS
+        {
+            return Err(Error::Invalid("fades are at most 10000 ms".into()));
+        }
+        let (a, z) = (self.in_frame.unwrap_or(0), self.out_frame.unwrap_or(frames));
+        if a >= z || z > frames {
+            return Err(Error::Invalid(format!(
+                "range {a}..{z} does not fit {frames} frames"
+            )));
+        }
+        crate::session::Session::check_env(&self.env, z - a)?;
+        Ok(crate::preview::Range {
+            in_frame: a,
+            out_frame: z,
+            fade_in: self.fade_in_ms * 48,
+            fade_out: self.fade_out_ms * 48,
+            curve: self.curve,
+            env: self.env.iter().map(|k| (k.frame, k.db)).collect(),
+            lp: self.lp.as_ref().map(|l| (l.from, l.to)),
+        })
+    }
 }
 
 /// Start (or restart) the preview of a browser session. Allowed in show mode: the
@@ -1401,30 +1446,21 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
     if !gain.is_finite() || !(0.0..=16.0).contains(&gain) {
         return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()).into());
     }
-    if b.fade_in_ms > crate::session::MAX_FADE_MS || b.fade_out_ms > crate::session::MAX_FADE_MS {
-        return Err(Error::Invalid("fades are at most 10000 ms".into()).into());
-    }
-    let (a, z) = (b.in_frame.unwrap_or(0), b.out_frame.unwrap_or(clip.frames));
-    if a >= z || z > clip.frames {
-        return Err(Error::Invalid(format!(
-            "range {a}..{z} does not fit {} frames",
-            clip.frames
-        ))
-        .into());
-    }
-    crate::session::Session::check_env(&b.env, z - a)?;
-    let spec = crate::preview::PreviewSpec {
+    let r = b.range.check(clip.frames)?;
+    let mut spec = crate::preview::PreviewSpec {
         clip,
-        in_frame: a,
-        out_frame: z,
+        in_frame: r.in_frame,
+        out_frame: r.out_frame,
         gain,
-        fade_in: b.fade_in_ms * 48,
-        fade_out: b.fade_out_ms * 48,
-        curve: b.curve,
-        env: b.env.iter().map(|k| (k.frame, k.db)).collect(),
+        fade_in: r.fade_in,
+        fade_out: r.fade_out,
+        curve: r.curve,
+        env: r.env,
         channel: b.channel,
         offset: b.offset,
+        lp: None,
     };
+    spec.set_loop(r.lp)?;
     let endpoint = app.previews.start(&b.session, spec)?;
     Ok(Json(serde_json::to_value(endpoint).unwrap_or_default()))
 }
@@ -1807,6 +1843,17 @@ async fn preview_gain(
     Json(b): Json<PreviewGainBody>,
 ) -> Reply {
     app.previews.set_gain(&session, b.gain)?;
+    ok()
+}
+
+/// Change range, fades, level curve and loop of a running preview (the editor's handles move).
+async fn preview_range(
+    State(app): Shared,
+    Path(session): Path<String>,
+    Json(b): Json<PreviewRange>,
+) -> Reply {
+    let frames = app.previews.file_frames(&session)?;
+    app.previews.set_range(&session, b.check(frames)?)?;
     ok()
 }
 
@@ -2629,7 +2676,7 @@ async fn openapi() -> Json<Value> {
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
-            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,channel,offset}; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
+            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,loop?,channel,offset}; loop {from,to} (frames of the file, inside the range) is played in a circle; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player and per output how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id], outputs?: [key]}; players follow the voices of a player, outputs the stereo downmix of an output as it goes out (several add up, a soft limiter keeps the sum below full scale); nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
@@ -2651,6 +2698,7 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/pause": { "post": op("Pause", false) },
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
+            "/api/v1/preview/{session}/range": { "put": op("Change a running preview {in_frame,out_frame,fade_in_ms,fade_out_ms,curve,env?,loop?}: it plays on from the same place of the file, with loop {from,to} in a circle, without loop to the end", true) },
             "/api/v1/preview/{session}/gain": { "put": op("Change the level of a running preview {gain} (linear 0 to 16, ramped)", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/export": { "post": op("Render one layer to a WAV file (24-bit or 32-bit float, 48 kHz): {file, in_frame?, out_frame?, fade_in_ms?, fade_out_ms?, curve?, channels?, env?, gain?, format: pcm24|f32, target: download|library, name?, overwrite?}. download answers with the file; library stores it (edit mode; not over a file that cues use). No routing or pan; the original is not changed", true) },
@@ -3656,8 +3704,35 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
+        // the loop: optional at the start, and changed while the preview runs
+        let start = json!({"session":"abc","file":"long.wav","in_frame":4800,"loop":{"from":9600,"to":19200}});
+        let (st, b) = call(&app, "POST", "/api/v1/preview", start, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let range = "/api/v1/preview/abc/range";
+        for (body, want) in [
+            (
+                json!({"in_frame":4800,"out_frame":48000,"fade_in_ms":10,"loop":{"from":4800,"to":48000}}),
+                StatusCode::OK,
+            ),
+            (json!({"out_frame":48000}), StatusCode::OK),
+            (
+                json!({"in_frame":4800,"loop":{"from":0,"to":9600}}),
+                StatusCode::BAD_REQUEST,
+            ),
+            (json!({"out_frame":240_001}), StatusCode::BAD_REQUEST),
+            (json!({"fade_in_ms":10_001}), StatusCode::BAD_REQUEST),
+        ] {
+            let (st, b) = call(&app, "PUT", range, body, None).await;
+            assert_eq!(st, want, "{b}");
+        }
+        let (st, b) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(b["length"], 48_000);
+        assert!(b["frame"].is_number(), "{b}");
         let (st, _) = call(&app, "DELETE", "/api/v1/preview/abc", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, "PUT", range, json!({}), None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
         let (st, _) = call(&app, "GET", "/api/v1/preview/abc", Value::Null, None).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
         for bad in [
@@ -3665,6 +3740,7 @@ pub(crate) mod tests {
             json!({"session":"abc","file":"../x.wav"}),
             json!({"session":"abc","file":"long.wav","in_frame":10,"out_frame":5}),
             json!({"session":"abc","file":"long.wav","gain":99.0}),
+            json!({"session":"abc","file":"long.wav","loop":{"from":5,"to":5}}),
             json!({"session":"abc","file":"long.wav","env":[{"frame":5,"db":0.0},{"frame":5,"db":-3.0}]}),
         ] {
             let (st, _) = call(&app, "POST", "/api/v1/preview", bad, None).await;

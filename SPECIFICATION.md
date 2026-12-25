@@ -97,9 +97,9 @@ Die Bearbeitung ist nicht destruktiv: Die Originaldatei bleibt unverändert, die
 - **Fade-in und Fade-out:** Länge und Kurvenform (linear, logarithmisch, S-Kurve)
 - **Pegel:** Gain in dB pro Clip und pro Layer
 - **Normalisieren:** Auf einen Ziel-Peak oder einen Ziel-LUFS-Wert, Vorschau des berechneten Gains vor dem Anwenden
-- **Vorhören** direkt im Editor, siehe „Vorhören im Browser“
+- **Vorhören** direkt im Editor, siehe „Vorhören im Browser“. Mit **Loop** wiederholt das Vorhören den markierten Teil (ohne Markierung In bis Out), auch während Ränder gezogen werden; der markierte Teil lässt sich als In und Out übernehmen. Das Markieren dient nur dem Hören und wird nicht gespeichert
 
-Später denkbar: Marker und Cue-Punkte in der Datei, Loop-Bereiche, Crossfade zwischen Clips.
+Später denkbar: Marker und Cue-Punkte in der Datei, gespeicherte Loop-Bereiche innerhalb von In und Out (Intro, dann Schleife), Crossfade zwischen Clips.
 
 ## Panning (Surround-Pan wie im Audio-Mixer)
 

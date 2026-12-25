@@ -53,7 +53,7 @@ Every player has its own web page for the person who operates only that player (
 
 ![Own page of a stream player on a phone](docs/screenshots/page-stream-phone.png)
 
-The waveform editor with the level curve (points on the line change the level over time; the file stays unchanged):
+The waveform editor with the level curve (points on the line change the level over time; the file stays unchanged; **Loop** repeats the marked part while you listen and move its edges):
 
 ![Waveform editor with a level curve](docs/screenshots/editor-level-curve.png)
 

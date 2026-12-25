@@ -723,6 +723,7 @@ body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:d
 .editor .edtools button[aria-pressed]{display:inline-flex;align-items:center;gap:7px}
 .editor .edtools button[aria-pressed]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--aui-led-off);flex:0 0 auto}
 .editor .edtools button[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
+.editor .edtools button.lpbtn::before{display:none}
 .editor .edtools button[aria-pressed=true]::before{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
 /* fades row as fields */
 .editor .edfade{background:var(--cues-bg);border-radius:var(--aui-r)}
@@ -737,7 +738,7 @@ body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:d
 .edtools .cur{color:var(--dim);font-size:13px;min-width:min(200px,100%)}
 .edwave{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:var(--radius);overflow:hidden;background:var(--cv-bg);position:relative}
 .edwave canvas{display:block;width:100%}
-.edwave .ruler{height:28px;background:var(--cv-ruler);border-bottom:1px solid var(--line)}
+.edwave .ruler{height:28px;touch-action:none;cursor:col-resize;background:var(--cv-ruler);border-bottom:1px solid var(--line)}
 .edwave .main{height:176px;touch-action:none;cursor:crosshair}
 .edwave .mini{height:44px;border-top:1px solid var(--line);touch-action:none;cursor:pointer;background:var(--cv-mini)}
 .edwave .busy{position:absolute;right:8px;top:34px;font-size:11px;color:var(--dim);pointer-events:none}
@@ -4692,7 +4693,7 @@ $('#btnDownmix').addEventListener('click', async () => {
 /* ---- Editor keys: the keys of the waveform editor, the same for every player; kept in this browser ---- */
 const EKEYS = (() => {
   const KEY = 'mxl-editor-keys';
-  const ACTIONS = [['play', 'Preview: play or stop at the cursor', 'Space'], ['zoomOut', 'Zoom out', 'Digit1'], ['zoomIn', 'Zoom in', 'Digit2'], ['marker', 'Set a marker at the cursor', 'KeyM']];
+  const ACTIONS = [['play', 'Preview: play or stop at the cursor', 'Space'], ['zoomOut', 'Zoom out', 'Digit1'], ['zoomIn', 'Zoom in', 'Digit2'], ['marker', 'Set a marker at the cursor', 'KeyM'], ['loop', 'Loop on or off', 'KeyL']];
   const NOT = /^(Escape|Tab|Enter|NumpadEnter|Backspace|Delete|Control|Shift|Alt|Meta|AltGraph|CapsLock|ContextMenu)/;
   let map = {};
   const load = () => {
@@ -4730,7 +4731,7 @@ const EKEYS = (() => {
 const PFL = (() => {
   const session = 'b' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
   let pc = null, audio = null, ka = 0, poll = 0, onState = () => {}, active = false;
-  const state = { playing: false, position: 0, length: 0, peak: 0, error: '' };
+  const state = { playing: false, position: 0, frame: null, length: 0, peak: 0, error: '' };
   const emit = () => onState({ ...state, active });
   /* How far the sound that arrives is behind the server position: the average time audio waits in the
    * receiver's jitter buffer plus half the round trip of the connection (both from getStats()), smoothed.
@@ -4780,22 +4781,23 @@ const PFL = (() => {
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     if (audio) { audio.srcObject = null; audio = null; }
   }
-  /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, channel, offset} */
+  /** spec: {file, in_frame, out_frame, gain, fade_in_ms, fade_out_ms, curve, env, loop: {from,to}, channel, offset} */
   async function start(spec) {
     gSent = gWant = spec.gain == null ? 1 : spec.gain; clearTimeout(gT); gT = 0;
-    teardown(); state.error = ''; state.playing = false; active = true; lat = 0; lastJb = null; emit();
+    clearTimeout(rT); rT = 0; rSent = rWant = null;
+    teardown(); state.error = ''; state.playing = false; active = true; lat = 0; lastJb = null; state.frame = null; state.length = 0; emit();
     try {
       const info = await api('GET', '/preview');
       if (info.builtin_mediamtx && !info.mediamtx_running) throw new Error('MediaMTX is not running');
       const ep = await api('POST', '/preview', { session, ...spec });
       await connect(whepUrl(ep));
-      state.playing = true; emit();
+      state.playing = true; emit(); sendRange();
       ka = setInterval(() => api('POST', `/preview/${session}/keepalive`).catch(() => {}), 5000);
       poll = setInterval(async () => {
         try {
           measure();
           const st = await api('GET', `/preview/${session}`);
-          state.position = st.position; state.length = st.length; state.peak = st.peak || 0; state.paused = !!st.paused; state.at = performance.now();
+          state.position = st.position; state.frame = st.frame == null ? null : st.frame; state.length = st.length; state.peak = st.peak || 0; state.paused = !!st.paused; state.at = performance.now();
           if (st.error) state.error = st.error;
           if (st.state !== 'playing' && !st.paused) { stop(false); return; }
           emit();
@@ -4812,8 +4814,17 @@ const PFL = (() => {
     const send = () => { gT = 0; if (gWant === gSent || !active) return; gSent = gWant; api('PUT', `/preview/${session}/gain`, { gain: gSent }).catch(() => {}); gT = setTimeout(() => { gT = 0; send(); }, 30); };
     send();
   }
+  /** Range, fades, curve and loop of the running preview: the server plays on from the same place. Same rhythm as the level. */
+  let rSent = null, rWant = null, rT = 0;
+  function sendRange() {
+    if (rT || !active || !state.playing || rWant == null || rWant === rSent) return;
+    rSent = rWant;
+    api('PUT', `/preview/${session}/range`, JSON.parse(rSent)).catch(() => {});
+    rT = setTimeout(() => { rT = 0; sendRange(); }, 60);
+  }
+  function setRange(range) { if (active) { rWant = JSON.stringify(range); sendRange(); } }
   async function stop(tellServer = true) {
-    gSent = gWant = null; clearTimeout(gT); gT = 0;
+    gSent = gWant = null; clearTimeout(gT); gT = 0; clearTimeout(rT); rT = 0; rSent = rWant = null;
     teardown(); active = false; state.playing = false; emit();
     if (tellServer) { try { await api('DELETE', `/preview/${session}`); } catch (e) { /* already gone */ } }
   }
@@ -4824,7 +4835,7 @@ const PFL = (() => {
   /** Estimated delay (ms), also when the compensation is off. */
   const estimate = () => { const o = override(); return o != null ? o : lat; };
   const latency = () => comp() ? estimate() : 0;
-  return { start, stop, setGain, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+  return { start, stop, setGain, setRange, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
@@ -5015,6 +5026,12 @@ function drawWave(cv, o) {
   const xi = X(o.inF), xo = X(o.outF);
   // the played range In..Out: a see-through accent area over the wave (audio/ui: selection bg-primary/15)
   { const a = Math.max(0, xi), b = Math.min(w, xo); if (b > a) { g.fillStyle = CC.sel; g.fillRect(a, 0, b - a, h); } }
+  // the marked part (loop, or what becomes In/Out): the same accent area once more, with thin edges
+  if (o.reg) {
+    const a = X(o.reg.a), b = X(o.reg.b), l = Math.max(0, a), z = Math.min(w, b);
+    if (z > l) { g.fillStyle = CC.sel; g.fillRect(l, 0, z - l, h); g.fillRect(l, 0, z - l, h); }
+    g.fillStyle = CC.edge; g.fillRect(Math.round(a), 0, 1, h); g.fillRect(Math.round(b) - 1, 0, 1, h);
+  }
   // fade shapes: the dimmed area above the line is the part of the level that is taken away
   const fade = (f0, f1, rising) => {
     if (f1 <= f0) return;
@@ -5148,7 +5165,7 @@ function fmtRuler(t, step) {
   return m + ':' + (whole - m * 60).toFixed(dec).padStart(dec ? dec + 3 : 2, '0');
 }
 /** The time ruler over the waveform: labels in m:ss (see fmtRuler), minor ticks between them. */
-function drawRuler(cv, from, to, marks) {
+function drawRuler(cv, from, to, marks, loop) {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -5165,6 +5182,11 @@ function drawRuler(cv, from, to, marks) {
     const x = Math.round((t - from / SR) * pps);
     g.fillStyle = CC.tick2; g.fillRect(x, h - 11, 1, 11);
     g.fillStyle = CC.lab; g.fillText(lab(t), x + 4, 3);
+  }
+  // the part that repeats: a bar on top of the ruler, in the accent while the loop is on
+  if (loop) {
+    const a = Math.max(0, (loop.a - from) / SR * pps), b = Math.min(w, (loop.b - from) / SR * pps);
+    if (b > a) { g.fillStyle = loop.on ? CC.edge : CC.tick2; g.fillRect(a, 0, Math.max(2, b - a), 3); }
   }
   // markers: a clear handle on the ruler (the fine line goes through the waveform below)
   if (marks) {
@@ -5235,6 +5257,7 @@ async function openLayerEditor(t, host) {
     fi: L0.fade_in_ms | 0, fo: L0.fade_out_ms | 0, curve: L0.curve || 'linear',
     db: clamp(gainToDb(L0.gain), -60, 12), gainTouched: false, mute: !!L0.mute, cursor: null,
     env: [], bal: [], cm: 'gain', envOn: false, off: L0.offset_ms | 0, mk: [],
+    loop: false, reg: null,                         // only for listening: the loop switch and the marked part {a, b} (file frames)
   };
   E.env = (L0.env || []).map(k => ({ f: E.inF + k.frame, db: k.db }));
   E.bal = (L0.balance || []).map(k => ({ f: E.inF + k.frame, db: k.pos }));       // the pan position is kept in `db` too
@@ -5272,6 +5295,17 @@ async function openLayerEditor(t, host) {
     return upd;
   };
 
+  /** What the loop repeats: the marked part, else In..Out. */
+  const loopPart = () => E.reg || { a: Math.round(E.inF), b: Math.round(E.outF) };
+  /** What the preview plays: In..Out with its fades and curve. A marked part that reaches outside of it is played plain. */
+  const playRange = () => {
+    const l = loopPart(), plain = E.loop && (l.a < Math.round(E.inF) || l.b > Math.round(E.outF));
+    const x = plain ? { in_frame: l.a, out_frame: l.b, curve: E.curve }
+      : { in_frame: Math.round(E.inF), out_frame: Math.round(E.outF), fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, env: collectUpd().env };
+    if (E.loop) x.loop = { from: l.a, to: l.b };
+    return x;
+  };
+
   const html = `
     <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtPrecise(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
     <div class="edinfo">
@@ -5292,19 +5326,19 @@ async function openLayerEditor(t, host) {
     </div>
     <div class="edtools">
       <div class="grp"><button id="edZo" class="icon" title="Zoom out" aria-label="Zoom out">−</button><button id="edZi" class="icon" title="Zoom in" aria-label="Zoom in">+</button>
-        <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the played range">Selection</button></div><span class="sep"></span>
-      <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button></div>
+        <button id="edAll" title="Show the whole file">All</button><button id="edSel" title="Show the marked part, or the played range">Selection</button></div><span class="sep"></span>
+      <div class="grp"><button id="edSetIn" disabled title="Set the in point to the cursor">Set In</button><button id="edSetOut" disabled title="Set the out point to the cursor">Set Out</button><button id="edUse" disabled title="Set In and Out to the marked part. Mark: drag on the time ruler, or Shift + drag on the waveform.">Selection to In/Out</button></div>
       <div class="grp"><button id="edSplit" disabled title="${t.kind === 'cue' ? 'Cut the layer at the cursor into two cues' : 'Only for cue-list players'}">Split</button><button id="edMk" disabled title="Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.">Marker</button></div><span class="sep"></span>
       <div class="grp"><button id="edEnv" aria-pressed="false" title="Edit the level over time: click to add a point, drag a point, double-click to delete it">Level curve</button><button id="edPanC" aria-pressed="false" title="Pan over time (stereo output): click to add a point, drag a point, double-click to delete it">Pan curve</button><button id="edEnvClr" title="Remove all points of the curve being edited" disabled>Clear curve</button></div>
       <span class="spacer"></span>
-      <div class="grp edright"><button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button> <span class="small mono" id="edPrevSt"></span>
+      <div class="grp edright"><button id="edPrev" title="Preview the range with fades and level (browser headphones, no output)">▶ Preview</button><button id="edLoop" class="lpbtn" aria-pressed="false" title="Loop the preview (key L): it repeats the marked part, or In to Out when nothing is marked. Mark: drag on the time ruler, or on the waveform while Loop is on. Only for listening, the cue is not changed.">${ic('loop')}Loop</button>
       <label class="chk" title="On: the playhead and the level are drawn behind the server position by the delay of the audio on its way to this browser, so they match what you hear. Off: they follow the plain server position (to hear the difference)."><input type="checkbox" id="edComp" role="switch"> Compensate delay <span class="small mono" id="edLat"></span></label>
       <button id="edExp" title="Render the range with its fades, level curve and level to a WAV file: download it or store it in the library. The original stays unchanged.">Export …</button></div>
     </div>
     <div class="lmw edperr" id="edPrevErr" role="alert" hidden></div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
-    <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as m:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as m:ss.mmm or seconds.">?</span></div>
+    <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="cur mono" id="edPrevSt"></span><span class="cur" id="edReg" hidden><span>Selection</span> <span class="mono"></span></span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.">?</span></div>
     <div class="edwarn" id="edWarn"></div>
     <details class="adv edadv" data-adv="ed-grid"><summary>Beat grid (for steady recorded music, not live music)</summary><div class="edbox gridbox">
       <div class="gridrow">
@@ -5352,8 +5386,10 @@ async function openLayerEditor(t, host) {
     if (!m.root.isConnected) return;
     if (!phSt) { if (ph != null) { ph = null; redraw(); } return; }
     const dt = phSt.paused ? 0 : ((performance.now() - phSt.at) - PFL.latency()) / 1000 * SR;   // what is heard is behind the server position
-    ph = clamp(E.inF + phSt.pos + dt, E.inF, E.outF);
-    if (ph < view.from || ph > view.to) { const sp = span(); setView(ph - sp * 0.1, ph - sp * 0.1 + sp); } else redraw();
+    const at = (phSt.frame == null ? E.inF + phSt.pos : phSt.frame) + dt;
+    if (E.loop) { const l = loopPart(), n = l.b - l.a; ph = l.a + (((at - l.a) % n) + n) % n; }   // also back over the jump: what is heard is a little behind
+    else ph = clamp(at, E.inF, E.outF);
+    if (!drag && !pinch && (ph < view.from || ph > view.to)) { const sp = span(); setView(ph - sp * 0.1, ph - sp * 0.1 + sp); } else redraw();
     phRaf = requestAnimationFrame(phTick);
   };
   const liveMeter = pk => {
@@ -5362,14 +5398,19 @@ async function openLayerEditor(t, host) {
   };
   R('edComp').checked = PFL.comp();
   R('edComp').onchange = () => { PFL.setComp(R('edComp').checked); peakQ.length = 0; };
+  const prevTime = st => {
+    if (!E.loop || st.frame == null) return `${fmtPrecise(st.position / SR)} / ${fmtPrecise(st.length / SR)}`;
+    const l = loopPart();
+    return `${fmtPrecise(clamp(st.frame - l.a, 0, l.b - l.a) / SR)} / ${fmtPrecise((l.b - l.a) / SR)}`;
+  };
   PFL.onstate = st => {
     if (!m.root.isConnected) return;
     { const l = PFL.estimate(); txt(R('edLat'), st.active && l > 0 ? `≈ ${Math.round(l)} ms` : ''); }
     R('edPrev').textContent = st.active ? '■ Stop' : '▶ Preview';
-    R('edPrevSt').textContent = st.error ? '' : st.active && st.length ? `${fmtPrecise(st.position / SR)} / ${fmtPrecise(st.length / SR)}` : st.active ? 'connecting …' : '';
+    R('edPrevSt').textContent = st.error ? '' : st.active && st.length ? prevTime(st) : st.active ? 'connecting …' : '';
     { const er = R('edPrevErr'); er.hidden = !st.error; er.textContent = st.error ? '⚠ ' + st.error : ''; }   // an error gets its own row, not the toolbar
     if (st.active && st.length && st.playing) {
-      phSt = { pos: st.position, at: st.at || performance.now(), paused: !!st.paused };
+      phSt = { pos: st.position, frame: st.frame, at: st.at || performance.now(), paused: !!st.paused };
       if (!phRaf) phRaf = requestAnimationFrame(phTick);
       // the peak belongs to the audio of the server at that time: show it when it is heard
       peakQ.push([performance.now() + PFL.latency(), st.peak || 0]);
@@ -5440,9 +5481,18 @@ async function openLayerEditor(t, host) {
     if (PFL.active) { PFL.stop(); return; }
     if (E.outF - E.inF < WF_MINLEN) { m.error('The range is empty: Out must come after In.'); return; }
     m.error('');
-    const off = E.cursor != null && E.cursor >= E.inF && E.cursor < E.outF ? Math.round(E.cursor - E.inF) : 0;
-    PFL.start({ file: L0.file, in_frame: Math.round(E.inF), out_frame: Math.round(E.outF), gain: E.db <= -60 ? 0 : dbToGain(E.db),
-      fade_in_ms: E.fi, fade_out_ms: E.fo, curve: E.curve, env: collectUpd().env, offset: off });
+    const x = playRange(), l = E.loop ? loopPart() : { a: x.in_frame, b: x.out_frame };
+    const at = E.cursor != null && E.cursor >= l.a && E.cursor < l.b ? Math.round(E.cursor) : l.a;
+    PFL.start({ file: L0.file, gain: E.db <= -60 ? 0 : dbToGain(E.db), ...x, offset: at - x.in_frame });
+  };
+  R('edLoop').onclick = () => {
+    E.loop = !E.loop;
+    if (!E.loop) PFL.setRange(playRange());       // a running preview plays on to Out
+    sync();
+  };
+  R('edUse').onclick = () => {
+    if (!E.reg) return;
+    E.inF = E.reg.a; E.outF = E.reg.b; E.reg = null; normMsg = ''; sync();
   };
   const wave = R('edWave'), mini = R('edMini'), ruler = R('edRuler');
   const W = () => wave.clientWidth || 800;
@@ -5456,10 +5506,10 @@ async function openLayerEditor(t, host) {
   const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); };
   function paint() {
     const env = detail && detail.from <= view.from && detail.to >= view.to ? detail : overall;
-    drawRuler(ruler, view.from, view.to, E.mk);
-    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null, grid: E.grid, markLabels: true, playhead: ph, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
+    drawRuler(ruler, view.from, view.to, E.mk, E.loop || E.reg ? { ...loopPart(), on: E.loop } : null);
+    drawWave(wave, { env, from: view.from, to: view.to, inF: E.inF, outF: E.outF, reg: E.reg, fiF: E.fi * 48, foF: E.fo * 48, curve: E.curve, handles: true, cursor: E.cursor, marks: E.mk, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null, grid: E.grid, markLabels: true, playhead: ph, gainKeys: E.env, panKeys: E.bal, spKeys: E.sp, envKeys: pts(), cm: E.cm, envOn: E.envOn, envSel: envSel });
     // minimap: whole file, range, visible window
-    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null });
+    drawWave(mini, { env: overall, from: 0, to: frames, inF: E.inF, outF: E.outF, reg: E.reg, fiF: 0, foF: 0, curve: 'linear', cursor: null, marks: E.mk, playhead: ph, master: mwW && mwW.pos >= 0 && mwW.pos <= frames ? mwW.pos : null });
     const g = mini.getContext('2d'), w = mini.clientWidth, h = mini.clientHeight;
     const a = view.from / frames * w, b = view.to / frames * w;
     g.fillStyle = CC.view; g.fillRect(a, 0, Math.max(2, b - a), h);   // the window shown, as audio/ui's scroll thumb (ink, not accent)
@@ -5500,7 +5550,7 @@ async function openLayerEditor(t, host) {
   R('edZi').onclick = () => zoomAt(2, centerX());
   R('edZo').onclick = () => zoomAt(0.5, centerX());
   R('edAll').onclick = () => setView(0, frames);
-  R('edSel').onclick = () => { const pad = Math.round((E.outF - E.inF) * 0.04); setView(E.inF - pad, E.outF + pad); };
+  R('edSel').onclick = () => { const l = loopPart(), pad = Math.round((l.b - l.a) * 0.04); setView(l.a - pad, l.b + pad); };
 
   /* ---- keeping the controls in step ---- */
   const setVal = (el, v) => { if (document.activeElement !== el && el.value !== String(v)) el.value = v; };
@@ -5520,6 +5570,12 @@ async function openLayerEditor(t, host) {
     if (typeof gridUi === 'function') gridUi();
     // the level acts on the running preview at once (not saved until Save)
     PFL.setGain(E.db <= -60 ? 0 : dbToGain(E.db));
+    // so does the loop: the handles can be dragged while it plays
+    if (E.loop) PFL.setRange(playRange());
+    R('edLoop').setAttribute('aria-pressed', String(E.loop));
+    R('edUse').disabled = !E.reg;
+    R('edReg').hidden = !E.reg;
+    if (E.reg) txt(R('edReg').lastElementChild, `${fmtPrecise(E.reg.a / SR)} – ${fmtPrecise(E.reg.b / SR)} (${fmtPrecise((E.reg.b - E.reg.a) / SR)})`);
     // level indicator: file peak plus gain
     const pk = peakDb(), gdb = E.db <= -60 ? -Infinity : E.db;
     let lv = null;
@@ -5656,6 +5712,10 @@ async function openLayerEditor(t, host) {
     if (hf(E.outF - E.fo * 48) && (E.fo > 0 || y < 30)) return 'fo';
     if (!E.envOn && y >= 18 && y <= 38 && mkNear(x, touch ? 14 : 7)) return 'mk';
     const di = Math.abs(x - xf(E.inF)), dO = Math.abs(x - xf(E.outF));
+    if (E.reg) {                                         // the edges of the marked part; In and Out win on the same place
+      const da = Math.abs(x - xf(E.reg.a)), db = Math.abs(x - xf(E.reg.b)), d = Math.min(da, db);
+      if (d <= tol && d < di && d < dO) return da < db || (da === db && x < xf(E.reg.a)) ? 'ra' : 'rb';
+    }
     if (di <= tol || dO <= tol) {
       if (di === dO) return x < xf(E.inF) ? 'in' : 'out';
       return di < dO ? 'in' : 'out';
@@ -5663,6 +5723,12 @@ async function openLayerEditor(t, host) {
     return null;
   };
   const posOf = e => { const r = wave.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  /** Mark the part between two places; marking switches the loop on. */
+  const setReg = (f0, f1) => {
+    let a = clamp(Math.round(Math.min(f0, f1)), 0, frames), b = clamp(Math.round(Math.max(f0, f1)), 0, frames);
+    if (b - a < WF_MINLEN) { b = Math.min(frames, a + WF_MINLEN); a = b - WF_MINLEN; }
+    E.reg = { a, b }; E.loop = true; sync();
+  };
   wave.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     wave.setPointerCapture(e.pointerId);
@@ -5675,8 +5741,11 @@ async function openLayerEditor(t, host) {
       drag = null;
       return;
     }
-    const what = hit(p.x, p.y, e.pointerType !== 'mouse');
+    const what = hit(p.x, p.y, e.pointerType !== 'mouse') || (E.loop || e.shiftKey ? 'reg' : null);
     drag = { what, id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false };
+    if (what === 'reg') drag.f0 = snapG(clamp(fx(p.x), 0, frames));
+    if (what === 'ra') drag.f0 = E.reg.b;                // the other edge stays
+    if (what === 'rb') drag.f0 = E.reg.a;
     if (what) normMsg = '';
     { const fs = what === 'fi' || what === 'fo'; if (fs !== fadeSel) { fadeSel = fs; sync(); } }
     if (what === 'mk') { drag.mk = mkNear(p.x, 30); drag.f0 = drag.mk.position; drag.fx0 = fx(p.x); }
@@ -5707,6 +5776,7 @@ async function openLayerEditor(t, host) {
     switch (drag.what) {
       case 'in': setIn(snapG(f)); sync(); break;
       case 'out': setOut(snapG(f)); sync(); break;
+      case 'reg': case 'ra': case 'rb': if (drag.moved) setReg(drag.f0, snapG(f)); break;
       case 'mk': {
         if (!drag.pmoved || !drag.mk) break;
         const d = (fx(p.x) - drag.fx0) * (e.shiftKey ? 0.1 : 1);
@@ -5746,10 +5816,12 @@ async function openLayerEditor(t, host) {
       if (drag.mkMoved) { E.mk.sort((a, b) => a.position - b.position); renderMk(); mkSave(); }
       else if (drag.mk) { E.cursor = drag.mk.position; sync(); }
     } else if (drag && drag.id === e.pointerId && drag.what === 'mk' && drag.mkMoved) { drag.mk.position = drag.f0; redraw(); }
-    if (drag && drag.id === e.pointerId && !drag.what && !drag.moved && e.type === 'pointerup') {
+    if (drag && drag.id === e.pointerId && (!drag.what || drag.what === 'reg') && !drag.moved && e.type === 'pointerup') {
       const f = clamp(Math.round(fx(p.x)), 0, frames);
       const mh = !E.envOn && p.y >= 18 && p.y <= 38 ? E.mk.find(k => Math.abs(xf(k.position) - p.x) < 7) : null;
+      if (E.reg && !E.envOn && (f < E.reg.a || f > E.reg.b)) E.reg = null;      // a click beside the marked part lets go of it
       if (mh) { E.cursor = mh.position; sync(); }
+      else if (drag.ruler) { E.cursor = snapG(f); sync(); }
       else if (E.envOn && f >= E.inF && f <= E.outF && pts().length < (E.cm === 'sp' ? spMax : 64) && !pts().some(k => Math.abs(k.f - f) < 48)) {
         const P = pts(), v = envDb(p.y), pt = { f, db: v };
         if (E.cm === 'sp') { const prev = [...P].reverse().find(k => k.f < f) || P[0]; pt.key = { ...(prev ? prev.key : PAN_KEY0), azimuth_deg: v }; }
@@ -5761,21 +5833,21 @@ async function openLayerEditor(t, host) {
     if (drag && drag.id === e.pointerId) drag = null;
   };
   wave.addEventListener('pointerup', up); wave.addEventListener('pointercancel', up);
-  /* markers on the ruler: hover shows the name and time, a drag moves the marker (same as in the waveform) */
+  /* the ruler: a drag marks the part to loop; on a marker it moves the marker (same as in the waveform), hover shows its name and time */
   ruler.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const k = mkNear(e.clientX - ruler.getBoundingClientRect().left, e.pointerType === 'mouse' ? 10 : 18);
-    if (!k) return;
     e.preventDefault();
     wave.setPointerCapture(e.pointerId);
     const p = posOf(e);
     ptrs.set(e.pointerId, p);
-    drag = { what: 'mk', id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false, mk: k, f0: k.position, fx0: fx(p.x) };
+    drag = { what: 'reg', ruler: true, id: e.pointerId, x0: p.x, y0: p.y, from0: view.from, moved: false, pmoved: false, f0: snapG(clamp(fx(p.x), 0, frames)) };
+    if (k) Object.assign(drag, { what: 'mk', mk: k, f0: k.position, fx0: fx(p.x) });
   });
   ruler.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse') return;
     const k = mkNear(e.clientX - ruler.getBoundingClientRect().left, 10);
-    ruler.title = k ? mkTitle(k) : ''; ruler.style.cursor = k ? 'grab' : '';
+    ruler.title = k ? mkTitle(k) : ''; ruler.style.cursor = k ? 'grab' : 'col-resize';
   });
   wave.addEventListener('wheel', e => {
     e.preventDefault();
@@ -5910,6 +5982,7 @@ async function openLayerEditor(t, host) {
     if (a === 'marker') { if (E.cursor != null) addMk(Math.round(E.cursor), true); }
     else if (a === 'zoomIn') R('edZi').click();
     else if (a === 'zoomOut') R('edZo').click();
+    else if (a === 'loop') R('edLoop').click();
     else if (a === 'play') {
       if (PFL.active) { if (ph != null) E.cursor = Math.round(ph); PFL.stop(); sync(); redraw(); }   // the cursor stays where it stopped
       else R('edPrev').click();
@@ -7201,7 +7274,7 @@ const DE = {
   "Delete this marker": "Diesen Marker löschen",
   "Name (optional)": "Name (optional)",
   "At most 64 markers per file": "Höchstens 64 Marker pro Datei",
-  "Drag In, Out and the fade handles (top); click on the area to place the cursor. Mouse wheel: zoom, Shift + wheel or drag: pan, two fingers: zoom. Times as m:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben, zwei Finger: zoomen. Zeiten als m:ss.mmm oder Sekunden.",
+  "Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Auf dem Zeitlineal ziehen oder Umschalt + Ziehen: Bereich markieren und loopen; ein Klick daneben entfernt ihn. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben (bei eingeschaltetem Loop markiert Ziehen), zwei Finger: zoomen. Zeiten als m:ss.mmm oder Sekunden.",
   "Drag a file from the library onto a pad. Tap a pad: settings.": "Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen.",
   "Drag to reorder": "Ziehen zum Sortieren",
   "Drop files here to upload": "Dateien zum Hochladen hier ablegen",
@@ -7430,6 +7503,10 @@ const DE = {
   "Search …": "Suchen …",
   "Selection": "Auswahl",
   "Set In": "In hier",
+  "Selection to In/Out": "Auswahl als In/Out übernehmen",
+  "Set In and Out to the marked part. Mark: drag on the time ruler, or Shift + drag on the waveform.": "In und Out auf den markierten Teil setzen. Markieren: auf dem Zeitlineal ziehen oder Umschalt + Ziehen auf der Wellenform.",
+  "Loop the preview (key L): it repeats the marked part, or In to Out when nothing is marked. Mark: drag on the time ruler, or on the waveform while Loop is on. Only for listening, the cue is not changed.": "Vorhören als Loop (Taste L): wiederholt den markierten Teil, ohne Markierung In bis Out. Markieren: auf dem Zeitlineal ziehen, bei eingeschaltetem Loop auch auf der Wellenform. Nur zum Hören, der Cue ändert sich nicht.",
+  "Loop on or off": "Loop ein oder aus",
   "Set Out": "Out hier",
   "Set the in point to the cursor": "In-Punkt auf den Cursor setzen",
   "Set the out point to the cursor": "Out-Punkt auf den Cursor setzen",
@@ -7442,7 +7519,7 @@ const DE = {
   "Show loaded": "Show geladen",
   "Show mode": "Show-Modus",
   "Show mode: structure locked": "Show-Modus: Struktur gesperrt",
-  "Show the played range": "Den gespielten Bereich zeigen",
+  "Show the marked part, or the played range": "Den markierten Teil zeigen, sonst den gespielten Bereich",
   "Show the whole file": "Die ganze Datei zeigen",
   "Shrink": "Verkleinern",
   "Shrink grid?": "Raster verkleinern?",

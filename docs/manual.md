@@ -123,6 +123,8 @@ The **waveform editor** sits in the big layer (not in Show mode). It never chang
 | --- | --- |
 | Fade handles | Fade-in and fade-out with a curve |
 | In, Out | Played range: click the time to type it, drag the borders, or *Set In* / *Set Out* at the cursor. The fade row appears when a fade is set or a fade handle is selected |
+| <img src="icons/c-loop.svg" width="14" height="14" alt=""> **Loop** (`L`) | Repeats the preview: the marked part, or In to Out when nothing is marked. **Mark a part:** drag on the time ruler, or Shift + drag on the waveform (a plain drag, also with one finger, while Loop is on). Marking switches Loop on; drag the edges to change the part, click beside it to remove it. In, Out and the edges can be moved while it plays. A part outside In..Out plays without fades and level curve. Only for listening: the cue itself loops with **Loop** in the cue popup |
+| **Selection to In/Out** | The marked part becomes the played range (saved with *Save*) |
 | Number fields | In, Out, Start delay, Level, Fade-in, Fade-out, Wait, Delay and Tempo work alike: type and press Enter (Escape drops the typing), arrow keys step (Shift: large step, Alt: small step, Page Up/Down: large step), drag the word or the unit sideways to change the value (right is more; Shift coarse, Alt fine), double-click the word: back to the default (0, or the end of the file for Out). The mouse wheel never changes a value. Times are written `m:ss.mmm` (hours only past an hour) |
 | Level, **Normalize** | One level per layer in dB (steps 0.5 dB, Shift 5 dB, Alt 0.1 dB; double-click «Level»: 0 dB). It acts **live**: a running preview follows at once (ramped, no click); it is saved with *Save*. In the layer row a running cue follows the slider live. Normalize (collapsed block) sets it from measured peak or loudness |
 | **Level curve** | Level over time: click to add a point, drag, double-click to delete (bottom = −∞). **Shift** while dragging a point = a quarter of the speed, **Ctrl/Cmd** = no rounding of the level. Straight in dB between points, on top of level and fades; the preview plays it |
@@ -136,7 +138,7 @@ The **waveform editor** sits in the big layer (not in Show mode). It never chang
 
 ![Beat grid and markers](screenshots/editor-markers-grid.png)
 
-**Preview and keys:** a red playhead runs through the waveform; the level box shows the preview peak. **Space** starts/pauses the preview at the cursor, **1** and **2** zoom out and in, **M** sets a marker (typing in a field is never taken as a key). The keys are changeable under **Editor keys** in Controls (same for all players). The playhead follows the measured audio delay; **Compensate delay** switches it off (shows e.g. «≈ 180 ms»); Controls has an optional *Preview latency (ms)*.
+**Preview and keys:** a red playhead runs through the waveform; the level box shows the preview peak. **Space** starts/pauses the preview at the cursor, **L** switches the loop, **1** and **2** zoom out and in, **M** sets a marker (typing in a field is never taken as a key). The keys are changeable under **Editor keys** in Controls (same for all players). The playhead follows the measured audio delay; **Compensate delay** switches it off (shows e.g. «≈ 180 ms»); Controls has an optional *Preview latency (ms)*.
 
 ## Cartwall and pads
 
