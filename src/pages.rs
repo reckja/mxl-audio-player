@@ -134,9 +134,12 @@ fn html(body: String) -> Response {
         .into_response()
 }
 
-/// The web UI with the page data of this player.
-fn page_html(id: &str) -> String {
-    let data = json!({ "id": id }).to_string().replace('<', "\\u003c");
+/// The web UI with the page data of this player. `own_port`: the page is on its own port, which
+/// lets through less than the main port (no waveform, no cue changes).
+fn page_html(id: &str, own_port: bool) -> String {
+    let data = json!({ "id": id, "own_port": own_port })
+        .to_string()
+        .replace('<', "\\u003c");
     include_str!("../web/index.html").replacen(
         "window.MXL_PAGE=null;",
         &format!("window.MXL_PAGE={data};"),
@@ -192,16 +195,21 @@ fn cfg_of(app: &AppState, id: &str) -> Option<WebCfg> {
 }
 
 /// The page, or the login, or 404 (unknown player, page switched off).
-fn serve_page(app: &AppState, id: &str, headers: &HeaderMap, login_path: &str) -> Response {
+fn serve_page(app: &AppState, id: &str, headers: &HeaderMap, own_port: bool) -> Response {
     let Some(cfg) = cfg_of(app, id).filter(|c| c.enabled) else {
         return not_found();
     };
     if let Some(h) = &cfg.password_hash {
         if !cookie_ok(headers, id, h) {
-            return login_html(&name_of(app, id).unwrap_or_default(), login_path);
+            let login_path = if own_port {
+                "/login".to_string()
+            } else {
+                format!("/player/{}/login", urlenc(id))
+            };
+            return login_html(&name_of(app, id).unwrap_or_default(), &login_path);
         }
     }
-    html(page_html(id))
+    html(page_html(id, own_port))
 }
 
 #[derive(Deserialize)]
@@ -249,8 +257,7 @@ pub async fn page(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let login = format!("/player/{}/login", urlenc(&id));
-    serve_page(&app, &id, &headers, &login)
+    serve_page(&app, &id, &headers, false)
 }
 
 /// `POST /player/<id>/login`
@@ -432,7 +439,7 @@ pub fn own_router(app: Arc<AppState>, id: String) -> Router {
             "/",
             get(move |headers: HeaderMap| {
                 let (app, id) = page_ctx.clone();
-                async move { serve_page(&app, &id, &headers, "/login") }
+                async move { serve_page(&app, &id, &headers, true) }
             }),
         )
         .route(
@@ -781,11 +788,31 @@ mod tests {
         // Position bar and editor, Edit mode only (behaviour checked in the browser).
         let ui = include_str!("../web/index.html");
         let from = ui.find("async function toggleCueLoop(pid, i) {").unwrap();
-        assert!(ui[from..from + 200].contains("if (!isEdit()"));
+        assert!(ui[from..from + 200].contains("if (!canLoop()"));
         assert!(ui.contains("toggleCueLoop(p.id, a ? a.cue : p.standby)"));
         assert!(ui.contains("toggleCueLoop(t.pid, t.i)"));
         assert!(ui.contains("data-r=\"loop\" role=\"img\" aria-label=\"Loop\" hidden"));
         assert!(ui.contains("\"Loop on for this cue\": \"Loop für diesen Cue ein\""));
+    }
+
+    #[test]
+    fn the_own_page_shows_the_waveform_and_switches_the_loop() {
+        // The own port lets no cue changes and no waveform through: the page is told where it is.
+        assert!(page_html("a", false).contains(r#"window.MXL_PAGE={"id":"a","own_port":false};"#));
+        assert!(page_html("a", true).contains(r#"window.MXL_PAGE={"id":"a","own_port":true};"#));
+        assert!(!allowed(&Method::PUT, "/players/a/cues", "a"));
+        assert!(!allowed(&Method::GET, "/analysis", "a"));
+        // Behaviour checked in the browser: Edit mode of the server, never on an own port or with Read-only on.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "PAGE ? S.mode === 'edit' && !PAGE.own_port && !RO.on : isEdit()",
+            "const isEdit = () => S.mode === 'edit' && !PAGE;",
+            "PAGE && !PAGE.own_port ? '<canvas class=\"poswf\"",
+            "paintPosWave(r.wave, p, a.cue, a.length)",
+            "paintPosWave(r.wave, p, p.standby, d || 0)",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
     }
 
     #[test]

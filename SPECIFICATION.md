@@ -258,9 +258,10 @@ Das Web UI läuft im Browser, auch auf Touch-Geräten, und zeigt mehrere Player 
 
 ## Eigene Webseite pro Player
 
-Jeder Player (Cue-List und Cartwall) hat eine eigene Seite unter `GET /player/<id>`, die nur diesen Player bedient. Sie ist dasselbe Web UI im Einzelfeld-Modus: ohne Kopfzeile, Mediathek und Meter, ohne Bearbeiten (auch im Edit-Mode des Servers).
+Jeder Player (Cue-List und Cartwall) hat eine eigene Seite unter `GET /player/<id>`, die nur diesen Player bedient. Sie ist dasselbe Web UI im Einzelfeld-Modus: ohne Kopfzeile, Mediathek und Meter, ohne Bearbeiten (auch im Edit-Mode des Servers). Einzige Ausnahme: der Loop des Standby-Cues per Doppelklick auf die Zeitleiste (siehe unten).
 
 - **Cue-List:** GO, Play, Pause, Stop, Vor und Zurück, Cue-Liste (Cue antippen = Standby, Play-Symbol = sofort abspielen), Zeitleiste zum Hineinklicken, Live-Stumm und **Monitor** (Mithören im Browser).
+- **Zeitleiste mit Wellenform:** Die Zeitleiste zeigt die Wellenform des obersten Layers (Master) mit seinem Bereich In bis Out und den Fades. Ein Doppelklick schaltet den Loop des Standby-Cues ein oder aus, wie in der Hauptansicht: nur im Edit-Mode des Servers und bei gestopptem Player. Im Show-Mode ist nur das Loop-Symbol zu sehen. Ist im Browser «Nur lesen» eingeschaltet, schaltet der Doppelklick nie. Auf dem eigenen Port gibt es beides nicht: er lässt weder Cue-Änderungen noch die Wellenform durch.
 - **Cartwall:** Pads mit Bank-Tabs, Live-Stumm und Monitor.
 - **Tasten:** Cue-List: Leertaste oder Enter = GO, `P` = Pause/Weiter, `S` = Stop, Pfeiltasten = Standby-Cue wechseln. Cartwall: `1`–`0`, dann `q`–`p`, `a`–`l`, `z`–`m` drücken die Pads der offenen Bank, Reihe für Reihe (Halten und Loslassen wie mit der Maus).
 - **Ein/Aus:** Pro Player gibt es das Häkchen «Eigene Webseite» (Default an). Ist es aus, antworten Seite und Port mit 404, und der Player lässt sich nur im normalen UI und über die API bedienen.
