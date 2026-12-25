@@ -676,6 +676,7 @@ body.show .wfthumb{cursor:default}
 .edinfo label.chk{color:var(--text)}
 .edinfo input[type=checkbox]{width:18px;height:18px;margin:0}
 .edfade{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--cues-bg)}
+.edfade[hidden]{display:none}
 .edfade label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
 .edfade input,.edfade select{min-height:34px;font-size:13px}
 .edfade input{width:7em}
@@ -5683,6 +5684,8 @@ async function openLayerEditor(t, host) {
   };
   numField('edFi', 'fi'); numField('edFo', 'fo');
   R('edCurve').onchange = e => { E.curve = e.target.value; sync(); };
+  // while the fades are being typed the row stays, also on the way from one field to the next at 0 ms; a press on the waveform lets go of it
+  R('edFadeRow').addEventListener('focusin', () => { fadeSel = true; });
   const setDb = v => { E.db = clamp(Math.round(v * 10) / 10, -60, 12); E.gainTouched = true; normMsg = ''; R('edGainN').value = E.db <= -60 ? '-60' : E.db.toFixed(1); sync(); };
   R('edGainN').addEventListener('input', e => { const v = parseFloat(e.target.value.replace(',', '.').replace('−', '-')); if (!isNaN(v)) { E.db = clamp(v, -60, 12); E.gainTouched = true; normMsg = ''; sync(); } });
   R('edGainN').addEventListener('change', e => { e.target.value = ''; sync(); });

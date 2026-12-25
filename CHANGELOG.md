@@ -13,6 +13,7 @@ All notable changes are listed here. The release text is taken from the section 
 ### Fixed
 
 - **No click where a looping cue or pad jumps back.** The jump was sample-exact but a hard cut. Now the last 2 ms before it fade over into the audio that leads to the start, per layer that reaches the end of the cue, pan and surround position included. The length of the loop and its first sound stay exact; music that was cut to loop (no step at the jump) stays bit-exact.
+- **Fade row of the editor.** Fade-in, Fade-out and Curve were always visible; now, as the manual says, the row appears when a fade is set or a fade handle is pressed, and it stays while its fields are in use.
 - **Double master hint.** «This layer is longer than the master» was shown twice (layer row and editor) while the editor is open; now only in the editor.
 
 ### Changed

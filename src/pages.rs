@@ -739,6 +739,20 @@ mod tests {
     }
 
     #[test]
+    fn the_fade_row_shows_only_with_a_fade_or_a_selected_handle() {
+        // The row is a flex box, so the hidden attribute needs its own rule (behaviour checked in the browser).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            ".edfade[hidden]{display:none}",
+            "<div class=\"edfade\" id=\"edFadeRow\" hidden>",
+            "fr.hidden = !(E.fi > 0 || E.fo > 0 || fadeSel || f);",
+            "R('edFadeRow').addEventListener('focusin', () => { fadeSel = true; });",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn the_editor_loops_a_marked_part_only_for_listening() {
         // Switch, key and «Selection to In/Out» (behaviour checked in the browser); the marked part is
         // not in what Save writes.
