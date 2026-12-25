@@ -3216,7 +3216,10 @@ impl Session {
         start_pos: u64,
         quant: Option<Box<crate::engine::Quant>>,
     ) -> Result<(u64, u64), Error> {
-        let (cue, length) = self.build_cue(def)?;
+        let (mut cue, length) = self.build_cue(def)?;
+        if opts.looping {
+            cue.join_loop();
+        }
         let running = self
             .engine
             .shared()

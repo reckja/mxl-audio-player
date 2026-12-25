@@ -90,6 +90,7 @@ Cue fields on top, all layers below. The layer you edit is big and holds the wav
 - **Repeat list:** after the last cue the standby returns to the first; nothing starts by itself (with Auto Continue the list runs endlessly). Both switches work in Edit mode.
 - Only one copy of a cue runs: starting it again fades the running copy. Automatic starts are timed about every 100 ms; Stop, Panic or Solo cancel waiting cues; a paused player starts nothing.
 - **Cue point:** a click in the position bar sets it; Play starts there, Stop returns there. **Shift+click** sets it without jumping; a marker tick works like that place. Forgotten when another cue is selected or played; not stored.
+- **Loop by double-click** (Edit mode, player stopped): a double-click in the position bar switches the loop of the standby cue, a double-click between In and Out in the waveform editor that of the open cue. The bar shows the loop symbol. A looping cue plays In to Out in a circle without a gap; where the jump would click, 2 ms are crossfaded.
 - **Mono file on a stereo output:** the player asks *Both channels* (`1,1`) or *Left only*.
 
 ### Import from ZIP

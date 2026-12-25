@@ -751,6 +751,18 @@ mod tests {
     }
 
     #[test]
+    fn a_double_click_between_in_and_out_switches_the_loop_of_the_cue() {
+        // Position bar and editor, Edit mode only (behaviour checked in the browser).
+        let ui = include_str!("../web/index.html");
+        let from = ui.find("async function toggleCueLoop(pid, i) {").unwrap();
+        assert!(ui[from..from + 200].contains("if (!isEdit()"));
+        assert!(ui.contains("toggleCueLoop(p.id, a ? a.cue : p.standby)"));
+        assert!(ui.contains("toggleCueLoop(t.pid, t.i)"));
+        assert!(ui.contains("data-r=\"loop\" role=\"img\" aria-label=\"Loop\" hidden"));
+        assert!(ui.contains("\"Loop on for this cue\": \"Loop für diesen Cue ein\""));
+    }
+
+    #[test]
     fn no_colours_of_the_old_look_are_left() {
         // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
         let ui = include_str!("../web/index.html");
