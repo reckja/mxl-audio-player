@@ -381,6 +381,13 @@ table.kv td{padding:2px 14px 2px 0}
 .pos .lpi[hidden]{display:none}
 .pos .lpi svg{width:16px;height:16px}
 .pos .t{position:absolute;inset:0;display:flex;justify-content:flex-end;align-items:center;padding:0 10px;font:12px var(--mono);color:var(--text);mix-blend-mode:normal;pointer-events:none}
+/* own page of a player: the waveform of the cue lies in the bar, the played part is see-through over it */
+.pos:has(.poswf){height:52px}
+.poswf{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.poswf[hidden]{display:none}
+.pos .poswf~.f{background:color-mix(in srgb,var(--pos-b) 38%,transparent);box-shadow:inset -2px 0 0 var(--pos-b)}
+.pos .poswf~.t{padding:0 6px}
+.pos .poswf~.t span:not(:empty):not([hidden]){padding:2px 5px;border-radius:4px;background:color-mix(in srgb,var(--cv-bg) 80%,transparent)}
 .transport{display:flex;gap:8px}
 .transport button{flex:1 1 0;min-width:44px;min-height:52px;justify-content:center}
 .transport button .i{width:22px;height:22px}
@@ -1583,6 +1590,9 @@ const mainUsers = except => S.players.filter(x => x.timecode && x.timecode.outpu
 const ownedList = () => S.outputs.map(o => ({ key: o.key, player: o.player, kind: o.kind, ...(o.ltc != null ? { ltc: o.ltc } : {}) }));
 const outLabel = key => (outputOf(key) || { label: key }).label;
 const isEdit = () => S.mode === 'edit' && !PAGE;
+/** The loop by double-click in the position bar is the one edit an own page may do, too (Edit mode of the server). Not on an
+ *  own port (it lets no cue changes through), and not in a browser that is switched to Read-only. */
+const canLoop = () => PAGE ? S.mode === 'edit' && !PAGE.own_port && !RO.on : isEdit();
 
 /** Read-only view: a per-browser option of the own page of one player (/player/<id>), acting only while the app is in Show mode. A convenience in that page, not a lock: the server API stays open. The main app is never affected. */
 const RO = {
@@ -1757,7 +1767,7 @@ $('#modeSwitch').addEventListener('click', async e => {
   let pref = mxlTheme.pref();
   const paintAll = () => {
     loadCC();
-    $$('.wfthumb').forEach(cv => { if (cv._redraw) cv._redraw(); });
+    $$('.wfthumb,.poswf').forEach(cv => { if (cv._redraw) cv._redraw(); });
     $$('.edwave canvas').forEach(cv => { if (cv._repaint) cv._repaint(); });
   };
   const sync = () => $$('#themeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.th === pref)));
@@ -2089,7 +2099,7 @@ function createCard(p) {
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping. Double-click in Edit mode: loop this cue on or off"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span class="lpi" data-r="loop" role="img" aria-label="Loop" hidden>${ic('loop')}</span><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping${PAGE && PAGE.own_port ? '' : '. Double-click in Edit mode: loop this cue on or off'}">${PAGE && !PAGE.own_port ? '<canvas class="poswf" data-r="wave" aria-hidden="true"></canvas>' : ''}<div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span class="lpi" data-r="loop" role="img" aria-label="Loop" hidden>${ic('loop')}</span><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back" aria-label="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue" aria-label="Play the standby cue">${ic('play')}</button>
@@ -2277,6 +2287,22 @@ function paintMarks(box, marks, total) {
   box._sig = sig;
   box.innerHTML = total ? marks.filter(k => k.pos < total).map(k =>
     `<i class="mk" data-pos="${k.pos}" style="left:${(100 * k.pos / total).toFixed(3)}%" title="${esc((k.name ? k.name + ' · ' : '') + fmtTime(k.pos / SR, false))}"></i>`).join('') : '';
+}
+/** The waveform in the position bar (own page only): the top layer (the master of the cue) at its place in the time of the
+ *  cue. The bar runs from the start to the end of the cue, so places and clicks are the same with and without a picture. */
+function paintPosWave(cv, p, i, total) {
+  if (!cv) return;
+  const l = p.cues[i] && p.cues[i].layers[0], own = l && total ? ownRange(l) : null;
+  const sig = own ? [libKey(l.file), own.inF, own.outF, own.off, total, l.fade_in_ms | 0, l.fade_out_ms | 0, l.curve].join('|') : '';
+  if (cv._sig === sig) return;                    // called with every tick
+  cv._sig = sig; cv.hidden = !own;
+  if (!own) return;
+  const from = own.inF - own.off * 48;
+  cv._o = { from, to: from + total, inF: own.inF, outF: own.outF, fiF: (l.fade_in_ms | 0) * 48, foF: (l.fade_out_ms | 0) * 48, curve: l.curve || 'linear', env: null };
+  cv._redraw = () => drawWave(cv, cv._o);
+  thumbRO.observe(cv); cv._redraw();
+  wfFetch(l.file, `from=${own.inF}&to=${own.outF}&buckets=1500`, `p${own.inF}-${own.outF}`)
+    .then(env => { if (cv._sig === sig) { cv._o.env = env; cv._redraw(); } }).catch(() => { /* no picture, the bar works without */ });
 }
 function cueFrames(c) {
   let m = 0, unknown = false;
@@ -2892,6 +2918,7 @@ function paintPlayer(c, p, full) {
     r.posfill.style.width = a.length ? (100 * a.position / a.length).toFixed(2) + '%' : '0';
     txt(r.total, '−' + fmtTime((a.length - a.position) / SR, false) + ' / ' + fmtTime(a.length / SR, false));
     paintMarks(r.mks, cueMarks(p, a.cue), a.length);
+    paintPosWave(r.wave, p, a.cue, a.length);
   } else {
     const d = sb ? cueFrames(sb) : null;
     const cp = p.cue_point && p.cue_point.cue === p.standby ? p.cue_point.position : 0;   // where Play starts, Stop returns to
@@ -2902,6 +2929,7 @@ function paintPlayer(c, p, full) {
     r.posfill.style.width = cp && d ? (100 * cp / d).toFixed(2) + '%' : '0';
     txt(r.total, cp && d ? '−' + fmtTime((d - cp) / SR, false) + ' / ' + fmtTime(d / SR, false) : '');
     paintMarks(r.mks, d ? cueMarks(p, p.standby) : [], d || 0);
+    paintPosWave(r.wave, p, p.standby, d || 0);
   }
   // rows: standby / running highlight and progress fill
   c.rows.forEach((row, i) => {
@@ -3073,7 +3101,7 @@ host.addEventListener('click', e => {
   const bar = e.target.closest('.pos');
   if (!bar) return;
   const p = player(bar.closest('.card').dataset.pid), a = p && p.active[p.active.length - 1];
-  if (!a && e.detail === 2 && isEdit() && !e.shiftKey) return;      // the second click of a double-click (loop, below): same place
+  if (!a && e.detail === 2 && canLoop() && !e.shiftKey) return;      // the second click of a double-click (loop, below): same place
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
   const tick = e.target.closest('.mk');                 // a marker: its place, not the place of the click
@@ -3098,10 +3126,10 @@ host.addEventListener('click', e => {
 /** Loop of a cue on or off (Edit mode, player stopped: the server takes no cue changes while it plays). */
 async function toggleCueLoop(pid, i) {
   const p = player(pid);
-  if (!isEdit() || !p || !p.cues[i]) return;
+  if (!canLoop() || !p || !p.cues[i]) return;
   if (p.active.length) { toast('Stop the player to switch the loop of the cue'); return; }
   const on = !p.cues[i].looping, follow = on && p.cues[i].after === 'follow';      // a loop has no end to follow
-  if (await editCues(pid, cues => { cues[i].looping = on; if (follow) cues[i].after = 'player'; }))
+  if (await editCues(pid, cues => { cues[i].looping = on; if (follow) cues[i].after = 'player'; }, canLoop()))
     toast(follow ? 'Loop on for this cue, Auto-Follow off' : on ? 'Loop on for this cue' : 'Loop off for this cue', 'ok');
 }
 // The position bar shows what the cue plays, In to Out: a double-click switches its loop.
@@ -3220,10 +3248,10 @@ const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!
   ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
-async function editCues(pid, fn) {
+async function editCues(pid, fn, may = isEdit()) {
   const p = player(pid);
   if (!p) return false;
-  if (!isEdit()) { toast('Locked in Show mode', 'err'); return false; }
+  if (!may) { toast('Locked in Show mode', 'err'); return false; }
   const cues = JSON.parse(JSON.stringify(p.cues));
   if (fn(cues) === false) return false;
   const body = { cues: cues.map(cueBody) };
@@ -7157,6 +7185,7 @@ const DE = {
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
   "Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping. Double-click in Edit mode: loop this cue on or off": "Klicken: Cue-Punkt setzen (Play startet dort, Stopp springt zur zuletzt angeklickten Stelle zurück); im laufenden Cue springt er auch dorthin. Umschalt + Klick während des Abspielens setzt den Cue-Punkt ohne Sprung. Doppelklick im Edit-Mode: Loop dieses Cues ein oder aus",
+  "Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping": "Klicken: Cue-Punkt setzen (Play startet dort, Stopp springt zur zuletzt angeklickten Stelle zurück); im laufenden Cue springt er auch dorthin. Umschalt + Klick während des Abspielens setzt den Cue-Punkt ohne Sprung",
   "Own web pages of this player that are open right now": "Eigene Webseiten dieses Players, die gerade offen sind",
   "Own web page": "Eigene Webseite",
   "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",

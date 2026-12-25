@@ -168,6 +168,8 @@ Drag a file from the library onto a tile (Edit). Tap a tile in Edit mode for its
 
 Show mode locks the structure (no pencils, no editor, no import, upload or export); playing, levels, monitor and assignments work. A cue popup open at the switch closes.
 
+**Position bar of the own page** (`/player/<id>`, cue list): it shows the waveform of the top layer with its range In to Out and its fades; click and Shift+click work as in the main view. A double-click switches the loop of the standby cue: Edit mode, player stopped, Read-only off. In Show mode only the loop symbol shows. On the player's own port there is neither the waveform nor the double-click.
+
 **Read-only view** (own page of one player, `/player/<id>`, never in the main app): the small «Read-only» button (eye) in the corner makes this browser only watch in Show mode. GO, transport, cue and pad buttons, levels, monitor and keys are dimmed and do nothing; positions, meters and times stay live; the button becomes a «READ-ONLY» badge (tap to turn off). No effect in Edit mode. Per browser, default off. It is a convenience, not a lock: the server API stays open.
 
 ## Outputs, monitor, routing and downmix
