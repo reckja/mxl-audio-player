@@ -72,7 +72,7 @@ pub fn parse_cpu_max(s: &str) -> Option<f64> {
         return None;
     }
     let q: f64 = quota.parse().ok()?;
-    (q > 0.0).then(|| q / period)
+    (q > 0.0).then_some(q / period)
 }
 
 /// `memory.max`: a number or `max`.
