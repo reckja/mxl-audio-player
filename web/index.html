@@ -372,6 +372,7 @@ table.kv td{padding:2px 14px 2px 0}
 .gridrow label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
 .gridrow input[type=number]{width:84px}
 .gridrow input.mono{width:120px}
+.gridrow .pf input{width:6ch}.gridrow #edBpb{width:3ch}
 .gridrow label.chk{flex-direction:row;align-items:center;gap:6px}
 #edGridMsg button{padding:0 8px;min-height:24px}
 .mklist{display:flex;flex-direction:column;gap:6px;max-height:170px;overflow:auto}
@@ -690,6 +691,8 @@ body.show .wfthumb{cursor:default}
 .pf input{border:0!important;background:transparent!important;outline:0!important;box-shadow:none!important;padding:0!important;min-height:0!important;margin:0!important;
   width:6ch;text-align:right;font-family:var(--mono)!important;font-variant-numeric:tabular-nums;color:var(--text);font-size:13px}
 .pf.pft input{width:8.5ch}
+.frow .pf input{flex:1}   /* in a dialog the box fills its column: name at the start, value and unit at the end */
+@media (pointer:coarse){.dbody .pf{--ctl:44px}}
 .pf.aui-val input{width:4.5ch}
 .pfro{display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl,34px);padding:0 2px}
 .pfro b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;color:var(--text);font-size:13px}
@@ -3934,8 +3937,8 @@ async function padDialog(pid, bi, idx) {
       ${advHtml('pad', `
       ${p.timecode && p.timecode.mode === 'follow' ? `<label title="The timecode starts at this value when the pad plays. Empty: the start value of the player (${esc(p.timecode.start)})">Timecode start<input type="text" id="pdTc" class="mono" maxlength="11" placeholder="${esc(p.timecode.start)}" value="${esc(pad.cue.tc_start || '')}" autocomplete="off"></label>` : ''}
       <label>Group (pads in a group exclude each other)<input type="text" id="pdGroup" list="pdGroups" maxlength="32" value="${esc(pad.group || '')}" placeholder="none" autocomplete="off"><datalist id="pdGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
-      <div class="frow"><label>Fade-in (ms)<input type="number" id="pdFi" min="0" max="10000" step="10" value="${pad.fade_in_ms | 0}"></label>
-        <label>Fade-out (ms)<input type="number" id="pdFo" min="0" max="10000" step="10" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"></label></div>
+      <div class="frow"><label class="pf" data-step="10" data-large="100" data-small="1" data-def="0"><span class="pf-l">Fade-in</span><input type="text" inputmode="numeric" id="pdFi" class="mono" min="0" max="10000" autocomplete="off" aria-label="Fade-in in ms" value="${pad.fade_in_ms | 0}"><span class="pf-u">ms</span></label>
+        <label class="pf" data-step="10" data-large="100" data-small="1" data-def="10"><span class="pf-l">Fade-out</span><input type="text" inputmode="numeric" id="pdFo" class="mono" min="0" max="10000" autocomplete="off" aria-label="Fade-out in ms" value="${pad.fade_out_ms == null ? 10 : pad.fade_out_ms}"><span class="pf-u">ms</span></label></div>
       <p>These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.</p>
       <div><button type="button" id="pdFader" title="Start this pad when a mixer fader opens (NMOS IS-07 or TSL tally)">Fader Start …${pad.fader && pad.fader.enabled ? ' ✓' : ''}</button></div>
       `, !!(pad.group || (pad.fader && pad.fader.enabled) || pad.fade_in_ms > 0 || (pad.fade_out_ms != null && pad.fade_out_ms !== 10) || pad.cue.tc_start))}
@@ -3993,6 +3996,7 @@ async function padDialog(pid, bi, idx) {
     }
   });
   R('pdGain').addEventListener('input', showDb); showDb();
+  for (const id of ['pdFi', 'pdFo']) R(id).addEventListener('change', e => pfTidy(e.target));
   const mark = () => $$('#pdSw .sw', m.root).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === color)));
   mark();
   $('#pdSw', m.root).addEventListener('click', e => { const b = e.target.closest('.sw'); if (!b) return; color = b.dataset.c; if (color) R('pdColor').value = color; mark(); });
@@ -4919,13 +4923,20 @@ function pfGet(pf) {
   const inp = $('input', pf), v = pf.dataset.kind === 'time' ? parseTime(inp.value) : parseFloat(String(inp.value).replace(',', '.').replace('−', '-'));
   return v == null || isNaN(v) ? (pf._pf0v != null ? pf._pf0v : +pf.dataset.def || 0) : v;
 }
-function pfSet(pf, v, commit) {
+/** Write a value into the field: inside its limits, with the decimals of the small step. */
+function pfPut(pf, v) {
   const inp = $('input', pf), lo = inp.getAttribute('min'), hi = inp.getAttribute('max'), small = +pf.dataset.small || +pf.dataset.step || 1;
   if (lo != null && lo !== '') v = Math.max(+lo, v);
   if (hi != null && hi !== '') v = Math.min(+hi, v);
   const dec = Math.max(0, Math.ceil(-Math.log10(small) - 1e-9));
   v = Math.round(v * Math.pow(10, dec)) / Math.pow(10, dec);
   inp.value = pf.dataset.kind === 'time' ? fmtPrecise(v) : v.toFixed(dec);
+}
+/** What was typed, tidied up when it is done: limits, decimals, and no number = the value before the typing. */
+const pfTidy = inp => pfPut(pfOf(inp), pfGet(pfOf(inp)));
+function pfSet(pf, v, commit) {
+  const inp = $('input', pf);
+  pfPut(pf, v); pf._pf0v = pfGet(pf);      // the value that counts when the next typing is no number
   inp.dispatchEvent(new Event('input', { bubbles: true }));
   if (commit) { if (document.activeElement === inp) inp.blur(); pf._pfDirty = false; inp.dispatchEvent(new Event('change', { bubbles: true })); }
   else { pf._pfDirty = true; pf._pf0 = inp.value; }      // a step while the field has focus: committed when it loses focus; Escape keeps it
@@ -5370,7 +5381,7 @@ async function openLayerEditor(t, host) {
         <button id="edDetect" title="Estimate the tempo and a beat place from the audio (first 150 s). Only an estimate: check it by ear and correct it.">Detect</button>
         <label>First beat<input type="text" id="edFirst" class="mono" autocomplete="off" inputmode="decimal" aria-label="Place of the first beat"></label>
         <button id="edFirstCur" disabled title="Put the first beat on the cursor">At cursor</button>
-        <label>Beats per bar<input type="number" id="edBpb" min="1" max="16" step="1" value="4"></label>
+        <label class="pf" data-step="1" data-large="4" data-small="1" data-def="4"><span class="pf-l">Beats per bar</span><input type="text" inputmode="numeric" id="edBpb" class="mono" min="1" max="16" autocomplete="off" aria-label="Beats per bar" value="4"></label>
         <label class="chk"><input type="checkbox" id="edSnap"> Snap to grid</label>
         <button id="edGridDel" title="Remove the beat grid of this file">Remove grid</button>
       </div>
@@ -5378,8 +5389,8 @@ async function openLayerEditor(t, host) {
     </div></details>
     <details class="adv edadv" data-adv="ed-mk"><summary>Markers of the file (only to look at and jump to)<span class="edcnt" id="edMkCnt"></span></summary><div class="edbox mkbox"><div id="edMkList" class="mklist"></div><p class="small" id="edMkNone" style="margin:0;color:var(--dim)">No markers. Click on the waveform, then «Marker» or the key M.</p></div></details>
     <details class="adv edadv" data-adv="ed-norm"><summary>Normalize</summary><div class="edbox">
-        <div class="row"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
-          <label>Value<input type="number" id="edNVal" class="num mono" step="0.1" min="-60" max="6" value="-1"></label>
+        <div class="row" style="align-items:flex-end"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
+          <label class="pf" data-step="0.5" data-large="5" data-small="0.1" data-def="-1"><span class="pf-l">Value</span><input type="text" inputmode="decimal" id="edNVal" class="mono" min="-60" max="6" autocomplete="off" aria-label="Target value" value="-1.0"><span class="pf-u" id="edNUnit">dBFS</span></label>
           <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
         <div class="small mono" id="edNPrev"></div><div class="small mono" id="edLvlL"></div>
         <div class="row"><button id="edNApply" class="primary">Apply level</button></div>
@@ -5671,7 +5682,7 @@ async function openLayerEditor(t, host) {
   R('edMute').onchange = e => { E.mute = e.target.checked; sync(); };
 
   /* ---- normalise ---- */
-  const nTarget = () => parseFloat(R('edNVal').value);
+  const nTarget = () => parseFloat(R('edNVal').value.replace(',', '.').replace('−', '-'));
   function normCalc() {
     const mode = R('edNMode').value, target = nTarget();
     const meas = !stats ? null : mode === 'peak' ? stats.peak_db : stats.lufs;
@@ -5693,9 +5704,15 @@ async function openLayerEditor(t, host) {
     }
     txt(el, s);
   }
-  R('edNMode').onchange = () => { R('edNVal').value = R('edNMode').value === 'peak' ? -1 : -23; sync(); };
+  const setTarget = v => { pfPut(pfOf(R('edNVal')), v); normPreview(); };
+  R('edNMode').onchange = () => {
+    const peak = R('edNMode').value === 'peak', pf = pfOf(R('edNVal'));
+    pf.dataset.def = peak ? '-1' : '-23'; txt(R('edNUnit'), peak ? 'dBFS' : 'LUFS');
+    setTarget(+pf.dataset.def);
+  };
   R('edNVal').addEventListener('input', normPreview);
-  R('edNPre').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { R('edNVal').value = b.dataset.v; normPreview(); } });
+  R('edNVal').addEventListener('change', e => { pfTidy(e.target); normPreview(); });
+  R('edNPre').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.v); });
   R('edNApply').onclick = () => {
     const c = normCalc();
     if (c.delta == null) return;
@@ -5897,7 +5914,7 @@ async function openLayerEditor(t, host) {
   };
   const setGrid = (bpm, first, bpb) => {
     const g = E.grid;
-    E.grid = { bpm: Math.round(clamp(bpm, 20, 400) * 1000) / 1000, first_beat: Math.round(clamp(first == null ? (g ? g.first_beat : (E.cursor || 0)) : first, 0, frames)), beats_per_bar: Math.round(clamp(bpb || (g ? g.beats_per_bar : 4), 1, 16)) };
+    E.grid = { bpm: Math.round(clamp(bpm, 20, 400) * 1000) / 1000, first_beat: Math.round(clamp(first == null ? (g ? g.first_beat : (E.cursor || 0)) : first, 0, frames)), beats_per_bar: Math.round(clamp(bpb || (g ? g.beats_per_bar : +R('edBpb').value || 4), 1, 16)) };
     gridSave(); gridUi(); redraw();
   };
   function gridUi() {
@@ -5921,7 +5938,7 @@ async function openLayerEditor(t, host) {
     if (!E.grid || v === null || !isFinite(v) || pos < 0 || pos > frames) { e.target.classList.add('bad'); return; }
     e.target.classList.remove('bad'); setGrid(E.grid.bpm, pos);
   });
-  R('edBpb').addEventListener('change', e => { const v = parseInt(e.target.value, 10); if (E.grid && v >= 1 && v <= 16) setGrid(E.grid.bpm, E.grid.first_beat, v); else gridUi(); });
+  R('edBpb').addEventListener('change', e => { pfTidy(e.target); if (E.grid) setGrid(E.grid.bpm, E.grid.first_beat, +e.target.value); });   // without a grid: kept for the grid to come
   R('edFirstCur').onclick = () => { if (E.grid && E.cursor != null) setGrid(E.grid.bpm, Math.round(E.cursor)); };
   R('edSnap').addEventListener('change', e => { E.snap = e.target.checked; try { localStorage.setItem('mxl-snap', E.snap ? '1' : '0'); } catch (x) { /* ignore */ } });
   R('edGridDel').onclick = () => { E.grid = null; gridSave(); R('edGridMsg').textContent = 'Beat grid removed.'; gridUi(); redraw(); };
@@ -7021,6 +7038,7 @@ const DE = {
   "At cursor": "Am Cursor",
   "Put the first beat on the cursor": "Ersten Schlag auf den Cursor setzen",
   "Beats per bar": "Schläge pro Takt",
+  "Target value": "Zielwert",
   "Snap to grid": "Am Raster einrasten",
   "Remove grid": "Raster entfernen",
   "Remove the beat grid of this file": "Das Beat-Raster dieser Datei entfernen",
