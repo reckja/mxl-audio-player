@@ -4315,7 +4315,7 @@ mod show_api_tests {
         let (st, _, body) = page_req(&main, "GET", "/player/p1", Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         assert!(
-            body.contains("window.MXL_PAGE={\"id\":\"p1\"};"),
+            body.contains("window.MXL_PAGE={\"id\":\"p1\",\"own_port\":false};"),
             "player id injected"
         );
         assert_eq!(

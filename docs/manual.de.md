@@ -168,6 +168,8 @@ Eine Datei aus der Mediathek auf eine Kachel ziehen (Edit). Eine Kachel im Edit-
 
 Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Upload oder Export); Spielen, Pegel, Monitor und Zuweisungen funktionieren. Ein beim Umschalten offenes Cue-Popup schliesst sich.
 
+**Positionsleiste der eigenen Seite** (`/player/<id>`, Cue-Liste): sie zeigt die Wellenform des obersten Layers mit dem Bereich In bis Out und den Fades; Klick und Umschalt+Klick wirken wie in der Hauptansicht. Ein Doppelklick schaltet den Loop des Standby-Cues: Edit-Mode, Player gestoppt, «Nur lesen» aus. Im Show-Mode ist nur das Loop-Symbol zu sehen. Auf dem eigenen Port des Players gibt es weder Wellenform noch Doppelklick.
+
 **Nur-Lesen-Ansicht** (eigene Seite eines Players, `/player/<id>`, nie in der Haupt-App): der kleine Knopf «Nur lesen» (Auge) in der Ecke lässt diesen Browser im Show-Modus nur zuschauen. GO, Transport, Cue- und Pad-Tasten, Pegel, Monitor und Tasten sind gedimmt und tun nichts; Positionen, Pegelanzeigen und Zeiten bleiben live; der Knopf wird zum Schild «NUR LESEN» (antippen schaltet aus). Im Edit-Mode ohne Wirkung. Pro Browser, standardmässig aus. Es ist ein Komfort, keine Sperre: die Server-API bleibt offen.
 
 ## Ausgänge, Monitor, Routing und Downmix
