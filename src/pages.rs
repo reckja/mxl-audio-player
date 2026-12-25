@@ -732,7 +732,19 @@ mod tests {
             assert!(ui.contains(s), "{s}");
         }
         assert!(!ui.contains("R('edGainN').addEventListener('wheel'"));
-        assert!(!ui.contains("type=\"number\" id=\"edFi\""));
+        for id in ["edFi", "edBpb", "edNVal", "pdFi", "pdFo"] {
+            assert!(
+                !ui.contains(&format!("type=\"number\" id=\"{id}\"")),
+                "{id}"
+            );
+            // the field stands in a parameter box, right after its name
+            let at = ui.find(&format!("id=\"{id}\" class=\"mono\"")).unwrap();
+            let from = ui[..at].rfind("<label").unwrap();
+            assert!(ui[from..at].starts_with("<label class=\"pf\""), "{id}");
+        }
+        assert!(ui.contains("const pfTidy = inp => pfPut(pfOf(inp), pfGet(pfOf(inp)));"));
+        // Beats per bar typed before the tempo are kept for the new grid.
+        assert!(ui.contains("(g ? g.beats_per_bar : +R('edBpb').value || 4)"));
         // Faders: double-click, Alt + click and Delete reset to data-def.
         assert!(ui.contains("function faderReset(sl)"));
         assert!(ui.contains("id=\"pdGain\" min=\"-60\" max=\"12\" step=\"0.5\" data-def=\"0\""));
