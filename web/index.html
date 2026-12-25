@@ -377,6 +377,9 @@ table.kv td{padding:2px 14px 2px 0}
 .mklist{display:flex;flex-direction:column;gap:6px;max-height:170px;overflow:auto}
 .mkrow{display:grid;grid-template-columns:auto 128px minmax(0,1fr) auto;gap:8px;align-items:center}
 .mkrow input{min-width:0}
+.pos .lpi{display:flex;margin-right:auto}
+.pos .lpi[hidden]{display:none}
+.pos .lpi svg{width:16px;height:16px}
 .pos .t{position:absolute;inset:0;display:flex;justify-content:flex-end;align-items:center;padding:0 10px;font:12px var(--mono);color:var(--text);mix-blend-mode:normal;pointer-events:none}
 .transport{display:flex;gap:8px}
 .transport button{flex:1 1 0;min-width:44px;min-height:52px;justify-content:center}
@@ -2086,7 +2089,7 @@ function createCard(p) {
       <div class="clock"><div class="remain idle mono" data-r="remain">0:00.0</div><div class="cuename" data-r="cuename"></div></div>
       <div class="tc" data-act="tcbig" data-r="tc" title="Timecode: click for the large display"><div class="v" data-r="tcv">--:--:--:--</div><div class="l" data-r="tcl">no timecode</div></div>
     </div>
-    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span data-r="total"></span></div></div>
+    <div class="pos" data-r="pos" title="Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping. Double-click in Edit mode: loop this cue on or off"><div class="f" data-r="posfill"></div><div class="mks" data-r="mks"></div><div class="t"><span class="lpi" data-r="loop" role="img" aria-label="Loop" hidden>${ic('loop')}</span><span data-r="total"></span></div></div>
     <div class="transport">
       <button data-act="prev" title="Standby back" aria-label="Standby back">${ic('prev')}</button>
       <button data-act="play" title="Play the standby cue" aria-label="Play the standby cue">${ic('play')}</button>
@@ -2879,6 +2882,7 @@ function paintPlayer(c, p, full) {
   $('[data-act=go]', c.el).disabled = !p.cues.length;
 
   const a = p.active[p.active.length - 1];   // the most recently started cue drives the big clock
+  { const cue = a ? p.cues[a.cue] : sb; r.loop.hidden = !(cue && cue.looping); }
   if (a) {
     txt(r.remain, fmtTime((a.length - a.position) / SR));
     const wl = a.state === 'paused' ? '' : endWarn((a.length - a.position) / SR);
@@ -3069,6 +3073,7 @@ host.addEventListener('click', e => {
   const bar = e.target.closest('.pos');
   if (!bar) return;
   const p = player(bar.closest('.card').dataset.pid), a = p && p.active[p.active.length - 1];
+  if (!a && e.detail === 2 && isEdit() && !e.shiftKey) return;      // the second click of a double-click (loop, below): same place
   const rect = bar.getBoundingClientRect();
   const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
   const tick = e.target.closest('.mk');                 // a marker: its place, not the place of the click
@@ -3088,6 +3093,23 @@ host.addEventListener('click', e => {
   call('POST', `/players/${p.id}/seek`, { position: pos })
     .then(() => call('PUT', `/players/${p.id}/cue-point`, { cue: a.cue, position: pos }))
     .then(() => wasPaused && call('POST', `/players/${p.id}/resume`));
+});
+
+/** Loop of a cue on or off (Edit mode, player stopped: the server takes no cue changes while it plays). */
+async function toggleCueLoop(pid, i) {
+  const p = player(pid);
+  if (!isEdit() || !p || !p.cues[i]) return;
+  if (p.active.length) { toast('Stop the player to switch the loop of the cue'); return; }
+  const on = !p.cues[i].looping, follow = on && p.cues[i].after === 'follow';      // a loop has no end to follow
+  if (await editCues(pid, cues => { cues[i].looping = on; if (follow) cues[i].after = 'player'; }))
+    toast(follow ? 'Loop on for this cue, Auto-Follow off' : on ? 'Loop on for this cue' : 'Loop off for this cue', 'ok');
+}
+// The position bar shows what the cue plays, In to Out: a double-click switches its loop.
+host.addEventListener('dblclick', e => {
+  const bar = e.target.closest('.pos');
+  if (!bar || e.shiftKey || e.target.closest('.mk')) return;
+  const p = player(bar.closest('.card').dataset.pid), a = p && p.active[p.active.length - 1];
+  if (p) toggleCueLoop(p.id, a ? a.cue : p.standby);
 });
 
 /* ---- layer fields: file / output / range (structure, edit mode) and gain / mute (live) ---- */
@@ -5338,7 +5360,7 @@ async function openLayerEditor(t, host) {
     <div class="lmw edperr" id="edPrevErr" role="alert" hidden></div>
     <div class="edwave"><canvas class="ruler" id="edRuler"></canvas><canvas class="main" id="edWave" aria-label="Waveform"></canvas><canvas class="mini" id="edMini" aria-label="Overview"></canvas><span class="busy" id="edBusy"></span></div>
     <p class="small mono" id="edEnvTxt" style="margin:0;color:var(--dim);font-size:12px" hidden></p>
-    <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="cur mono" id="edPrevSt"></span><span class="cur" id="edReg" hidden><span>Selection</span> <span class="mono"></span></span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.">?</span></div>
+    <div class="edfoot"><span class="cur mono" id="edCur">Cursor: click on the waveform</span><span class="cur mono" id="edPrevSt"></span><span class="cur" id="edReg" hidden><span>Selection</span> <span class="mono"></span></span><span class="spacer"></span><span class="edhelp" tabindex="0" role="note" title="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Double-click between In and Out: loop of the cue on or off. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds." aria-label="Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Double-click between In and Out: loop of the cue on or off. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.">?</span></div>
     <div class="edwarn" id="edWarn"></div>
     <details class="adv edadv" data-adv="ed-grid"><summary>Beat grid (for steady recorded music, not live music)</summary><div class="edbox gridbox">
       <div class="gridrow">
@@ -6053,6 +6075,8 @@ async function openLayerEditor(t, host) {
   wave.addEventListener('dblclick', e => {
     const p = posOf(e), w = hit(p.x, p.y, false);
     if (w && w.startsWith('ep:') && E.cm !== 'sp') { pts().splice(+w.slice(3), 1); envSel = -1; sync(); }
+    // between In and Out: the loop of the cue itself, as in the position bar
+    else if (!w && !E.envOn && !e.shiftKey && t.kind === 'cue' && fx(p.x) >= E.inF && fx(p.x) <= E.outF) toggleCueLoop(t.pid, t.i);
   });
   // minimap: drag the window, or jump there
   let mdrag = null;
@@ -7132,7 +7156,7 @@ const DE = {
   "Clear pad": "Kachel leeren",
   "Clear pad?": "Kachel leeren?",
   "Click a control (Go, Play, pad, Panic, level, Mute …).": "Ein Bedienelement anklicken (Go, Play, Kachel, Panic, Pegel, Mute …).",
-  "Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping": "Klicken: Cue-Punkt setzen (Play startet dort, Stopp springt zur zuletzt angeklickten Stelle zurück); im laufenden Cue springt er auch dorthin. Umschalt + Klick während des Abspielens setzt den Cue-Punkt ohne Sprung",
+  "Click: set the cue point (Play starts there, Stop returns to the place clicked last); while the cue runs it also jumps there. Shift-click while playing sets the cue point without jumping. Double-click in Edit mode: loop this cue on or off": "Klicken: Cue-Punkt setzen (Play startet dort, Stopp springt zur zuletzt angeklickten Stelle zurück); im laufenden Cue springt er auch dorthin. Umschalt + Klick während des Abspielens setzt den Cue-Punkt ohne Sprung. Doppelklick im Edit-Mode: Loop dieses Cues ein oder aus",
   "Own web pages of this player that are open right now": "Eigene Webseiten dieses Players, die gerade offen sind",
   "Own web page": "Eigene Webseite",
   "The page only operates this player: GO, Play, Pause, Stop, cues, position bar, Monitor.": "Die Seite bedient nur diesen Player: GO, Play, Pause, Stop, Cues, Zeitleiste, Monitor.",
@@ -7274,7 +7298,7 @@ const DE = {
   "Delete this marker": "Diesen Marker löschen",
   "Name (optional)": "Name (optional)",
   "At most 64 markers per file": "Höchstens 64 Marker pro Datei",
-  "Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Auf dem Zeitlineal ziehen oder Umschalt + Ziehen: Bereich markieren und loopen; ein Klick daneben entfernt ihn. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben (bei eingeschaltetem Loop markiert Ziehen), zwei Finger: zoomen. Zeiten als m:ss.mmm oder Sekunden.",
+  "Drag In, Out and the fade handles (top); click on the area to place the cursor. Drag on the time ruler, or Shift + drag: mark a part and loop it; a click beside it removes it. Double-click between In and Out: loop of the cue on or off. Mouse wheel: zoom, Shift + wheel or drag: pan (while Loop is on a drag marks), two fingers: zoom. Times as m:ss.mmm or seconds.": "In, Out und die Fade-Griffe (oben) ziehen, auf die Fläche klicken: Cursor. Auf dem Zeitlineal ziehen oder Umschalt + Ziehen: Bereich markieren und loopen; ein Klick daneben entfernt ihn. Doppelklick zwischen In und Out: Loop des Cues ein oder aus. Mausrad: zoomen, Umschalt + Rad oder Ziehen: verschieben (bei eingeschaltetem Loop markiert Ziehen), zwei Finger: zoomen. Zeiten als m:ss.mmm oder Sekunden.",
   "Drag a file from the library onto a pad. Tap a pad: settings.": "Datei aus der Mediathek auf eine Kachel ziehen. Kachel antippen: Einstellungen.",
   "Drag to reorder": "Ziehen zum Sortieren",
   "Drop files here to upload": "Dateien zum Hochladen hier ablegen",
@@ -7507,6 +7531,10 @@ const DE = {
   "Set In and Out to the marked part. Mark: drag on the time ruler, or Shift + drag on the waveform.": "In und Out auf den markierten Teil setzen. Markieren: auf dem Zeitlineal ziehen oder Umschalt + Ziehen auf der Wellenform.",
   "Loop the preview (key L): it repeats the marked part, or In to Out when nothing is marked. Mark: drag on the time ruler, or on the waveform while Loop is on. Only for listening, the cue is not changed.": "Vorhören als Loop (Taste L): wiederholt den markierten Teil, ohne Markierung In bis Out. Markieren: auf dem Zeitlineal ziehen, bei eingeschaltetem Loop auch auf der Wellenform. Nur zum Hören, der Cue ändert sich nicht.",
   "Loop on or off": "Loop ein oder aus",
+  "Loop on for this cue": "Loop für diesen Cue ein",
+  "Loop on for this cue, Auto-Follow off": "Loop für diesen Cue ein, Auto-Follow aus",
+  "Loop off for this cue": "Loop für diesen Cue aus",
+  "Stop the player to switch the loop of the cue": "Player stoppen, um den Loop des Cues umzuschalten",
   "Set Out": "Out hier",
   "Set the in point to the cursor": "In-Punkt auf den Cursor setzen",
   "Set the out point to the cursor": "Out-Punkt auf den Cursor setzen",

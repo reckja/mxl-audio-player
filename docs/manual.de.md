@@ -90,6 +90,7 @@ Oben die Cue-Felder, darunter alle Layer. Der Layer in Bearbeitung ist gross und
 - **Liste wiederholen:** nach dem letzten Cue geht der Standby zurück auf den ersten; nichts startet von selbst (mit Durchlaufen läuft die Liste endlos). Beide Schalter ändert man im Edit-Mode.
 - Von einem Cue läuft nur eine Kopie: erneutes Starten blendet die laufende Kopie aus. Automatische Starts sind etwa alle 100 ms getaktet; Stopp, Panic oder Solo brechen wartende Cues ab; ein pausierter Player startet nichts.
 - **Cue-Punkt:** ein Klick in die Positionsleiste setzt ihn; Play startet dort, Stopp springt dorthin zurück. **Umschalt+Klick** setzt ihn ohne Sprung; ein Marker-Strich wirkt wie diese Stelle. Wird vergessen, wenn ein anderer Cue gewählt oder gespielt wird; nicht gespeichert.
+- **Loop per Doppelklick** (Edit-Mode, Player gestoppt): ein Doppelklick in die Positionsleiste schaltet den Loop des Standby-Cues, ein Doppelklick zwischen In und Out im Wellenform-Editor den des offenen Cues. Die Leiste zeigt das Loop-Symbol. Ein Cue mit Loop spielt In bis Out lückenlos im Kreis; wo der Sprung knacken würde, werden 2 ms überblendet.
 - **Mono-Datei auf Stereo-Ausgang:** der Player fragt *Beide Kanäle* (`1,1`) oder *Nur links*.
 
 ### Aus ZIP importieren

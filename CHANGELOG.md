@@ -7,9 +7,11 @@ All notable changes are listed here. The release text is taken from the section 
 ### Added
 
 - **Loop in the waveform editor.** New switch **Loop** next to *Preview* (key **L**, changeable in Controls): the preview repeats the marked part, or In to Out when nothing is marked. Mark a part by dragging on the time ruler or with Shift + drag on the waveform (while Loop is on a plain drag marks, too, also with one finger); marking switches Loop on, a click beside the part removes it. In, Out, the edges of the part, fades and the level curve can be dragged while it plays, the loop follows. **Selection to In/Out** (German «Auswahl als In/Out übernehmen») makes the marked part the played range. Loop and marking are for listening only: nothing is stored and the show does not change. The loop runs in the server and is sample-exact; where the jump would click, it is crossfaded over 2 ms (music that was cut to loop stays untouched). API (additive): `loop` `{from,to}` in `POST /api/v1/preview`, `PUT /api/v1/preview/{session}/range`, `frame` in the preview status.
+- **Loop of a cue by double-click.** In Edit mode a double-click in the position bar switches the loop of the standby cue on or off, in the waveform editor a double-click between In and Out that of the open cue (player stopped; with Auto-Follow the cue goes back to *Like the player*, as with the Loop box). The position bar shows the loop symbol while its cue loops, in Show mode, too.
 
 ### Fixed
 
+- **No click where a looping cue or pad jumps back.** The jump was sample-exact but a hard cut. Now the last 2 ms before it fade over into the audio that leads to the start, per layer that reaches the end of the cue, pan and surround position included. The length of the loop and its first sound stay exact; music that was cut to loop (no step at the jump) stays bit-exact.
 - **Double master hint.** «This layer is longer than the master» was shown twice (layer row and editor) while the editor is open; now only in the editor.
 
 ### Changed

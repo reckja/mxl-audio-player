@@ -1152,6 +1152,12 @@ impl Core {
                     if (lg0 == 0.0 && lg1 == 0.0) || k1 <= k0 {
                         continue;
                     }
+                    // the last frames before a looping cue jumps back (0: no crossfade there)
+                    let join = if voice.looping {
+                        layer.loop_fade as i64
+                    } else {
+                        0
+                    };
                     let clip_ch = layer.clip.channels;
                     let (dml, dmr) = if monitored {
                         self.shared.downmix_of(out.channels)
@@ -1172,15 +1178,16 @@ impl Core {
                             for k in k0..k1 {
                                 let off = pos + k - done - lstart;
                                 let frame = layer.in_frame + off as usize;
-                                let g = layer_gain(
+                                let g = layer_mix(
                                     voice,
                                     layer,
                                     lg0 + dg * k as f32,
                                     len,
                                     off,
                                     start as i64 + k,
+                                    join,
                                 );
-                                let v = layer.clip.data[frame * clip_ch + src] * g * w;
+                                let v = g.sample(layer, frame, src) * w;
                                 if !live_muted {
                                     dst[k as usize] += v;
                                 }
@@ -1202,27 +1209,28 @@ impl Core {
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(
+                            let g = layer_mix(
                                 voice,
                                 layer,
                                 lg0 + dg * k as f32,
                                 len,
                                 off,
                                 start as i64 + k,
+                                join,
                             );
-                            let p = bal_pos(&layer.bal, off);
+                            let mut p = bal_pos(&layer.bal, off);
+                            if g.w > 0.0 {
+                                // the position moves to the one after the jump
+                                p += (bal_pos(&layer.bal, 0) - p) * g.w;
+                            }
                             let (l, r) = if stereo {
                                 (
-                                    layer.clip.data[frame * clip_ch + src(0)]
-                                        * g
-                                        * (1.0 - p).min(1.0),
-                                    layer.clip.data[frame * clip_ch + src(1)]
-                                        * g
-                                        * (1.0 + p).min(1.0),
+                                    g.sample(layer, frame, src(0)) * (1.0 - p).min(1.0),
+                                    g.sample(layer, frame, src(1)) * (1.0 + p).min(1.0),
                                 )
                             } else {
                                 let (s, c) = ((p + 1.0) * std::f32::consts::FRAC_PI_4).sin_cos();
-                                let v = layer.clip.data[frame * clip_ch + src(0)] * g;
+                                let v = g.sample(layer, frame, src(0));
                                 (v * c, v * s)
                             };
                             if !live_muted {
@@ -1247,23 +1255,33 @@ impl Core {
                         );
                         let (g0, g1) = (pan.gains(o0, stereo), pan.gains(o1, stereo));
                         let span = (k1 - k0).max(1) as f32;
+                        // gains after the jump of a loop, when this part reaches the crossfade
+                        let after = if i64::from(o1) > len - join {
+                            pan.gains(0, stereo)
+                        } else {
+                            g1
+                        };
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(
+                            let g = layer_mix(
                                 voice,
                                 layer,
                                 lg0 + dg * k as f32,
                                 len,
                                 off,
                                 start as i64 + k,
+                                join,
                             );
                             let t = (k - k0) as f32 / span;
                             for s in 0..width {
                                 let src = layer.channels.as_ref().map_or(s, |m| usize::from(m[s]));
-                                let v = layer.clip.data[frame * clip_ch + src] * g;
+                                let v = g.sample(layer, frame, src);
                                 for c in 0..pan.layout.channels.min(out.channels) {
-                                    let w = g0[s][c] + (g1[s][c] - g0[s][c]) * t;
+                                    let mut w = g0[s][c] + (g1[s][c] - g0[s][c]) * t;
+                                    if g.w > 0.0 {
+                                        w += (after[s][c] - w) * g.w;
+                                    }
                                     if w == 0.0 {
                                         continue;
                                     }
@@ -1285,15 +1303,16 @@ impl Core {
                         for k in k0..k1 {
                             let off = pos + k - done - lstart;
                             let frame = layer.in_frame + off as usize;
-                            let g = layer_gain(
+                            let g = layer_mix(
                                 voice,
                                 layer,
                                 lg0 + dg * k as f32,
                                 len,
                                 off,
                                 start as i64 + k,
+                                join,
                             );
-                            let v = layer.clip.data[frame * clip_ch + src] * g;
+                            let v = g.sample(layer, frame, src);
                             if !live_muted {
                                 dst[k as usize] += v;
                             }
@@ -1416,6 +1435,60 @@ impl Core {
         self.shared.voices.store(active, Ordering::Relaxed);
         self.shared.blocks.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// How one frame of a layer is mixed: its own gain and, in the crossfade before a looping cue jumps
+/// back, a second frame of the file with the audio that leads to the start.
+struct Mix {
+    gain: f32,
+    /// Weight of what comes after the jump, 0 outside the crossfade.
+    w: f32,
+    lead: usize,
+    lead_gain: f32,
+}
+
+impl Mix {
+    #[inline]
+    fn sample(&self, layer: &LayerSpec, frame: usize, ch: usize) -> f32 {
+        let n = layer.clip.channels;
+        let v = layer.clip.data[frame * n + ch] * self.gain;
+        if self.w > 0.0 {
+            v + layer.clip.data[self.lead * n + ch] * self.lead_gain
+        } else {
+            v
+        }
+    }
+}
+
+/// `layer_gain` with the crossfade over the last `join` frames of a looping layer (0: none). The
+/// lead keeps the length of the loop exact and its first sound untouched.
+#[inline]
+fn layer_mix(
+    voice: &Voice,
+    layer: &LayerSpec,
+    gain: f32,
+    len: i64,
+    off: i64,
+    at: i64,
+    join: i64,
+) -> Mix {
+    let mut m = Mix {
+        gain: layer_gain(voice, layer, gain, len, off, at),
+        w: 0.0,
+        lead: 0,
+        lead_gain: 0.0,
+    };
+    let left = len - off;
+    if left <= join {
+        m.w = (join - left + 1) as f32 / join as f32;
+        m.gain *= 1.0 - m.w;
+        // a layer with a start delay is silent after the jump: it only fades out
+        if layer.start == 0 {
+            m.lead = loop_lead(layer.in_frame, left as usize);
+            m.lead_gain = layer_gain(voice, layer, gain, len, 0, at) * m.w;
+        }
+    }
+    m
 }
 
 /// Gain of a layer at the position `off` of its played range (`at` is the block clock index):
@@ -3170,6 +3243,136 @@ mod tests {
             core.shared.voice(1).is_none(),
             "a loop ends with its fade-out"
         );
+    }
+
+    /// Play a looping cue of one layer for `blocks` blocks of 8 frames; all channels of output 0.
+    fn play_loop(layers: Vec<LayerSpec>, channels: usize, blocks: u64) -> Vec<Vec<f32>> {
+        let (mut core, _g) = core();
+        let out = output(&mut core, 0, channels);
+        let mut cue = Cue { layers };
+        cue.join_loop();
+        core.apply(
+            Command::Play {
+                id: 1,
+                cue: Box::new(cue),
+                start_pos: 0,
+                opts: PlayOpts {
+                    looping: true,
+                    ..PlayOpts::default()
+                },
+                quant: None,
+            },
+            0,
+        );
+        for b in 0..blocks {
+            core.render(b * 8);
+        }
+        let blocks = out.lock().unwrap();
+        (0..channels)
+            .map(|c| {
+                blocks
+                    .iter()
+                    .flat_map(|b| b.1[c * 8..(c + 1) * 8].to_vec())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn tone(channels: usize, frames: usize) -> Arc<Clip> {
+        let mut data = Vec::new();
+        for i in 0..frames {
+            let v = 0.8 * (std::f32::consts::TAU * i as f32 / 48.0).sin();
+            data.extend(std::iter::repeat_n(v, channels));
+        }
+        Arc::new(Clip::new(channels, data).unwrap())
+    }
+
+    fn biggest_step(v: &[f32]) -> f32 {
+        v.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
+    }
+
+    /// Largest step of `tone` by itself, with some room for the crossfade.
+    const NATURAL: f32 = 1.5 * 0.8 * std::f32::consts::TAU / 48.0;
+
+    #[test]
+    fn a_loop_that_would_click_is_crossfaded_and_keeps_its_length() {
+        // 492 frames: a quarter period too many, without the fade the jump is a step of 0.8
+        for (a, routed) in [(0, false), (480, false), (480, true)] {
+            let mut l = LayerSpec::new(tone(1, 2000), 0);
+            (l.in_frame, l.out_frame) = (a, a + 492);
+            if routed {
+                l.matrix = Some(vec![(0, 0, 1.0)]);
+            }
+            let v = play_loop(vec![l], 1, 200).remove(0);
+            assert!(biggest_step(&v) < NATURAL, "{}", biggest_step(&v));
+            assert_eq!(v[..396], v[492..888], "the start of the loop is untouched");
+            assert_eq!(v[492..984], v[984..1476], "every round is the same");
+        }
+    }
+
+    #[test]
+    fn a_loop_without_a_step_stays_bit_exact() {
+        let mut l = LayerSpec::new(tone(1, 2000), 0);
+        (l.in_frame, l.out_frame) = (480, 960);
+        let clip = l.clip.clone();
+        let v = play_loop(vec![l], 1, 120).remove(0);
+        for (i, s) in v.iter().enumerate() {
+            assert_eq!(*s, clip.data[480 + i % 480], "frame {i}");
+        }
+        // with a fade at both ends there is nothing to join either
+        let mut l = LayerSpec::new(tone(1, 492), 0);
+        (l.fade_in, l.fade_out) = (100, 100);
+        let mut cue = Cue { layers: vec![l] };
+        cue.join_loop();
+        assert_eq!(cue.layers[0].loop_fade, 0);
+    }
+
+    #[test]
+    fn pan_curves_and_surround_positions_do_not_click_at_the_jump() {
+        // the position runs from one side to the other and jumps back with the loop
+        let mut l = LayerSpec::new(tone(1, 2000), 0);
+        (l.in_frame, l.out_frame) = (480, 972);
+        l.bal = vec![(0, -1.0), (491, 1.0)];
+        for ch in play_loop(vec![l.clone()], 2, 200) {
+            assert!(biggest_step(&ch) < NATURAL, "{}", biggest_step(&ch));
+        }
+        l.bal.clear();
+        let key = |frame, azimuth| crate::panner::PanKey {
+            frame,
+            azimuth,
+            elevation: 0.0,
+            spread: 0.0,
+            divergence: 0.0,
+            lfe_db: -100.0,
+            lfe_only: false,
+        };
+        l.pan = crate::panner::layout(6).map(|layout| crate::panner::Pan {
+            layout,
+            keys: vec![key(0, -30.0), key(491, 30.0)],
+        });
+        for ch in play_loop(vec![l], 6, 200) {
+            assert!(biggest_step(&ch) < NATURAL, "{}", biggest_step(&ch));
+        }
+    }
+
+    #[test]
+    fn layers_of_a_loop_are_joined_only_where_they_reach_its_end() {
+        let steady = Arc::new(Clip::new(1, vec![0.5; 2000]).unwrap());
+        let mut long = LayerSpec::new(steady.clone(), 0);
+        long.start = 200;
+        long.out_frame = 800;
+        let mut short = LayerSpec::new(steady, 0);
+        short.out_frame = 400;
+        let mut cue = Cue {
+            layers: vec![long.clone(), short],
+        };
+        cue.join_loop();
+        assert_eq!(cue.layers[0].loop_fade, LOOP_FADE);
+        assert_eq!(cue.layers[1].loop_fade, 0);
+        // the delayed layer is silent after the jump, so it fades out before it
+        let v = play_loop(vec![long], 1, 200).remove(0);
+        assert!(v[903] > 0.49 && v[999].abs() < 1e-6 && v[1000] == 0.0);
+        assert!(biggest_step(&v[300..1100]) < 0.01);
     }
 
     #[test]

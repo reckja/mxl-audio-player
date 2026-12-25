@@ -101,6 +101,9 @@ pub struct LayerSpec {
     /// the audible cells. `Some` replaces `channels`, `pan` and `bal`: every cell adds the file
     /// channel to the output channel of `output` (`Some(vec![])`: silence).
     pub matrix: Option<Matrix>,
+    /// Crossfade at the jump of a looping cue, in frames before the end of the layer (see
+    /// `Cue::join_loop`; 0: none, the default).
+    pub loop_fade: usize,
 }
 
 impl LayerSpec {
@@ -129,6 +132,7 @@ impl LayerSpec {
             start: 0,
             bal: Vec::new(),
             matrix: None,
+            loop_fade: 0,
         }
     }
 
@@ -164,6 +168,40 @@ impl Cue {
                     !c.is_empty() && c.iter().all(|&i| usize::from(i) < l.clip.channels)
                 })
         })
+    }
+
+    /// Prepare the cue for playing in a circle: every layer that sounds up to the end of the cue
+    /// gets a 2 ms crossfade there when the jump would click. Called where the cue is built, never
+    /// in the audio thread.
+    pub fn join_loop(&mut self) {
+        use crate::engine::{loop_join, shape_gain, LOOP_FADE};
+        let end = self.len();
+        for l in &mut self.layers {
+            l.loop_fade = 0;
+            let len = l.len();
+            if len < 2 || l.end() != end {
+                continue;
+            }
+            let clip = &l.clip;
+            let value = |c: usize, i: usize| {
+                clip.data[(l.in_frame + i) * clip.channels + c]
+                    * shape_gain(l, len as i64, i as i64)
+            };
+            let fade = (0..clip.channels)
+                .map(|c| {
+                    if l.start == 0 {
+                        loop_join(len, |i| value(c, i))
+                    } else if value(c, len - 1).abs() > 2e-4 {
+                        // the layer is silent after the jump (start delay): it only fades out
+                        LOOP_FADE.min(len / 2)
+                    } else {
+                        0
+                    }
+                })
+                .max()
+                .unwrap_or(0);
+            l.loop_fade = fade;
+        }
     }
 
     /// Length in frames: the longest layer.
