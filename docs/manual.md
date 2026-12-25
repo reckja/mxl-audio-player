@@ -179,6 +179,7 @@ Show mode locks the structure (no pencils, no editor, no import, upload or expor
 | Element | Meaning |
 | --- | --- |
 | Bars | One per channel, −60 … 0 dBFS, white line = peak hold; green, yellow, red = normal, high, near full scale |
+| Red ring around a bar | This channel reached 0 dBFS or more (clipping) while the page was open. It stays until you click the meter of the output (hold per browser; point at it to see the channels) |
 | Channel names | M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = … Lss Rss Lrs Rrs, +Ltf Rtf Ltr Rtr for .4; others numbered |
 | Headphones at an output | Listen to this output in the browser: its stereo downmix as sent (mono on both sides). Several can be on, summed by a soft limiter. A player on *Live mute* is not heard there |
 | **Stream** | Own audio level of a stream player, before the output |

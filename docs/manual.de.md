@@ -179,6 +179,7 @@ Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Uplo
 | Element | Bedeutung |
 | --- | --- |
 | Balken | Einer pro Kanal, −60 … 0 dBFS, weisse Linie = Peak-Hold; grün, gelb, rot = normal, hoch, nahe Vollaussteuerung |
+| Roter Ring um einen Balken | Dieser Kanal hat 0 dBFS oder mehr erreicht (Übersteuerung), während die Seite offen war. Der Ring bleibt, bis du das Meter des Ausgangs anklickst (pro Browser; beim Zeigen darauf siehst du die Kanäle) |
 | Kanalnamen | M, L R, L R C, 5.1 = L R C LFE Ls Rs, 7.1 = … Lss Rss Lrs Rrs, +Ltf Rtf Ltr Rtr bei .4; andere nummeriert |
 | Kopfhörer an einem Ausgang | Diesen Ausgang im Browser mithören: sein Stereo-Downmix, wie gesendet (Mono auf beiden Seiten). Mehrere können an sein, summiert über einen weichen Limiter. Ein Player auf *Live stumm* ist dort nicht zu hören |
 | **Stream** | Eigener Audiopegel eines Stream-Players, vor dem Ausgang |

@@ -872,14 +872,13 @@ body.cwfull #lib{z-index:5}
 .mroute.none{color:var(--faint)}
 .mroute.off{color:var(--warn-soft-text)}
 .mbars{display:flex;gap:4px;height:70px}
-.mbar{position:relative;width:14px;height:100%;background:linear-gradient(to top,var(--mt-green) 0%,var(--mt-green) 68%,var(--mt-yellow) 74%,var(--mt-yellow) 88%,var(--mt-red) 92%,var(--mt-red) 100%);border-radius:2px;overflow:hidden}
+.mbar{position:relative;width:16px;height:100%;background:linear-gradient(to top,var(--mt-green) 0%,var(--mt-green) 68%,var(--mt-yellow) 74%,var(--mt-yellow) 88%,var(--mt-red) 92%,var(--mt-red) 100%);border-radius:2px;overflow:hidden}
 .mbar .mask{position:absolute;left:0;right:0;top:0;height:100%;background:var(--mt-mask)}
 .mbar .pk{position:absolute;left:0;right:0;height:2px;background:var(--mt-pk);bottom:0}
 .mbar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to top,transparent 0,transparent calc(16.66% - 1px),var(--mt-grid) calc(16.66% - 1px),var(--mt-grid) 16.66%)}
 .mch{display:flex;gap:4px}
-.mch span{width:14px;display:flex;justify-content:center;font-size:9px;color:var(--faint);white-space:nowrap;overflow:visible}
-.mch.long span{font-size:8px;letter-spacing:-.04em}
-.mscale{flex:none;position:relative;width:26px;height:70px;margin-right:-10px;align-self:flex-end;margin-bottom:15px;font:9px var(--mono);color:var(--faint)}
+.mch span{width:16px;display:flex;justify-content:center;font-size:10px;line-height:12px;letter-spacing:-.02em;color:var(--faint);white-space:nowrap;overflow:visible}   /* never under 10 px; «LFE» is as wide as a bar and its gap */
+.mscale{flex:none;position:relative;width:26px;height:70px;margin-right:-10px;align-self:flex-end;margin-bottom:38px;font:10px var(--mono);color:var(--faint)}
 .mscale span{position:absolute;right:0;transform:translateY(50%)}
 .mgrp.sil .ml{color:var(--faint)}
 
@@ -1047,7 +1046,7 @@ body.fixedgrid .pos{min-height:0}
 }
 @media (max-height:520px) and (orientation:landscape){
   #meters{min-height:96px}
-  .mbars{height:48px}
+  .mbars,.mscale{height:48px}
   .mscale{display:none}
 }
 @media (min-width:2200px){
@@ -1111,8 +1110,9 @@ html.pagemode body.fixedgrid main { padding: 8px; }
   body.mnarrow #btnMeters{right:81px}
   body.mnarrow #meters .mframe{padding:5px 6px 4px}
   body.mnarrow #meters .mfh,body.mnarrow #meters .mgrp .ml,body.mnarrow #meters .mroute,body.mnarrow #meters .mch{display:none}
-  body.mnarrow #meters .mbars{gap:2px}
-  body.mnarrow #meters .mbar{width:7px}
+  body.mnarrow #meters .mbars{gap:2px;max-width:100%}
+  body.mnarrow #meters .mbar{width:7px;flex:0 1 auto;min-width:0}   /* 10 and 12 channels get thinner bars, none is cut off */
+  body.mnarrow #meters .mbar[data-clipped]{box-shadow:0 0 0 1px var(--audio-clip)}
   body.mnarrow #meters .mframe>.mfb{gap:6px 8px}
   body.mhide #meters{width:30px;padding:0;overflow:hidden}
   body.mhide #meters>*{display:none}
@@ -1190,6 +1190,8 @@ button,input,select{transition:background-color 80ms,border-color 80ms,color 80m
 html.theming *,html.theming *::before,html.theming *::after{transition:background-color 120ms,color 120ms,border-color 120ms,fill 120ms,stroke 120ms!important}
 /* Meter: groove channel, rounded, level -> warn -> clip */
 .mbar,.lvl{border-radius:calc(3px*var(--audio-roundness));box-shadow:inset 0 1px 2px color-mix(in srgb,#000 calc(45% * var(--audio-depth)),transparent),0 0 0 1px var(--line)}
+.mbar[data-clipped]{box-shadow:0 0 0 1.5px var(--audio-clip)}   /* 0 dBFS or more was reached: held until a click on the meter */
+.mbars[role=button]{cursor:pointer}
 
 /* ---------- step 2: main view (DAW-like: LCD readouts, segmented transport, one accent, neutral surfaces) ---------- */
 .mframe{border:1px solid var(--line);background:var(--panel);border-top:3px solid color-mix(in srgb,var(--pc,var(--line)) 80%,transparent)}   /* the player colour is only a key bar */
@@ -6542,6 +6544,7 @@ async function playerOutputsDialog(pid) {
  * ===================================================================== */
 const meters = new Map();      // output key (or stream:<player id>) -> [{el, bars:[{mask, pk, lvl, peak, t}]}]: one entry per frame the output is shown in
 let meterSig = '';
+const clipHold = new Map();    // output key -> [true per channel that reached 0 dBFS or more]: held in this browser until a click on the meter
 const meterBox = $('#meters');
 const dbFrac = d => Math.max(0, Math.min(1, ((d == null || !isFinite(d) ? -120 : d) + 60) / 60));
 
@@ -6551,10 +6554,27 @@ const channelNames = n => n === 1 ? ['M'] : n === 2 ? ['L', 'R'] : n === 3 ? ['L
   : n === 8 ? SURR8 : n === 10 ? [...SURR, ...HEIGHT] : n === 12 ? [...SURR8, ...HEIGHT] : null;
 
 function addMeter(key, el) {
-  const e = { el, bars: $$('.mbar', el).map(b => ({ mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) };
+  const e = { el, box: $('.mbars', el), bars: $$('.mbar', el).map(b => ({ el: b, mask: $('.mask', b), pk: $('.pk', b), lvl: -120, peak: -120, t: 0, mv: '', pv: '' })) };
   if (!meters.has(key)) meters.set(key, []);
   meters.get(key).push(e);
+  e.box.dataset.key = key;
+  paintClip(key);
 }
+/** The clip ring of a meter: on every channel that clipped, until the meter is clicked (or Enter / Space while it has focus). */
+function paintClip(key) {
+  const held = clipHold.get(key) || [];
+  for (const m of meters.get(key) || []) {
+    m.bars.forEach((b, i) => { if (!!held[i] !== b.el.hasAttribute('data-clipped')) b.el.toggleAttribute('data-clipped', !!held[i]); });
+    const names = channelNames(m.bars.length), list = m.bars.map((b, i) => held[i] ? (names ? names[i] : i + 1) : null).filter(x => x != null);
+    if (list.length) {
+      const s = `Clipped (0 dBFS or more): ${list.join(' ')}. Click to reset.`;
+      m.box.title = s; m.box.setAttribute('aria-label', s); m.box.setAttribute('role', 'button'); m.box.tabIndex = 0;
+    } else for (const a of ['title', 'aria-label', 'role', 'tabindex']) m.box.removeAttribute(a);
+  }
+}
+const resetClip = e => { const box = e.target.closest('.mbars[role=button]'); if (!box) return false; clipHold.delete(box.dataset.key); paintClip(box.dataset.key); return true; };
+meterBox.addEventListener('click', resetClip);
+meterBox.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && resetClip(e)) { e.preventDefault(); e.stopPropagation(); } });
 
 function renderMeterGroups() {
   const sig = JSON.stringify([S.outputs, S.players.map(p => [p.id, p.name, playerColor(p.id)]), S.players.filter(q => q.kind === 'stream').map(q => [q.id, q.stream && q.stream.output])]);
@@ -6566,10 +6586,10 @@ function renderMeterGroups() {
   meterBox.innerHTML = `<div class="mscale">${scale.map(d => `<span style="bottom:${dbFrac(d) * 100}%">${d}</span>`).join('')}</div>`;
   // The column is as wide as its widest output needs (at most 12 meters in a line), but not narrower than six meters
   const widest = Math.min(12, Math.max(6, ...S.outputs.map(o => o.channels)));
-  document.body.style.setProperty('--mw', (widest * 18 + 52) + 'px');
+  document.body.style.setProperty('--mw', (widest * 20 + 52) + 'px');
   const bar = '<div class="mbar"><div class="mask"></div><div class="pk"></div></div>';
   const rows = (n, names) => `<div class="mbars">${bar.repeat(n)}</div>
-      <div class="mch${names && names.some(x => x.length > 2) ? ' long' : ''}">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
+      <div class="mch">${Array.from({ length: n }, (_, i) => `<span>${names ? names[i] : i + 1}</span>`).join('')}</div>`;
   // One frame per player, tinted with its colour, with the outputs of that player (every output has one owner).
   const frames = new Map();
   const frameOf = p => {
@@ -6640,8 +6660,10 @@ function paintMeters(data) {
   for (const p of S.players) if (p.kind === 'stream') data['stream:' + p.id] = p.stream && p.stream.phase === 'playing' ? p.stream.peak_db : [];
   for (const [key, list] of meters) for (const m of list) {
     const vals = data[key] || [];
+    let fresh = false;
     m.bars.forEach((b, i) => {
       const db = vals[i] == null ? -120 : vals[i];
+      if (db >= 0) { const h = clipHold.get(key) || []; if (!h[i]) { h[i] = true; clipHold.set(key, h); fresh = true; } }
       b.lvl = db > b.lvl ? db : Math.max(db, b.lvl - 4);               // fast attack, smooth release
       if (db >= b.peak) { b.peak = db; b.t = now; }
       else if (now - b.t > 1500) b.peak = Math.max(db, b.peak - 1.5);    // peak hold, then fall
@@ -6649,6 +6671,7 @@ function paintMeters(data) {
       if (b.mv !== mv) { b.mv = mv; b.mask.style.height = mv; }
       if (b.pv !== pv) { b.pv = pv; b.pk.style.bottom = `calc(${pv} - 1px)`; b.pk.style.opacity = b.peak > -59 ? 1 : 0; }
     });
+    if (fresh) paintClip(key);
   }
 }
 function zeroMeters() { paintMeters({}); for (const m of [...meters.values()].flat()) m.bars.forEach(b => { b.lvl = b.peak = -120; }); paintMeters({}); }
@@ -7860,6 +7883,7 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^«(.*?)»: now press the key or move the control \\(Esc cancels\\)\\.$", "«$1»: jetzt die Taste oder den Regler drücken (Esc bricht ab).", "1"],
   ["^Cannot be played \\((.*?) kHz\\): (.*?)$", "Nicht abspielbar ($1 kHz): $2", ""],
   ["^(.*?) channels do not fit on «(.*?)» \\((.*?) channels\\)\\.$", "$1 Kanäle passen nicht auf «$2» ($3 Kanäle).", ""],
+  ["^Clipped \\(0 dBFS or more\\): (.*?)\\. Click to reset\\.$", "Übersteuert (0 dBFS oder mehr): $1. Klicken setzt zurück.", ""],
   ["^At this level the peak is at (.*?) dBFS: clipping possible\\.$", "Mit diesem Pegel liegt die Spitze bei $1 dBFS: Übersteuerung (Clipping) möglich.", ""],
   ["^Azimuth (.*?)° \\(center 0°, right positive\\)$", "Azimut $1° (Mitte 0°, rechts positiv)", ""],
   ["^Channels «(.*?)» do not fit the file \\((.*?) channels\\)\\.$", "Kanäle «$1» passen nicht zur Datei ($2 Kanäle).", ""],

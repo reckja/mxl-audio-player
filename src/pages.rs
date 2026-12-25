@@ -751,6 +751,24 @@ mod tests {
     }
 
     #[test]
+    fn meters_hold_a_clip_and_name_the_channels_readably() {
+        // audio/ui: 10 px is the smallest print; a clip is held until a click (behaviour checked in the browser).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            ".mch span{width:16px;display:flex;justify-content:center;font-size:10px;",
+            ".mbar[data-clipped]{box-shadow:0 0 0 1.5px var(--audio-clip)}",
+            "if (db >= 0) { const h = clipHold.get(key) || [];",
+            "meterBox.addEventListener('click', resetClip);",
+            "Übersteuert (0 dBFS oder mehr): $1. Klicken setzt zurück.",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        for s in ["font-size:8px", "font-size:9px", "font:9px"] {
+            assert!(!ui.contains(s), "{s}");
+        }
+    }
+
+    #[test]
     fn the_fade_row_shows_only_with_a_fade_or_a_selected_handle() {
         // The row is a flex box, so the hidden attribute needs its own rule (behaviour checked in the browser).
         let ui = include_str!("../web/index.html");
