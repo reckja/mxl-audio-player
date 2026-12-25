@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-25
+
 ### Added
 
 - **Clip ring at the meters.** A channel that reached 0 dBFS or more keeps a red ring around its bar until you click the meter of the output (or Enter while it has focus); the tooltip names the channels. Held in the browser from the peaks the server already sends (the highest sample of each tick, none is missed while the page is connected), no change to the API.
