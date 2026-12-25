@@ -37,7 +37,7 @@ The UI follows the design guideline in [docs/DESIGN.md](docs/DESIGN.md), inspire
 
 ## Screenshots
 
-The web UI in edit mode (dark theme; there is also a light theme and an automatic one). Cue-list players, a stream player and a cartwall, with the meter bridge on the right (one frame per player, the Main LTC at the end) and the header bar on the left:
+The web UI in edit mode (dark theme; there is also a light theme and an automatic one). A cue-list player and a cartwall, with the meter bridge on the right (one frame per player) and the header bar on the left:
 
 ![Web UI, dark theme](docs/screenshots/ui-dark-edit.png)
 
@@ -65,7 +65,7 @@ On a surround output (here 7.1.4) a click on a point of the pan curve opens the 
 
 ![Surround pan of one point](docs/screenshots/editor-surround-pan.png)
 
-The cue popup: the cue fields on top, below them the layers (the edited layer is big and holds the waveform editor, the others are slim rows):
+The cue popup: the cue fields on top, below them the layers (slim rows; the arrow opens a layer with its waveform editor):
 
 ![Cue popup](docs/screenshots/cue-popup.png)
 
