@@ -51,6 +51,30 @@ pub struct PreviewSpec {
     pub channel: Option<usize>,
     /// Start this many frames after `in_frame`.
     pub offset: usize,
+    /// Play this part of the range in a circle (see `PreviewSpec::set_loop`).
+    pub lp: Option<Loop>,
+}
+
+/// A part of the played range that repeats, in frames into the range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Loop {
+    from: usize,
+    to: usize,
+    /// Length of the crossfade at the jump (0: the end runs into the start by itself).
+    fade: usize,
+}
+
+/// What of a running preview can change without a new stream (the editor moves its handles).
+#[derive(Clone)]
+pub struct Range {
+    pub in_frame: usize,
+    pub out_frame: usize,
+    pub fade_in: u32,
+    pub fade_out: u32,
+    pub curve: Curve,
+    pub env: Vec<(u32, f32)>,
+    /// The part that repeats, in frames of the file.
+    pub lp: Option<(usize, usize)>,
 }
 
 impl PreviewSpec {
@@ -75,44 +99,105 @@ impl PreviewSpec {
             )
     }
 
+    /// Repeat the file frames `from..to`; they must lie inside the played range.
+    pub fn set_loop(&mut self, part: Option<(usize, usize)>) -> Result<(), Error> {
+        self.lp = None;
+        let Some((from, to)) = part else {
+            return Ok(());
+        };
+        if from >= to || from < self.in_frame || to > self.out_frame {
+            return Err(Error::Invalid(format!(
+                "loop {from}..{to} does not lie in the range {}..{}",
+                self.in_frame, self.out_frame
+            )));
+        }
+        let (from, to) = (from - self.in_frame, to - self.in_frame);
+        let value = |off: usize, right: bool| {
+            let (l, r) = self.stereo(self.in_frame + off);
+            (if right { r } else { l }) * self.gain_at(1.0, off)
+        };
+        let join = |right| crate::engine::loop_join(to - from, |i| value(from + i, right));
+        let fade = join(false).max(join(true));
+        self.lp = Some(Loop { from, to, fade });
+        Ok(())
+    }
+
     /// The stereo frame (interleaved L R) that starts `pos` frames into the range.
     /// Beyond the range it is silent.
     pub fn render(&self, pos: usize, out: &mut [f32; FRAME * 2]) {
         self.render_ramp(pos, (self.gain, self.gain), out);
     }
 
-    /// Like `render`, the level moves linearly from `level.0` to `level.1` over the frame
-    /// (live level change without a step).
-    pub fn render_ramp(&self, pos: usize, level: (f32, f32), out: &mut [f32; FRAME * 2]) {
+    /// One frame of the file on two ears.
+    fn stereo(&self, frame: usize) -> (f32, f32) {
         const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
         let ch = self.clip.channels;
+        let s = &self.clip.data[frame * ch..(frame + 1) * ch];
+        if let Some(c) = self.channel.filter(|c| *c < ch) {
+            return (s[c], s[c]);
+        }
+        // Downmix to stereo: ITU-style, the LFE channel is left out.
+        match ch {
+            1 => (s[0], s[0]),
+            6 => (s[0] + C * s[2] + C * s[4], s[1] + C * s[2] + C * s[5]),
+            8 => (
+                s[0] + C * s[2] + C * s[4] + C * s[6],
+                s[1] + C * s[2] + C * s[5] + C * s[7],
+            ),
+            _ => (s[0], s[1]),
+        }
+    }
+
+    /// Like `render`, the level moves linearly from `level.0` to `level.1` over the frame
+    /// (live level change without a step). Returns the position after the frame. With a loop the
+    /// position stays inside it; the last frames before the jump fade over into what leads to the
+    /// start of the loop, so the length of the loop is exact and its first sound stays untouched.
+    pub fn render_ramp(
+        &self,
+        mut pos: usize,
+        level: (f32, f32),
+        out: &mut [f32; FRAME * 2],
+    ) -> usize {
         for k in 0..FRAME {
-            let off = pos + k;
-            let (mut l, mut r) = (0.0, 0.0);
-            if off < self.len() {
-                let f = (self.in_frame + off) * ch;
-                let s = &self.clip.data[f..f + ch];
-                if let Some(c) = self.channel.filter(|c| *c < ch) {
-                    (l, r) = (s[c], s[c]);
-                } else {
-                    // Downmix to stereo: ITU-style, the LFE channel is left out.
-                    (l, r) = match ch {
-                        1 => (s[0], s[0]),
-                        2 => (s[0], s[1]),
-                        6 => (s[0] + C * s[2] + C * s[4], s[1] + C * s[2] + C * s[5]),
-                        8 => (
-                            s[0] + C * s[2] + C * s[4] + C * s[6],
-                            s[1] + C * s[2] + C * s[5] + C * s[7],
-                        ),
-                        _ => (s[0], s[1]),
-                    };
-                }
-                let lv = level.0 + (level.1 - level.0) * (k as f32 / FRAME as f32);
-                let g = self.gain_at(lv, off);
-                (l, r) = ((l * g).clamp(-1.0, 1.0), (r * g).clamp(-1.0, 1.0));
+            if let Some(p) = self.lp.filter(|p| !(p.from..p.to).contains(&pos)) {
+                pos = p.from;
             }
-            out[2 * k] = l;
-            out[2 * k + 1] = r;
+            let (mut l, mut r) = (0.0, 0.0);
+            if pos < self.len() {
+                let lv = level.0 + (level.1 - level.0) * (k as f32 / FRAME as f32);
+                (l, r) = self.stereo(self.in_frame + pos);
+                let g = self.gain_at(lv, pos);
+                (l, r) = (l * g, r * g);
+                if let Some(p) = self.lp.filter(|p| p.to - pos <= p.fade) {
+                    let left = p.to - pos;
+                    let w = (p.fade - left + 1) as f32 / p.fade as f32;
+                    let lead = crate::engine::loop_lead(self.in_frame + p.from, left);
+                    let (nl, nr) = self.stereo(lead);
+                    let g = self.gain_at(lv, p.from) * w;
+                    (l, r) = (l * (1.0 - w) + nl * g, r * (1.0 - w) + nr * g);
+                }
+            }
+            out[2 * k] = l.clamp(-1.0, 1.0);
+            out[2 * k + 1] = r.clamp(-1.0, 1.0);
+            pos += 1;
+        }
+        pos
+    }
+
+    /// Position in this spec of the place `pos` of `old` (the same place in the file, or the start
+    /// when that is in front of the range).
+    fn place_of(&self, old: &PreviewSpec, pos: usize) -> usize {
+        (old.in_frame + pos).saturating_sub(self.in_frame)
+    }
+}
+
+/// The first 2 ms of `frame` fade over from `old`.
+fn blend(old: &[f32; FRAME * 2], frame: &mut [f32; FRAME * 2]) {
+    const N: usize = crate::engine::LOOP_FADE;
+    for k in 0..N {
+        let w = (k + 1) as f32 / N as f32;
+        for i in [2 * k, 2 * k + 1] {
+            frame[i] = old[i] * (1.0 - w) + frame[i] * w;
         }
     }
 }
@@ -124,12 +209,17 @@ struct Ctl {
     /// Position to jump to (frames into the range), or -1.
     seek: AtomicI64,
     pos: AtomicU64,
+    /// The same place as a frame of the file (it stays right while the range changes).
+    frame: AtomicU64,
+    /// What plays (none for the live monitor); `changed` tells the thread to take it over.
+    spec: Mutex<Option<PreviewSpec>>,
+    changed: AtomicBool,
     /// Level of the layer (f32 bits, linear): the editor changes it while the preview plays.
     gain: AtomicU32,
     /// Largest sample (f32 bits) sent since the status was last read.
     peak: AtomicU32,
     state: AtomicU8,
-    length: u64,
+    length: AtomicU64,
     error: Mutex<String>,
     born: Instant,
     /// Milliseconds since `born` of the last sign of life.
@@ -156,6 +246,8 @@ impl Ctl {
 pub struct Status {
     pub state: &'static str,
     pub position: u64,
+    /// The position as a frame of the file.
+    pub frame: u64,
     pub length: u64,
     pub paused: bool,
     /// Peak (linear, 0 to 1) of what was sent since the last status call: the editor's meter.
@@ -325,6 +417,15 @@ impl Previews {
             paused: AtomicBool::new(false),
             seek: AtomicI64::new(-1),
             pos: AtomicU64::new(offset),
+            frame: AtomicU64::new(match &source {
+                Source::File(s) => s.in_frame as u64 + offset,
+                Source::Live(_) => 0,
+            }),
+            spec: Mutex::new(match &source {
+                Source::File(s) => Some(s.clone()),
+                Source::Live(_) => None,
+            }),
+            changed: AtomicBool::new(false),
             gain: AtomicU32::new(
                 match &source {
                     Source::File(s) => s.gain,
@@ -334,7 +435,7 @@ impl Previews {
             ),
             peak: AtomicU32::new(0),
             state: AtomicU8::new(CONNECTING),
-            length,
+            length: AtomicU64::new(length),
             error: Mutex::new(String::new()),
             born: Instant::now(),
             seen: AtomicU64::new(0),
@@ -377,11 +478,55 @@ impl Previews {
         Ok(())
     }
 
+    /// Length of the file a preview plays.
+    pub fn file_frames(&self, id: &str) -> Result<usize, Error> {
+        let c = self.get(id)?;
+        let spec = c.spec.lock().unwrap_or_else(|e| e.into_inner());
+        spec.as_ref()
+            .map(|s| s.clip.frames)
+            .ok_or_else(|| Error::Conflict("this is not a file preview".into()))
+    }
+
+    /// Change the range, the fades, the level curve and the loop of a running preview. It plays on
+    /// from the same place of the file; outside a loop it jumps to the start of the loop.
+    pub fn set_range(&self, id: &str, r: Range) -> Result<(), Error> {
+        let c = self.get(id)?;
+        let mut held = c.spec.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(now) = held.as_ref() else {
+            return Err(Error::Conflict("this is not a file preview".into()));
+        };
+        if r.in_frame >= r.out_frame || r.out_frame > now.clip.frames {
+            return Err(Error::Invalid(format!(
+                "range {}..{} does not fit {} frames",
+                r.in_frame, r.out_frame, now.clip.frames
+            )));
+        }
+        let mut spec = PreviewSpec {
+            clip: now.clip.clone(),
+            in_frame: r.in_frame,
+            out_frame: r.out_frame,
+            fade_in: r.fade_in,
+            fade_out: r.fade_out,
+            curve: r.curve,
+            env: r.env,
+            lp: None,
+            ..*now
+        };
+        spec.set_loop(r.lp)?;
+        c.touch();
+        c.length.store(spec.len() as u64, Ordering::Relaxed);
+        *held = Some(spec);
+        c.changed.store(true, Ordering::Release);
+        Ok(())
+    }
+
     pub fn seek(&self, id: &str, position: u64) -> Result<(), Error> {
         let c = self.get(id)?;
         c.touch();
-        c.seek
-            .store(position.min(c.length) as i64, Ordering::Relaxed);
+        c.seek.store(
+            position.min(c.length.load(Ordering::Relaxed)) as i64,
+            Ordering::Relaxed,
+        );
         Ok(())
     }
 
@@ -414,7 +559,8 @@ fn status(c: &Ctl) -> Status {
             _ => "failed",
         },
         position: c.pos.load(Ordering::Relaxed),
-        length: c.length,
+        frame: c.frame.load(Ordering::Relaxed),
+        length: c.length.load(Ordering::Relaxed),
         paused: c.paused.load(Ordering::Relaxed),
         peak: f32::from_bits(c.peak.swap(0, Ordering::Relaxed)),
         error: c.error.lock().map(|e| e.clone()).unwrap_or_default(),
@@ -460,12 +606,13 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
     let _ = encoder.set_bitrate(opus::Bitrate::Bits(BITRATE));
     ctl.state.store(PLAYING, Ordering::Relaxed);
 
-    let (spec, feed) = match source {
+    let (mut spec, feed) = match source {
         Source::File(s) => (Some(s), None),
         Source::Live(f) => (None, Some(f)),
     };
     let mut pos = spec.as_ref().map_or(0, |s| s.offset);
     let mut frame = Box::new([0.0f32; FRAME * 2]);
+    let mut before = Box::new([0.0f32; FRAME * 2]);
     let mut packet = [0u8; 1500];
     let mut t0 = Instant::now();
     let mut k: u64 = 0;
@@ -488,17 +635,33 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
         if jump >= 0 {
             pos = jump as usize;
         }
+        // the editor moved its handles: go on at the same place of the file with the new range
+        let mut old = None;
+        if ctl.changed.swap(false, Ordering::Acquire) {
+            let new = ctl.spec.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let (Some(new), Some(was)) = (new, spec.take()) {
+                let from = pos;
+                pos = new.place_of(&was, pos);
+                spec = Some(new);
+                if !ctl.paused.load(Ordering::Relaxed) {
+                    was.render_ramp(from, (level, level), &mut before);
+                    old = Some(&before);
+                }
+            }
+        }
         if let Some(feed) = &feed {
             feed.pop(&mut frame[..]);
         } else if let Some(spec) = &spec {
             if ctl.paused.load(Ordering::Relaxed) {
                 frame.fill(0.0);
-            } else if pos < spec.len() {
+            } else if pos < spec.len() || spec.lp.is_some() || old.is_some() {
                 // 10 ms: the level follows the field within one frame
                 let to = f32::from_bits(ctl.gain.load(Ordering::Relaxed));
-                spec.render_ramp(pos, (level, to), &mut frame);
+                pos = spec.render_ramp(pos, (level, to), &mut frame);
                 level = to;
-                pos += FRAME;
+                if let Some(old) = old {
+                    blend(old, &mut frame);
+                }
             } else if tail > 0 {
                 frame.fill(0.0);
                 tail -= 1;
@@ -508,7 +671,10 @@ fn run_stream(url: &str, source: Source, ctl: &Ctl) {
             }
         }
         if let Some(spec) = &spec {
-            ctl.pos.store(pos.min(spec.len()) as u64, Ordering::Relaxed);
+            let at = pos.min(spec.len());
+            ctl.pos.store(at as u64, Ordering::Relaxed);
+            ctl.frame
+                .store((spec.in_frame + at) as u64, Ordering::Relaxed);
             // positive floats order like their bits: a max over the bits is the max sample
             let pk = frame.iter().fold(0.0f32, |a, v| a.max(v.abs()));
             ctl.peak.fetch_max(pk.to_bits(), Ordering::Relaxed);
@@ -556,6 +722,7 @@ mod tests {
             env: Vec::new(),
             channel: None,
             offset: 0,
+            lp: None,
         }
     }
 
@@ -639,6 +806,113 @@ mod tests {
         assert!(second[(FRAME - 1) * 2] < 0.01, "and ends silent");
         let beyond = frame(&s, 960);
         assert!(beyond.iter().all(|v| *v == 0.0));
+    }
+
+    /// Play `n` frames of 10 ms, left ear only.
+    fn play(s: &PreviewSpec, mut pos: usize, n: usize) -> (Vec<f32>, usize) {
+        let mut out = Vec::new();
+        let mut f = Box::new([0.0; FRAME * 2]);
+        for _ in 0..n {
+            pos = s.render_ramp(pos, (1.0, 1.0), &mut f);
+            out.extend(f.iter().step_by(2));
+        }
+        (out, pos)
+    }
+
+    fn biggest_step(v: &[f32]) -> f32 {
+        v.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
+    }
+
+    #[test]
+    fn a_loop_repeats_its_part_sample_exact() {
+        // a click every time frame 1000 comes round; 700 frames are no multiple of the 480 of a packet
+        let mut s = spec(clip(1, 5000, |i, _| if i == 1000 { 0.9 } else { 0.0 }));
+        s.set_loop(Some((900, 1600))).unwrap();
+        let (v, pos) = play(&s, 0, 6);
+        let hits: Vec<usize> = (0..v.len()).filter(|&i| v[i] > 0.5).collect();
+        assert_eq!(hits, vec![100, 800, 1500, 2200], "a start outside jumps in");
+        assert_eq!(pos, 900 + 2880 % 700);
+    }
+
+    #[test]
+    fn the_jump_of_a_loop_is_crossfaded_only_when_it_would_click() {
+        let sine = |hz: f32| {
+            move |i: usize, _: usize| 0.8 * (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin()
+        };
+        // 480 frames are 10 periods of 1 kHz: the end runs into the start, nothing is changed
+        let mut s = spec(clip(1, 48_000, sine(1000.0)));
+        s.set_loop(Some((4800, 5280))).unwrap();
+        assert_eq!(s.lp.unwrap().fade, 0);
+        let (v, _) = play(&s, 4800, 3);
+        assert_eq!(v[..480], v[480..960]);
+        // a quarter period too long: without the fade the step is 0.8
+        for from in [4800, 0, 50] {
+            s.set_loop(Some((from, from + 492))).unwrap();
+            assert_eq!(s.lp.unwrap().fade, crate::engine::LOOP_FADE);
+            let (v, _) = play(&s, from, 5);
+            let natural = 0.8 * std::f32::consts::TAU * 1000.0 / 48_000.0;
+            assert!(biggest_step(&v) < 1.5 * natural, "{}", biggest_step(&v));
+            assert_eq!(v[..300], v[492..792], "the start of the loop is untouched");
+        }
+        // shorter than two fades: no overlap
+        s.set_loop(Some((12, 13))).unwrap();
+        play(&s, 12, 1);
+        s.set_loop(Some((12, 72))).unwrap();
+        assert_eq!(s.lp.unwrap().fade, 30);
+        play(&s, 12, 1);
+    }
+
+    #[test]
+    fn a_loop_keeps_the_fades_of_the_range_and_must_lie_in_it() {
+        let mut s = spec(clip(1, 5000, |_, _| 0.5));
+        s.in_frame = 1000;
+        s.out_frame = 3000;
+        s.fade_in = 1000;
+        s.set_loop(Some((1500, 2500))).unwrap();
+        let (v, _) = play(&s, 0, 1);
+        assert!((v[0] - 0.25).abs() < 0.01, "in the middle of the fade-in");
+        for bad in [(999, 2000), (2000, 3001), (2000, 2000), (2500, 2000)] {
+            assert!(s.set_loop(Some(bad)).is_err());
+        }
+        assert_eq!(s.lp, None);
+    }
+
+    #[test]
+    fn a_running_preview_takes_a_new_range_and_loop() {
+        let (port, _server) = fake_mediamtx();
+        let previews = previews_for(port, 4);
+        let long = clip(1, 48_000 * 20, |_, _| 0.1);
+        previews.start("a", spec(long)).unwrap();
+        let range = |a, z, lp| Range {
+            in_frame: a,
+            out_frame: z,
+            fade_in: 0,
+            fade_out: 0,
+            curve: Curve::Linear,
+            env: Vec::new(),
+            lp,
+        };
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        previews
+            .set_range("a", range(96_000, 480_000, Some((144_000, 148_800))))
+            .unwrap();
+        wait(400); // the loop is 100 ms long: it plays on and never leaves its part
+        for _ in 0..10 {
+            let st = previews.status("a").unwrap();
+            assert_eq!((st.state, st.length), ("playing", 384_000));
+            assert!((144_000..=148_800).contains(&st.frame), "{}", st.frame);
+            assert_eq!(st.position + 96_000, st.frame);
+            wait(15);
+        }
+        assert!(matches!(
+            previews.set_range("a", range(0, 48_000 * 21, None)),
+            Err(Error::Invalid(_))
+        ));
+        // loop off: it plays on to the (now near) end of the range and finishes
+        previews.set_range("a", range(0, 150_000, None)).unwrap();
+        wait(600);
+        assert_eq!(previews.status("a").unwrap().state, "finished");
+        previews.stop_all();
     }
 
     #[test]

@@ -1472,6 +1472,39 @@ pub fn shape_gain_of(
     g
 }
 
+/// Length of the crossfade where a loop jumps back to its start (2 ms at 48 kHz).
+pub const LOOP_FADE: usize = 96;
+
+/// How many frames the jump of a loop of `len` frames is crossfaded, for one channel whose value at
+/// a frame of the loop is `value` (fades and level curve applied). 0 when the end already runs into
+/// the start without a step, for example in music that was cut to loop: it stays bit-exact.
+/// Runs on the control side, never in the audio thread.
+pub fn loop_join(len: usize, value: impl Fn(usize) -> f32) -> usize {
+    let n = LOOP_FADE.min(len / 2);
+    if n == 0 {
+        return 0;
+    }
+    // the jump is a click when it is bigger than the movement of the audio on both sides of it
+    let look = 32.min(len - 1);
+    let moves = |from: usize| {
+        (from..from + look)
+            .map(|i| (value(i + 1) - value(i)).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let step = (value(0) - value(len - 1)).abs();
+    if step <= 1.5 * moves(0).min(moves(len - 1 - look)) + 2e-4 {
+        0
+    } else {
+        n
+    }
+}
+
+/// The file frame `d` frames before `start`: what fades in ahead of the jump of a loop. In front of
+/// the file it is mirrored, so that it always runs into `start` without a step.
+pub fn loop_lead(start: usize, d: usize) -> usize {
+    start.abs_diff(d)
+}
+
 /// Position (-1 left to 1 right) of a pan curve at frame `off` of the played range: a straight
 /// line between the points, the first and last value outside. No allocation.
 fn bal_pos(bal: &[(u32, f32)], off: i64) -> f32 {

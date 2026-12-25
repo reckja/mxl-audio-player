@@ -732,6 +732,25 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_loops_a_marked_part_only_for_listening() {
+        // Switch, key and «Selection to In/Out» (behaviour checked in the browser); the marked part is
+        // not in what Save writes.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "id=\"edLoop\" class=\"lpbtn\" aria-pressed=\"false\"",
+            "['loop', 'Loop on or off', 'KeyL']",
+            "if (E.loop) PFL.setRange(playRange());",
+            "`/preview/${session}/range`",
+            "\"Selection to In/Out\": \"Auswahl als In/Out übernehmen\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        let from = ui.find("const collectUpd = () => {").unwrap();
+        let save = &ui[from..from + ui[from..].find("return upd;").unwrap()];
+        assert!(!save.contains("E.reg") && !save.contains("E.loop"));
+    }
+
+    #[test]
     fn no_colours_of_the_old_look_are_left() {
         // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
         let ui = include_str!("../web/index.html");

@@ -4,12 +4,17 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Added
+
+- **Loop in the waveform editor.** New switch **Loop** next to *Preview* (key **L**, changeable in Controls): the preview repeats the marked part, or In to Out when nothing is marked. Mark a part by dragging on the time ruler or with Shift + drag on the waveform (while Loop is on a plain drag marks, too, also with one finger); marking switches Loop on, a click beside the part removes it. In, Out, the edges of the part, fades and the level curve can be dragged while it plays, the loop follows. **Selection to In/Out** (German «Auswahl als In/Out übernehmen») makes the marked part the played range. Loop and marking are for listening only: nothing is stored and the show does not change. The loop runs in the server and is sample-exact; where the jump would click, it is crossfaded over 2 ms (music that was cut to loop stays untouched). API (additive): `loop` `{from,to}` in `POST /api/v1/preview`, `PUT /api/v1/preview/{session}/range`, `frame` in the preview status.
+
 ### Fixed
 
 - **Double master hint.** «This layer is longer than the master» was shown twice (layer row and editor) while the editor is open; now only in the editor.
 
 ### Changed
 
+- **Preview time below the waveform.** The running time of the editor's preview stands in the line of the cursor instead of the toolbar, so the toolbar does not change its width when the preview starts. *Selection* zooms to the marked part when there is one.
 - **Design guideline updated** (`docs/DESIGN.md`): rules for times, parameter fields, fader reset, waveform parts, colours only from tokens, the accent for toggles and switches; the idle ink values corrected.
 - **Last traces of the old look removed.** No more old blue (`#4c8dff`) for dropping a player, no blue-grey drop tint, scrim, shadow and missing-pad greys, no hard-coded red for LTC mute, missing badges and stream errors (now the danger tokens), the browser bar colour is zinc (`#09090b` / `#ffffff`). The idle ink (`--faint`) is a step darker in light and lighter in dark, so it reaches 4.5:1 on every surface (before 3.8:1 on raised controls in light, 4.4:1 in dark). The switches and the pressed toggles of the editor (Level curve, Pan curve, Compensate delay) and «Pin» of the library use the accent, as every other switch (before white or black). Look only.
 - **Number fields as audio/ui's parameter field.** In, Out, Start delay, Level, Fade-in, Fade-out (editor), Wait and Delay (cue popup) and Tempo (beat grid) are one kind of field: the name small and uppercase at the start, the value in tabular monospace at the end, the unit after it. Type and Enter (Escape drops the typing), arrow keys step (Shift large, Alt small, Page Up/Down large), drag the name or the unit sideways to scrub (right is more, one step every 4 px), double-click the name or the unit for the default. The mouse wheel no longer changes the level (before: wheel, Shift = fine, drag up/down). Steps: times 10 ms (Shift 1 s, Alt 1 ms), ms fields 10 ms, level 0.5 dB (Shift 5 dB, Alt 0.1 dB), Wait 0.1 s. Data and API unchanged.
