@@ -834,6 +834,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pad_is_dragged_to_another_tile_only_in_edit_mode() {
+        // Behaviour checked in the browser; one request with the whole layout, never in Show mode.
+        let ui = include_str!("../web/index.html");
+        assert!(ui.contains("tile.draggable = isEdit() && e.pointerType === 'mouse' && !!e.target.closest('.tgrip')"));
+        assert!(ui.contains("if (!pad || !isEdit()) return false;"));
+        assert!(ui.contains("class=\"tgrip edit-only\""));
+        let from = ui.find("async function movePad(pid, from, to) {").unwrap();
+        let body = &ui[from..from + ui[from..].find("\n}\n").unwrap()];
+        assert_eq!(body.matches("tryBanks(").count(), 1);
+        assert!(!body.contains("api("));
+        assert!(body.contains("if (other) { other.index = from.idx; a.pads.push(other); }"));
+        assert!(ui.contains("Es wurde nichts verschoben."));
+    }
+
+    #[test]
     fn no_colours_of_the_old_look_are_left() {
         // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
         let ui = include_str!("../web/index.html");

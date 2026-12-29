@@ -145,6 +145,8 @@ Der **Wellenform-Editor** sitzt im grossen Layer (nicht im Show-Modus). Er verä
 
 Eine Datei aus der Mediathek auf eine Kachel ziehen (Edit). Eine Kachel im Edit-Mode antippen öffnet ihre Einstellungen; das Dreieck spielt zur Probe.
 
+**Kachel verschieben** (Edit): den Balken mit den Punkten oben in der Kachel auf eine andere Kachel ziehen (Maus, Finger oder Stift); der Rest der Kachel öffnet weiterhin die Einstellungen. Eine leere Kachel übernimmt sie, mit einer belegten tauscht sie den Platz; alle Einstellungen gehen mit. Für eine andere Bank die Kachel über deren Reiter halten, bis die Bank aufgeht, dann auf einer Kachel ablegen; Ablegen an einem anderen Ort oder Escape lässt alles, wie es war. Spielt die Cartwall, kommt zuerst die Frage *Stoppen und ändern*. Verschieben geht nur innerhalb desselben Players. Tasten, MIDI, OSC und andere Steuerungen gehören zum Platz im Raster, nicht zur Kachel.
+
 | Symbol oder Farbe | Bedeutung |
 | --- | --- |
 | Kachelfarbe | In den Kachel-Einstellungen gesetzt |

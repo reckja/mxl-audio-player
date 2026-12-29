@@ -844,7 +844,17 @@ body.edit .tile.has .tinfo{padding-right:86px}
 .tile.empty .tadd{min-height:40px;font-size:13px;color:var(--dim)}
 body.show .tile.empty{opacity:.28;pointer-events:none;border-style:dotted}
 body.show .tile.empty>*{display:none}
+.tile .tgrip{position:absolute;inset:0 0 auto;height:18px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.16);cursor:grab;touch-action:none}   /* the head bar of a pad: drag it here */
+.tile .tgrip::after{content:"";position:absolute;inset:0}
+.tile .tgrip .i{width:16px;height:16px;transform:rotate(90deg);opacity:.7}
+.tile .tgrip:hover{background:rgba(0,0,0,.3)}
+.tile .tgrip:hover .i{opacity:1}
+body.edit .tile.has{padding-top:24px}
+body.edit .tile.has .tmode{top:24px}
+.tile.dragging{opacity:.4}
+.cwtab.drop{outline:2px dashed var(--edit);outline-offset:2px}
 .tile.drop{outline:3px dashed var(--edit);outline-offset:-6px;background-color:color-mix(in srgb,var(--edit) 18%,transparent)}
+.tile.has.drop{background-color:color-mix(in srgb,var(--edit) 18%,var(--tc,var(--tile)));outline-color:var(--tx,var(--text))}   /* swap: its colour and text stay readable */
 .cw-exit,.cw-stop{display:none}
 .card.cw.full .pmenu [data-cw=full],.card.cw.full .pmenu [data-cw=full]+hr{display:none}
 .card.cw.full .cw-exit,.card.cw.full .cw-stop{display:inline-flex}
@@ -1068,6 +1078,10 @@ body.fixedgrid .pos{min-height:0}
   .cue{min-height:56px}
   .cue .grip{min-width:32px;min-height:44px;align-items:center;touch-action:none}
   .tile .tbtns{bottom:10px}
+  .tile .tgrip{height:28px}
+  .tile .tgrip::after{bottom:-16px}
+  body.edit .tile.has{padding-top:34px}
+  body.edit .tile.has .tmode{top:34px}
   #panEl{width:44px!important}
   #panTl button[data-sel]{min-width:44px!important}
   body.edit .tile.has .tinfo{padding-right:0;margin-bottom:46px}
@@ -3460,7 +3474,7 @@ host.addEventListener('dragend', () => {
 const clearMarks = () => $$('.drop-before,.drop-after,.drop-on,.drop-end').forEach(n => n.classList.remove('drop-before', 'drop-after', 'drop-on', 'drop-end'));
 
 host.addEventListener('dragstart', e => {
-  if (e.target.matches && e.target.matches('#players > .card')) return;   // a whole player card (order)
+  if (e.target.matches && e.target.matches('#players > .card, .tile')) return;   // a whole player card (order) or a pad: own handlers
   const row = e.target.closest && e.target.closest('.cue');
   if (!row || !isEdit()) { e.preventDefault(); return; }
   const wrap = row.closest('.cuewrap');
@@ -3473,7 +3487,7 @@ host.addEventListener('dragend', () => { dragCue = null; clearMarks(); $$('.cuew
 
 /* Touch and pen: drag the grip to reorder (HTML5 drag and drop is mouse-only in practice). */
 let gripSwallow = 0;
-host.addEventListener('click', e => { if (Date.now() < gripSwallow && e.target.closest('.cue')) { e.stopPropagation(); e.preventDefault(); } }, true);
+host.addEventListener('click', e => { if (Date.now() < gripSwallow && e.target.closest('.cue, .tile')) { e.stopPropagation(); e.preventDefault(); } }, true);
 host.addEventListener('pointerdown', e => {
   const grip = e.target.closest && e.target.closest('.cue .grip');
   if (!grip || e.pointerType === 'mouse' || !isEdit() || dragCue) return;
@@ -3782,6 +3796,7 @@ function tileHtml(p, bi, idx, pad) {
   const style = col ? ` style="--tc:${col};--tx:${textOn(col)}"` : '';
   return `<div class="tile has${st.ok ? '' : ' missing'}" data-i="${idx}"${style}>
     <div class="tfill"></div>
+    <span class="tgrip edit-only" title="Drag to move the pad">${ic('grip')}</span>
     <div class="tlabel" translate="no" title="${esc(pad.label)}">${esc(pad.label)}</div>
     <span class="tmode">${modeIcon(pad.mode)}</span>
     ${pad.group ? `<span class="tgrp edit-only" title="Group (choke)">${esc(pad.group)}</span>` : ''}
@@ -3810,6 +3825,7 @@ function rebuildCwGrid(c, p, bi) {
   g.innerHTML = html;
   c.tiles = $$('.tile', g).map(el => {
     const idx = +el.dataset.i, pad = byIdx.get(idx) || null;
+    if (dragPad && dragPad.pid === p.id && dragPad.bi === bi && dragPad.idx === idx) el.classList.add('dragging');
     return { el, idx, pad, st: '', fill: $('.tfill', el), bar: $('.tbar i', el), dur: $('.tdur', el), stt: $('.tstate', el),
       missing: el.classList.contains('missing'), frames: pad ? padFrames(pad) : null, run: false, lastPos: 0, lastLen: 0, fadeUntil: 0, w: '' };
   });
@@ -4166,6 +4182,112 @@ host.addEventListener('drop', async e => {
   if (old && !await ask('Replace pad?', `«${old.label}» will be replaced by «${baseName(name)}». The current settings of the pad will be lost.`, 'Replace', 'danger')) return;
   assignPad(p.id, bi, idx, name);
 });
+
+/* ---- drag a pad by its head bar (.tgrip) onto another tile, Edit mode: an empty tile takes it, a used one swaps places ----
+ * Mouse: HTML5 drag and drop. Touch and pen: pointer events. The rest of the tile stays free for the tap.
+ * One PUT with the whole new layout, so nobody sees or stores a half-done move. Held over a bank tab the
+ * bank opens; that rebuilds the grid, so the dragged tile may have left the page when the drag ends. */
+const BANK_HOLD_MS = 600;
+let dragPad = null;                     // {pid, bi, idx, was, tab, timer, done, touch}: the place it came from, the pad as JSON, the pointer (touch and pen)
+const padTab = i => {                   // the bank tab under the pointer (null: none); held long enough its bank opens
+  const d = dragPad;
+  if (d.tab === i) return;
+  clearTimeout(d.timer); d.tab = i;
+  if (i == null) return;
+  d.timer = setTimeout(() => {
+    const p = player(d.pid), c = cards.get(d.pid);
+    if (dragPad !== d || !p || !c || !p.banks[i] || curBank(p) === i) return;
+    cwUi.bank[d.pid] = i; syncCw(c, p, true);
+  }, BANK_HOLD_MS);
+};
+const clearPadDrop = () => { clearTileDrop(); $$('.cwtab.drop').forEach(n => n.classList.remove('drop')); };
+function endPadDrag() {
+  const d = dragPad;
+  if (!d) return;
+  clearTimeout(d.timer); dragPad = null;
+  clearPadDrop(); $$('.tile.dragging').forEach(n => n.classList.remove('dragging'));
+  const p = player(d.pid), c = cards.get(d.pid);
+  if (!d.done && p && c && curBank(p) !== d.bi) { cwUi.bank[d.pid] = d.bi; syncCw(c, p, true); }   // cancelled: back to its bank
+}
+async function movePad(pid, from, to) { // from: {bi, idx, was}, to: {bi, idx}
+  let gone = false;
+  await tryBanks(pid, banks => {
+    const a = banks[from.bi], b = banks[to.bi], pad = padAt(a, from.idx), other = padAt(b, to.idx);
+    if (!pad || !b || JSON.stringify(pad) !== from.was || to.idx >= b.rows * b.cols) { gone = true; return false; }
+    a.pads = a.pads.filter(x => x !== pad); b.pads = b.pads.filter(x => x !== other);
+    pad.index = to.idx; b.pads.push(pad);
+    if (other) { other.index = from.idx; a.pads.push(other); }
+  });
+  if (gone) toast('The pad has changed in the meantime (another browser?). Nothing was moved.', 'err');
+}
+/** Take the pad of a tile: false when it must not move. */
+function startPadDrag(tile) {
+  const p = player(tile.closest('.card').dataset.pid), bi = p ? curBank(p) : 0, idx = +tile.dataset.i, pad = p && padAt(bankOf(p, bi), idx);
+  if (!pad || !isEdit()) return false;
+  endPadDrag();
+  dragPad = { pid: p.id, bi, idx, was: JSON.stringify(pad), tab: null, timer: 0, done: false, touch: null };
+  return true;
+}
+/** The tile (not its own) or bank tab of the same cartwall at an element. */
+const padSpot = el => {
+  const card = el && el.closest && el.closest('.card.cw');
+  if (!dragPad || !isEdit() || !card || card.dataset.pid !== dragPad.pid) return {};
+  const tab = el.closest('.cwtab[data-b]'), tile = el.closest('.tile'), bi = curBank(player(dragPad.pid));
+  return tab ? { tab } : tile && !(bi === dragPad.bi && +tile.dataset.i === dragPad.idx) ? { tile, bi, idx: +tile.dataset.i } : {};
+};
+/** Mark what is at an element; true when the pad may be there. */
+function padOver(at) {
+  const { tab, tile } = padSpot(at), el = tab || tile;
+  padTab(tab ? +tab.dataset.b : null);
+  if (!el || !el.classList.contains('drop')) clearPadDrop();
+  if (el) el.classList.add('drop');
+  return !!el;
+}
+function dropPad(at) {                  // on a tab or beside the tiles it counts as cancelled
+  const { tile, bi, idx } = padSpot(at), d = dragPad;
+  if (tile) d.done = true;
+  endPadDrag();
+  if (tile) movePad(d.pid, d, { bi, idx });
+}
+// mouse
+host.addEventListener('pointerdown', e => {   // draggable only from the head bar and only in Edit mode
+  const tile = e.target.closest('.card.cw .tile');
+  if (tile) tile.draggable = isEdit() && e.pointerType === 'mouse' && !!e.target.closest('.tgrip');
+}, true);
+host.addEventListener('dragstart', e => {
+  const tile = e.target.matches && e.target.matches('.card.cw .tile') ? e.target : null;
+  if (!tile) return;
+  if (!startPadDrag(tile)) { e.preventDefault(); return; }
+  e.dataTransfer.setData('application/x-mxl-pad', '1');
+  e.dataTransfer.effectAllowed = 'move';
+  tile.addEventListener('dragend', endPadDrag, { once: true });     // on the tile itself: also when it left the page
+  setTimeout(() => { if (dragPad) tile.classList.add('dragging'); });    // after the browser took the drag image
+});
+host.addEventListener('dragover', e => { if (dragPad && padOver(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
+host.addEventListener('dragleave', e => { if (dragPad && !host.contains(e.relatedTarget)) padOver(null); });
+host.addEventListener('drop', e => { if (dragPad) { e.preventDefault(); dropPad(e.target); } });
+// touch and pen; on the document, because the tile leaves the page when a bank opens
+host.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.card.cw .tile .tgrip');
+  if (!grip || e.pointerType === 'mouse' || dragPad || !startPadDrag(grip.closest('.tile'))) return;
+  dragPad.touch = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, tile: grip.closest('.tile') };
+});
+document.addEventListener('pointermove', e => {
+  const t = dragPad && dragPad.touch;
+  if (!t) { endPadDrag(); return; }     // no pointer events during a mouse drag: its dragend got lost
+  if (e.pointerId !== t.id) return;
+  if (!t.on && Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 8) return;      // a tap opens the settings
+  if (!t.on) { t.on = true; t.tile.classList.add('dragging'); }
+  padOver(document.elementFromPoint(e.clientX, e.clientY));
+});
+document.addEventListener('pointerup', e => {
+  const t = dragPad && dragPad.touch;
+  if (!t || e.pointerId !== t.id) return;
+  if (!t.on) { endPadDrag(); return; }
+  gripSwallow = Date.now() + 400;
+  dropPad(document.elementFromPoint(e.clientX, e.clientY));
+});
+document.addEventListener('pointercancel', e => { if (dragPad && dragPad.touch && e.pointerId === dragPad.touch.id) endPadDrag(); });
 
 /* ---- fullscreen: Fullscreen API on the page plus a CSS class on the card (also the fallback) ---- */
 async function enterFull(pid) {
@@ -7588,6 +7710,8 @@ const DE = {
   "Replace": "Ersetzen",
   "Replace cue": "Cue ersetzen",
   "Replace pad?": "Kachel ersetzen?",
+  "Drag to move the pad": "Ziehen, um die Kachel zu verschieben",
+  "The pad has changed in the meantime (another browser?). Nothing was moved.": "Die Kachel wurde inzwischen geändert (anderer Browser?). Es wurde nichts verschoben.",
   "Restart": "Neustart",
   "Resume": "Weiter",
   "Rows": "Zeilen",
