@@ -143,7 +143,9 @@ The **waveform editor** sits in the big layer (not in Show mode). It never chang
 
 ## Cartwall and pads
 
-Drag a file from the library onto a tile (Edit). Tap a tile in Edit mode for its settings; the triangle plays a test. 
+Drag a file from the library onto a tile (Edit). Tap a tile in Edit mode for its settings; the triangle plays a test.
+
+**Move a pad** (Edit): drag the bar with the dots at the top of the tile onto another tile (mouse, finger or pen); the rest of the tile still opens the settings. An empty tile takes the pad, a used one swaps places with it; all settings go along. For another bank hold the pad over its tab until the bank opens, then drop it on a tile; dropping anywhere else or Escape leaves everything as it was. If the cartwall is playing, a question comes first: *Stop and change*. Pads move only within their own player. Keys, MIDI, OSC and other controls stay with the place in the grid, not with the pad.
 
 | Symbol or colour | Meaning |
 | --- | --- |

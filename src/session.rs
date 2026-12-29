@@ -5737,6 +5737,33 @@ mod cartwall_tests {
     }
 
     #[test]
+    fn pads_swap_places_in_one_call_and_never_while_one_runs() {
+        let mut a = pad(0, "long.wav", "main");
+        a.label = "A".into();
+        a.color = "#2a9d8f".into();
+        a.mode = PadMode::Loop;
+        a.group = Some("g".into());
+        a.fade_out_ms = 700;
+        a.cue.layers[0].gain = 0.5;
+        let b = pad(3, "short.wav", "main");
+        let (mut s, _d) = wall(vec![a.clone(), b.clone()]);
+        let mut banks = s.snapshot().players[0].banks.clone();
+        banks[0].pads[0].index = 3;
+        banks[0].pads[1].index = 0;
+        s.press("w", 0, 0).unwrap();
+        assert!(matches!(
+            s.set_banks("w", banks.clone()),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(s.snapshot().players[0].banks[0].pads, [a.clone(), b]);
+        s.stop("w").unwrap();
+        s.set_banks("w", banks).unwrap();
+        let moved = s.pad("w", 0, 3).unwrap();
+        assert_eq!(moved, PadDef { index: 3, ..a });
+        assert_eq!(s.pad("w", 0, 0).unwrap().cue.layers[0].file, "short.wav");
+    }
+
+    #[test]
     fn banks_are_validated_and_survive_a_show_round_trip() {
         let (mut s, _d) = wall(vec![pad(0, "long.wav", "main")]);
         let bank = |pads| Bank {

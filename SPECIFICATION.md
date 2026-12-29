@@ -122,6 +122,7 @@ Eine Cartwall ist ein Raster aus grossen Touch-Kacheln. Ein Tipp startet den Cli
 - **Verhalten bei erneutem Druck:** Neustart, Stopp, ignorieren (einstellbar pro Kachel)
 - **Gruppen:** Kacheln einer Gruppe schliessen sich gegenseitig aus (Choke), zum Beispiel für Jingles
 - Fortschrittsanzeige und Restzeit direkt auf der Kachel
+- **Kacheln verschieben (nur Edit-Mode):** Eine belegte Kachel lässt sich an ihrem Griffbalken per Drag and Drop auf eine andere ziehen, auch in eine andere Bank desselben Players. Ein leeres Ziel übernimmt sie, mit einem belegten tauscht sie den Platz, ohne Rückfrage; alle Einstellungen gehen mit. Gespeichert wird in einem Schritt, und nur bei gestoppter Cartwall
 - Alle Dateien einer Cartwall werden im Show-Mode vorab in den Arbeitsspeicher geladen, damit die Latenz beim Antippen minimal bleibt
 - Jede Kachel ist über dieselbe API auslösbar wie ein Player, also auch vom Fairlight-Panel oder von Fader Start
 
