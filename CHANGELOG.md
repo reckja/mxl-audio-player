@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-29
+
 ### Added
 
 - **Move pads by drag and drop.** In Edit mode every used pad of a cartwall has a bar with dots at its top; drag it there (mouse, touch or pen) onto another tile: an empty tile takes it, a used one swaps places with it; file, colour, label, mode, level, output, fades, group and Fader Start go along. Hold it over a bank tab for a moment to open that bank and drop it there. While the cartwall plays, the page asks before it stops it, as for every change of pads. The new layout is stored in one step (`PUT /players/{id}/banks`, unchanged). Keys, MIDI, OSC and the API still address the place in the grid, not the pad.
