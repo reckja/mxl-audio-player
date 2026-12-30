@@ -156,6 +156,16 @@ const IMAGES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../docs/screenshots/cartwall-menu.png"),
     ),
     (
+        "screenshots/channels-dialog.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/channels-dialog.png"),
+    ),
+    (
+        "screenshots/channels-drop.png",
+        "image/png",
+        include_bytes!("../docs/screenshots/channels-drop.png"),
+    ),
+    (
         "screenshots/controls-dialog.png",
         "image/png",
         include_bytes!("../docs/screenshots/controls-dialog.png"),
