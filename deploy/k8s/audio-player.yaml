@@ -14,7 +14,8 @@
 #
 # Memory: requests = limits. The show mode preload check uses this limit minus
 # PRELOAD_RESERVE_MB (see the README, "Real time and resources"). Size it for the
-# decoded audio of the show: 1 hour of stereo is about 1.4 GB.
+# decoded audio of the show: 1 hour of stereo is about 1.4 GB, 1 hour with 8 channels
+# 5.5 GB. A file that does not fit is refused; it does not end in an OOM kill.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

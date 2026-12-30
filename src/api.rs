@@ -495,6 +495,30 @@ async fn delete_player(State(app): Shared, Path(id): Path<String>) -> Reply {
     ok()
 }
 
+/// Decode `files` outside the session lock. When one does not work, the ones decoded for nothing
+/// are let go again.
+async fn load_files(
+    app: &Arc<AppState>,
+    clips: Arc<crate::session::ClipCache>,
+    files: Vec<String>,
+) -> Result<(), Error> {
+    let r = tokio::task::spawn_blocking(move || {
+        files.iter().try_for_each(|f| clips.load(f).map(|_| ()))
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))?;
+    if r.is_err() {
+        drop_unused_clips(app);
+    }
+    r
+}
+
+/// Let go of the decoded files that no cue uses.
+fn drop_unused_clips(app: &AppState) {
+    let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+    s.clips().retain(&s.files_in_use());
+}
+
 #[derive(Deserialize)]
 struct CuesBody {
     cues: Vec<CueDef>,
@@ -511,10 +535,11 @@ async fn put_cues(State(app): Shared, Path(id): Path<String>, Json(b): Json<Cues
         .iter()
         .flat_map(|c| c.layers.iter().map(|l| l.file.clone()))
         .collect();
-    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
-        .await
-        .map_err(|e| Error::Engine(e.to_string()))??;
-    with_session(&app, |s| s.set_cues(&id, b.cues))?;
+    load_files(&app, clips, files).await?;
+    if let Err(e) = with_session(&app, |s| s.set_cues(&id, b.cues)) {
+        drop_unused_clips(&app);
+        return Err(e);
+    }
     ok()
 }
 
@@ -916,10 +941,11 @@ async fn put_banks(State(app): Shared, Path(id): Path<String>, Json(b): Json<Ban
         .flat_map(|bank| bank.pads.iter())
         .flat_map(|p| p.cue.layers.iter().map(|l| l.file.clone()))
         .collect();
-    tokio::task::spawn_blocking(move || files.iter().try_for_each(|f| clips.load(f).map(|_| ())))
-        .await
-        .map_err(|e| Error::Engine(e.to_string()))??;
-    with_session(&app, |s| s.set_banks(&id, b.banks))?;
+    load_files(&app, clips, files).await?;
+    if let Err(e) = with_session(&app, |s| s.set_banks(&id, b.banks)) {
+        drop_unused_clips(&app);
+        return Err(e);
+    }
     ok()
 }
 
@@ -1874,6 +1900,91 @@ struct AnalysisQuery {
     channel: Option<usize>,
 }
 
+/// One pass over a whole file at a time: several at once would only fight for the CPU.
+async fn analysis_turn() -> Option<tokio::sync::OwnedSemaphorePermit> {
+    static TURN: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
+    TURN.clone().acquire_owned().await.ok()
+}
+
+struct FileAnalysis {
+    channels: usize,
+    frames: usize,
+    envelope: Vec<[f32; 2]>,
+    stats: Option<crate::analysis::Stats>,
+}
+
+/// The header of a library file that is not in memory, for [`crate::decode::stream`].
+fn stream_info(path: &std::path::Path, name: &str) -> Result<crate::decode::Info, Error> {
+    let info = crate::decode::info(path).map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
+    if (1..=crate::model::MAX_CHANNELS).contains(&info.channels) {
+        Ok(info)
+    } else {
+        Err(Error::Invalid(format!(
+            "{name}: channel count {} not supported",
+            info.channels
+        )))
+    }
+}
+
+/// A file that a cue holds in memory is read there, any other one is read from the disk block by
+/// block and never loaded: a waveform must not cost more memory the longer the file is.
+fn analyze_file(
+    clips: &crate::session::ClipCache,
+    q: &AnalysisQuery,
+    stats: bool,
+) -> Result<FileAnalysis, Error> {
+    use crate::analysis;
+    let (from, buckets) = (q.from.unwrap_or(0), q.buckets.unwrap_or(1000));
+    if let Some(clip) = clips.get(&q.file) {
+        let to = q.to.unwrap_or(clip.frames);
+        return Ok(FileAnalysis {
+            channels: clip.channels,
+            frames: clip.frames,
+            envelope: analysis::envelope_of(&clip, q.channel, from, to, buckets),
+            stats: if stats {
+                Some(clips.measure(&q.file, || Ok::<_, Error>(analysis::analyze(&clip)))?)
+            } else {
+                None
+            },
+        });
+    }
+    let path = clips.dir().join(&q.file);
+    let info = stream_info(&path, &q.file)?;
+    let (channels, frames) = (info.channels, info.frames_48k() as usize);
+    let to = q.to.unwrap_or(frames);
+    let mut envelope =
+        analysis::EnvelopeStream::new(channels, q.channel, frames, from, to, buckets);
+    let failed = |e: String| Error::Invalid(format!("{}: {e}", q.file));
+    let mut measured = None;
+    if stats {
+        // both in one pass, when the numbers are not known yet
+        measured = Some(clips.measure(&q.file, || {
+            let mut meter = analysis::Meter::new(channels);
+            crate::decode::stream(&path, &info, |s| {
+                envelope.feed(s);
+                meter.feed(s);
+                true
+            })
+            .map_err(failed)?;
+            Ok::<_, Error>(meter.finish())
+        })?);
+    }
+    if !envelope.done() {
+        crate::decode::stream(&path, &info, |s| {
+            envelope.feed(s);
+            !envelope.done()
+        })
+        .map_err(failed)?;
+    }
+    Ok(FileAnalysis {
+        channels,
+        frames,
+        envelope: envelope.finish(),
+        stats: measured,
+    })
+}
+
 /// Waveform envelope of a library file (min and max per bucket, all channels
 /// together) and, on request, peak and integrated loudness (LUFS).
 async fn get_analysis(
@@ -1884,21 +1995,28 @@ async fn get_analysis(
         let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
         s.clips().clone()
     };
+    let stats = q.stats == Some(1);
+    let name = q.file.clone();
+    crate::session::ClipCache::check_name(&name)?;
+    // the picture of a file in memory is quick, everything else waits for its turn
+    let turn = if stats || clips.get(&name).is_none() {
+        Some(analysis_turn().await)
+    } else {
+        None
+    };
     let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
-        let clip = clips.load(&q.file)?;
-        let from = q.from.unwrap_or(0);
-        let to = q.to.unwrap_or(clip.frames);
+        let _turn = turn; // kept until the work is done, also when the browser is gone
+        let a = analyze_file(&clips, &q, stats)?;
         let mut v = json!({
             "file": q.file,
-            "channels": clip.channels,
-            "frames": clip.frames,
-            "duration": clip.frames as f64 / 48_000.0,
-            "from": from.min(clip.frames),
-            "to": to.min(clip.frames),
-            "envelope": crate::analysis::envelope_of(&clip, q.channel, from, to, q.buckets.unwrap_or(1000)),
+            "channels": a.channels,
+            "frames": a.frames,
+            "duration": a.frames as f64 / 48_000.0,
+            "from": q.from.unwrap_or(0).min(a.frames),
+            "to": q.to.unwrap_or(a.frames).min(a.frames),
+            "envelope": a.envelope,
         });
-        if q.stats == Some(1) {
-            let st = crate::analysis::analyze(&clip);
+        if let Some(st) = a.stats {
             v["peak"] = json!(st.peak);
             v["peak_db"] = json!(if st.peak > 0.0 {
                 Some(20.0 * f64::from(st.peak).log10())
@@ -2045,7 +2163,20 @@ async fn post_export(State(app): Shared, Json(b): Json<ExportBody>) -> Result<Re
     let out = scratch.clone();
     let format = b.format;
     let res = tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        let clip = clips.load(&b.file)?;
+        let path = clips.dir().join(&b.file);
+        let (clip, stream) = match clips.get(&b.file) {
+            Some(c) => (c, None),
+            None => {
+                // not in memory: the samples are read from the disk while the result is written
+                let info = stream_info(&path, &b.file)?;
+                let shape = crate::model::Clip {
+                    channels: info.channels,
+                    frames: info.frames_48k() as usize,
+                    data: Vec::new(),
+                };
+                (Arc::new(shape), Some(info))
+            }
+        };
         let mut l = crate::export::layer(clip.clone());
         l.in_frame = b.in_frame.unwrap_or(0);
         l.out_frame = b.out_frame.unwrap_or(clip.frames);
@@ -2070,7 +2201,13 @@ async fn post_export(State(app): Shared, Json(b): Json<ExportBody>) -> Result<Re
         l.fade_out = b.fade_out_ms.saturating_mul(48);
         l.curve = b.curve;
         l.env = b.env.iter().map(|k| (k.frame, k.db)).collect();
-        crate::export::write_wav(&l, format, &out).map_err(Error::Invalid)
+        match &stream {
+            None => crate::export::write_wav(&l, format, &out),
+            Some(info) => crate::export::write_wav_from(&l, format, &out, |sink| {
+                crate::decode::stream(&path, info, sink)
+            }),
+        }
+        .map_err(Error::Invalid)
     })
     .await
     .map_err(|e| Error::Engine(e.to_string()))?;
@@ -2203,10 +2340,21 @@ async fn post_bpm(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
         s.clips().clone()
     };
     let dir = library_dir(&app);
+    let turn = analysis_turn().await;
     let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let _turn = turn;
         file_frames(&dir, &q.file)?; // 404 for a file that is not there
-        let clip = clips.load(&q.file)?;
-        let est = crate::bpm::estimate(&clip);
+        let est = match clips.get(&q.file) {
+            Some(clip) => crate::bpm::estimate(&clip),
+            None => {
+                let path = dir.join(&q.file);
+                let info = stream_info(&path, &q.file)?;
+                let mut o = crate::bpm::Onsets::new(info.channels);
+                crate::decode::stream(&path, &info, |s| o.feed(s))
+                    .map_err(|e| Error::Invalid(format!("{}: {e}", q.file)))?;
+                crate::bpm::estimate_onsets(o)
+            }
+        };
         Ok(match est {
             Some(e) => json!({
                 "file": q.file,
@@ -5506,6 +5654,85 @@ mod preload_api_tests {
         assert_eq!(b["reserve_bytes"], 10_000_000);
         assert_eq!(b["files"][0]["name"], "long.wav");
         assert_eq!(b["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn the_analysis_of_a_file_no_cue_uses_does_not_load_it() {
+        let (app, d) = app(None);
+        crate::session::tests::wav(d.path(), "eight.wav", 8, 48_000 * 2 + 77, 0.25);
+        let q = "/api/v1/analysis?file=eight.wav&buckets=50&from=100&to=90000&stats=1";
+        let (st, disk) = call(&app, "GET", q, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{disk}");
+        assert_eq!(disk["channels"], 8);
+        assert!((disk["peak"].as_f64().unwrap() - 0.25).abs() < 1e-6);
+        // again: the numbers are remembered, the picture is drawn again
+        let (_, again) = call(&app, "GET", q, Value::Null, None).await;
+        assert_eq!(disk, again);
+        for (m, u, b) in [
+            (
+                "GET",
+                "/api/v1/analysis?file=eight.wav&channel=7",
+                Value::Null,
+            ),
+            ("POST", "/api/v1/analysis/bpm?file=eight.wav", Value::Null),
+            (
+                "POST",
+                "/api/v1/export",
+                json!({"file":"eight.wav","target":"library","name":"copy","in_frame":4000,"out_frame":9000,"channels":[7,0],"fade_in_ms":10}),
+            ),
+        ] {
+            let (st, r) = call(&app, m, u, b, None).await;
+            assert_eq!(st, StatusCode::OK, "{u}: {r}");
+        }
+        let clips = app.session.lock().unwrap().clips().clone();
+        assert_eq!(clips.loaded_bytes(), 0);
+        // the same answers with the file in memory
+        clips.load("eight.wav").unwrap();
+        let (_, ram) = call(&app, "GET", q, Value::Null, None).await;
+        assert_eq!(disk, ram);
+        call(
+            &app,
+            "POST",
+            "/api/v1/export",
+            json!({"file":"eight.wav","target":"library","name":"copy2","in_frame":4000,"out_frame":9000,"channels":[7,0],"fade_in_ms":10}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            std::fs::read(d.path().join("copy.wav")).unwrap(),
+            std::fs::read(d.path().join("copy2.wav")).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cue_whose_file_does_not_fit_in_memory_is_refused_and_leaves_nothing_behind() {
+        let (app, d) = app(None);
+        two_cues(&app).await;
+        let before = app.session.lock().unwrap().clips().loaded_bytes();
+        crate::session::tests::wav(d.path(), "eight.wav", 8, 48_000 * 2, 0.25);
+        crate::session::tests::wav(d.path(), "small.wav", 1, 4_800, 0.25);
+        limit(&app, before + 1_000_000, 200_000);
+        let cues = json!({"cues":[
+            {"name":"S","layers":[{"file":"small.wav","output":"main"}]},
+            {"name":"E","layers":[{"file":"eight.wav","output":"main","channels":[0,1]}]}]});
+        let (st, b) = call(&app, "PUT", "/api/v1/players/p1/cues", cues, None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{b}");
+        let text = b["error"].as_str().unwrap();
+        assert!(
+            text.starts_with("not enough memory for eight.wav: it needs 3 MB"),
+            "{text}"
+        );
+        assert_eq!(app.session.lock().unwrap().clips().loaded_bytes(), before);
+        // its waveform still works, it comes from the disk
+        let (st, _) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis?file=eight.wav&stats=1",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
     }
 
     #[tokio::test]

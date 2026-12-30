@@ -30,34 +30,61 @@ pub struct Estimate {
     pub first_beat: u64,
 }
 
-/// The rises of the loudness per block (the onset strength), mono mix of all channels.
-fn onsets(clip: &Clip) -> Vec<f64> {
-    let frames = clip.frames.min(MAX_FRAMES);
-    let ch = clip.channels.max(1);
-    let blocks = frames / HOP;
-    let mut amp = Vec::with_capacity(blocks);
-    for b in 0..blocks {
-        let mut e = 0.0f64;
-        for f in b * HOP..(b + 1) * HOP {
-            let mut m = 0.0f64;
-            for c in 0..ch {
-                m += f64::from(clip.data[f * ch + c]);
-            }
-            m /= ch as f64;
-            e += m * m;
+/// The rises of the loudness per block (the onset strength), mono mix of all channels, of audio
+/// that comes in pieces.
+pub struct Onsets {
+    channels: usize,
+    amp: Vec<f64>,
+    energy: f64,
+    frames: usize,
+}
+
+impl Onsets {
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            amp: Vec::new(),
+            energy: 0.0,
+            frames: 0,
         }
-        amp.push((e / HOP as f64).sqrt());
     }
-    let mut o = vec![0.0; amp.len()];
-    for i in 1..amp.len() {
-        o[i] = (amp[i] - amp[i - 1]).max(0.0);
+
+    /// Whole interleaved frames; `false` when enough of the file was heard.
+    pub fn feed(&mut self, data: &[f32]) -> bool {
+        for frame in data.chunks_exact(self.channels) {
+            if self.amp.len() >= MAX_FRAMES / HOP {
+                return false;
+            }
+            let m = frame.iter().map(|x| f64::from(*x)).sum::<f64>() / self.channels as f64;
+            self.energy += m * m;
+            self.frames += 1;
+            if self.frames == HOP {
+                self.amp.push((self.energy / HOP as f64).sqrt());
+                self.energy = 0.0;
+                self.frames = 0;
+            }
+        }
+        true
     }
-    o
+
+    fn rises(self) -> Vec<f64> {
+        let next = self.amp.windows(2).map(|w| (w[1] - w[0]).max(0.0));
+        // the first block has nothing before it
+        let first = self.amp.first().map(|_| 0.0);
+        first.into_iter().chain(next).collect()
+    }
+}
+
+/// Estimate the tempo of a clip in memory (see [`estimate_onsets`]).
+pub fn estimate(clip: &Clip) -> Option<Estimate> {
+    let mut o = Onsets::new(clip.channels);
+    o.feed(&clip.data);
+    estimate_onsets(o)
 }
 
 /// Estimate the tempo and the place of a beat; `None` when the file is too short or has no onsets.
-pub fn estimate(clip: &Clip) -> Option<Estimate> {
-    let o = onsets(clip);
+pub fn estimate_onsets(onsets: Onsets) -> Option<Estimate> {
+    let o = onsets.rises();
     let n = o.len();
     let lag_of = |bpm: f64| 60.0 * 48_000.0 / (bpm * HOP as f64);
     let (lmin, lmax) = (

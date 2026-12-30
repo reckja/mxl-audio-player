@@ -50,6 +50,21 @@ pub fn check_size(bytes: u64) -> Result<(), String> {
 
 /// Write the layer as a WAV file at `path`.
 pub fn write_wav(layer: &LayerSpec, format: Format, path: &Path) -> Result<(), String> {
+    write_wav_from(layer, format, path, |sink| {
+        sink(&layer.clip.data);
+        Ok(())
+    })
+}
+
+/// Like [`write_wav`], but the samples of the file come from `source` in pieces (whole frames,
+/// from the start of the file; `false` = enough): the clip of the layer only says how many
+/// channels and frames there are, so a file that is not in memory need not be loaded.
+pub fn write_wav_from(
+    layer: &LayerSpec,
+    format: Format,
+    path: &Path,
+    source: impl FnOnce(&mut dyn FnMut(&[f32]) -> bool) -> Result<(), String>,
+) -> Result<(), String> {
     let width = layer.width();
     if width == 0 || layer.is_empty() {
         return Err("nothing to export: the played range is empty".into());
@@ -69,19 +84,38 @@ pub fn write_wav(layer: &LayerSpec, format: Format, path: &Path) -> Result<(), S
     let mut w =
         hound::WavWriter::new(std::io::BufWriter::new(file), spec).map_err(|e| e.to_string())?;
     let len = layer.len() as i64;
-    let clip = &layer.clip;
-    for off in 0..len {
-        let g = layer.gain * crate::engine::shape_gain(layer, len, off);
-        let base = (layer.in_frame + off as usize) * clip.channels;
-        for k in 0..width {
-            let ch = layer.channels.as_ref().map_or(k, |c| usize::from(c[k]));
-            let v = clip.data[base + ch] * g;
-            match format {
-                Format::F32 => w.write_sample(v),
-                Format::Pcm24 => w.write_sample((v.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32),
+    let file_channels = layer.clip.channels;
+    let mut at = 0i64; // frame of the file
+    let mut failed: Option<String> = None;
+    let end = layer.in_frame as i64 + len;
+    source(&mut |data: &[f32]| {
+        let frames = (data.len() / file_channels) as i64;
+        let first = (layer.in_frame as i64).clamp(at, at + frames);
+        let last = end.clamp(at, at + frames);
+        for f in first..last {
+            let off = f - layer.in_frame as i64;
+            let g = layer.gain * crate::engine::shape_gain(layer, len, off);
+            let base = (f - at) as usize * file_channels;
+            for k in 0..width {
+                let ch = layer.channels.as_ref().map_or(k, |c| usize::from(c[k]));
+                let v = data[base + ch] * g;
+                let r = match format {
+                    Format::F32 => w.write_sample(v),
+                    Format::Pcm24 => {
+                        w.write_sample((v.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32)
+                    }
+                };
+                if let Err(e) = r {
+                    failed = Some(e.to_string());
+                    return false;
+                }
             }
-            .map_err(|e| e.to_string())?;
         }
+        at += frames;
+        at < end
+    })?;
+    if let Some(e) = failed {
+        return Err(e);
     }
     w.finalize().map_err(|e| e.to_string())
 }
