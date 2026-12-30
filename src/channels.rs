@@ -17,6 +17,10 @@ pub const BUCKETS: usize = 600;
 const SILENT: f32 = 0.001;
 /// Neighbours that are at least this alike are taken for a stereo pair.
 const PAIR: f64 = 0.4;
+/// Two channels with a correlation below this are unrelated, ...
+const UNRELATED: f64 = 0.15;
+/// ... and when their levels differ by this much (dB RMS), they are no stereo pair.
+const APART_DB: f64 = 4.0;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
@@ -331,6 +335,24 @@ fn no_surround(names: &[&str], r: &Report) -> bool {
     })
 }
 
+/// Two channels that are no stereo pair: one is silent (the other is mono), both are the same (one mono), or
+/// they are unrelated (correlation near 0) and clearly different in level (commentary left, atmosphere right).
+/// Both silent, or in doubt: no.
+fn not_a_pair(r: &Report) -> bool {
+    let [a, b] = [&r.levels[0], &r.levels[1]];
+    if a.silent && b.silent {
+        return false;
+    }
+    if a.silent || b.silent || b.same_as.is_some() {
+        return true;
+    }
+    let apart = match (a.rms_db, b.rms_db) {
+        (Some(x), Some(y)) => (x - y).abs() >= APART_DB,
+        _ => false,
+    };
+    r.correlation[0].abs() < UNRELATED && apart
+}
+
 /// A proposal: from the channel mask of a WAV file (else the usual layout for the number of channels), the
 /// track names of the file, and, when the file was scanned, from its audio: silent channels go into no
 /// group, of equal channels only the first one does, and neighbours that are alike become a stereo pair.
@@ -361,6 +383,8 @@ pub fn suggest(
             (kind, names.to_vec())
         })
     });
+    // two channels: «stereo» unless the audio says clearly that it is no stereo pair
+    let whole = whole.filter(|_| !(channels == 2 && report.is_some_and(not_a_pair)));
     let mut names = vec![String::new(); channels];
     let mut groups = Vec::new();
     let mut from = 0;
@@ -656,5 +680,61 @@ mod tests {
         assert!(suggest(8, Some(0x63F), &[], Some(&scan(8, |_, _, _| 0.0)))
             .groups
             .is_empty());
+    }
+
+    #[test]
+    fn two_channels_are_stereo_unless_the_audio_says_otherwise() {
+        let mono = |c: usize| ("mono", vec![c as u16]);
+        // a stereo mix, also with a mask or without a scan
+        let mix = scan(2, |c, _, n| 0.5 * n[0] + 0.2 * n[c + 1]);
+        let stereo = vec![("stereo", vec![1, 2])];
+        for mask in [None, Some(0x3)] {
+            assert_eq!(groups(&suggest(2, mask, &[], Some(&mix))), stereo);
+            assert_eq!(groups(&suggest(2, mask, &[], None)), stereo);
+        }
+        // one channel silent: the other one is mono
+        let r = scan(2, |c, _, n| if c == 0 { 0.4 * n[0] } else { 0.0 });
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), [mono(1)]);
+        let r = scan(2, |c, _, n| if c == 1 { 0.4 * n[0] } else { 0.0 });
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), [mono(2)]);
+        // both silent: in doubt, stereo
+        let r = scan(2, |_, _, _| 0.0);
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), stereo);
+        // the same audio twice: one mono layer, the first channel
+        let r = scan(2, |_, _, n| 0.4 * n[0]);
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), [mono(1)]);
+        // commentary left, a quiet atmosphere right: two mono groups
+        let r = scan(2, |c, _, n| if c == 0 { 0.5 * n[0] } else { 0.1 * n[1] });
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), [mono(1), mono(2)]);
+        let l = suggest(2, None, &[], Some(&r));
+        assert_eq!(l, check(l.clone(), 2).unwrap());
+        // unrelated, but as loud as each other (a wide stereo ambience): in doubt, stereo
+        let r = scan(2, |c, _, n| 0.3 * n[c]);
+        assert_eq!(groups(&suggest(2, None, &[], Some(&r))), stereo);
+    }
+
+    #[test]
+    fn a_stereo_file_keeps_two_mono_groups_and_a_stereo_group() {
+        let g = |name: &str, kind: &str, channels: &[u16]| Group {
+            name: name.into(),
+            channels: channels.to_vec(),
+            kind: kind.into(),
+        };
+        let two = Layout {
+            names: vec!["Kommentar".into(), "Atmo".into()],
+            groups: vec![g("Kommentar", "mono", &[1]), g("Atmo", "mono", &[2])],
+        };
+        assert_eq!(check(two.clone(), 2).unwrap(), two);
+        // a swapped pair is allowed, a third channel is not
+        let swapped = Layout {
+            names: vec![],
+            groups: vec![g("R", "stereo", &[2, 1])],
+        };
+        assert!(check(swapped, 2).is_ok());
+        let bad = Layout {
+            names: vec![],
+            groups: vec![g("x", "mono", &[3])],
+        };
+        assert!(check(bad, 2).is_err());
     }
 }
