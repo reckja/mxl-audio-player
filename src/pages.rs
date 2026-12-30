@@ -693,6 +693,30 @@ mod tests {
     }
 
     #[test]
+    fn normalize_has_quick_buttons_per_mode_and_a_failed_measurement_can_be_repeated() {
+        let ui = include_str!("../web/index.html");
+        for s in [
+            // peak presets and loudness presets, one set per mode
+            r#"id="edNPreP""#,
+            r#"id="edNPreL""#,
+            r#"data-v="-6""#,
+            r#"data-v="-9""#,
+            "R128 −23",
+            "EBU R128: −23 LUFS",
+            // the one that equals the value is shown pressed (accent)
+            ".edbox .presets button[aria-pressed=true]",
+            // a failed measurement says so and is repeated only by a click
+            "statFail",
+            "const loadStats = async () =>",
+            "\"Measurement failed\": \"Messung fehlgeschlagen\"",
+            "\"Measure again\": \"Erneut messen\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(!ui.contains("R('edNPre')"));
+    }
+
+    #[test]
     fn waveform_draws_the_range_as_an_accent_area() {
         // audio/ui waveform: selection bg-primary/15, playhead in the accent, inverted marker chips, no extra hues.
         let ui = include_str!("../web/index.html");
