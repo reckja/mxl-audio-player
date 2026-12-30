@@ -213,6 +213,11 @@ Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Uplo
   - **Warnung «Kein …-Ausgang in diesem Player»:** Der Player hat keinen Ausgang dieser Art. Der Layer wird trotzdem angelegt und spielt auf einem anderen: der Reihe nach, so viele Kanäle wie passen (Mono auf beiden Seiten eines Stereo-Ausgangs). Ausgang und Kanäle im Layer setzen (*Kanäle* oder *Routing …*), oder den Ausgang anlegen und die Datei nochmals ziehen.
   - **Cartwall:** Eine Kachel hat einen Layer und spielt die grösste Gruppe, die auf einen Ausgang der Cartwall passt; ein Hinweis nennt die Gruppen, die wegfallen.
   - **Speichern** legt die Belegung neben die Datei (`.<name>.markers.json`, zusammen mit Markern und Beat-Raster). Die Audiodatei wird nicht verändert. Bestehende Cues bleiben, wie sie sind.
+
+![Dialog Kanäle: Kanäle anhören und in Gruppen legen](screenshots/channels-dialog.png)
+
+![In einen Player ohne Mono-Ausgang gezogen: Hinweis und Warnung](screenshots/channels-drop.png)
+
 - **Show exportieren / Show laden:** JSON oder ZIP mit Audio (Edit-Mode, nichts darf spielen).
 - **Aus ZIP importieren:** siehe Player und Cues.
 

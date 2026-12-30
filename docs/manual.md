@@ -213,6 +213,11 @@ Show mode locks the structure (no pencils, no editor, no import, upload or expor
   - **Warning «No … output in this player»:** the player has no output of that kind. The layer is made anyway and plays on another one: in order, as many channels as fit (mono on both sides of a stereo output). Set output and channels in the layer (*Channels* or *Routing …*), or add the output and drag the file again.
   - **Cartwall:** a pad has one layer and plays the biggest group that fits an output of the cartwall; a notice names the groups that are left out.
   - **Save** stores it next to the file (`.<name>.markers.json`, together with markers and beat grid). The audio file is not changed. Cues that exist already are not changed.
+
+![Dialog Channels: listen to channels and put them into groups](screenshots/channels-dialog.png)
+
+![Dropped into a player without a mono output: notice and warning](screenshots/channels-drop.png)
+
 - **Export show / Load show:** JSON or ZIP with the audio (Edit mode, nothing playing).
 - **Import from ZIP:** see Players and cues.
 

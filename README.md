@@ -75,6 +75,10 @@ A layer can send every file channel to any channel of any output of the player: 
 
 ![Routing matrix](docs/screenshots/routing-matrix.png)
 
+The channels of a multichannel file: listen to them one by one and put them into groups, once for every player:
+
+![Dialog Channels](docs/screenshots/channels-dialog.png)
+
 The editor with a beat grid and markers of the file (and «Export …» for a rendered WAV file):
 
 ![Beat grid and markers](docs/screenshots/editor-markers-grid.png)
