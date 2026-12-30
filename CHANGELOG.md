@@ -8,9 +8,13 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Quick buttons for Normalize in both modes.** Loudness: «R128 −23» (EBU R128), −16 and −14 LUFS. Peak: −1, −6 and −9 dBFS. The buttons follow the chosen target; the one that equals the value is shown pressed (accent). A click only sets the value, «Apply level» still sets the level. Changing the target switches the value to the default of the new mode (−1 dBFS or −23 LUFS) only if it was the default of the other mode; a value you chose stays.
 
+### Changed
+
+- **Measuring only on a click.** The waveform editor no longer measures peak and loudness when it opens (on a very big file, for example 35 minutes in 8 channels, this needed so much memory that the server crashed). The waveform still loads at once. «Normalize» has a button «Measure»; until then it shows «Measure first» and «Apply level» is off. While it runs the button says «Measuring …». The result is kept only for this editor.
+
 ### Fixed
 
-- **Failed measurement in the waveform editor.** When the measurement of the whole file fails (for example while the server restarts), the editor shows «Measurement failed» and a button «Measure again» instead of «Measuring …» for ever. It is not repeated by itself.
+- **Failed measurement in the waveform editor.** When the measurement fails (for example while the server restarts), the editor shows «Measurement failed» and the button «Measure again» instead of «Measuring …» for ever. It is not repeated by itself.
 
 ## [0.9.3] - 2026-12-29
 

@@ -693,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_has_quick_buttons_per_mode_and_a_failed_measurement_can_be_repeated() {
+    fn normalize_has_quick_buttons_per_mode_and_measures_only_on_a_click() {
         let ui = include_str!("../web/index.html");
         for s in [
             // peak presets and loudness presets, one set per mode
@@ -706,14 +706,20 @@ mod tests {
             // the one that equals the value is shown pressed (accent)
             ".edbox .presets button[aria-pressed=true]",
             // a failed measurement says so and is repeated only by a click
-            "statFail",
-            "const loadStats = async () =>",
+            "statState",
+            "const measure = async () =>",
+            r#"id="edNMeasure""#,
+            "\"Measure first\": \"Erst messen\"",
+            "\"Measure\": \"Messen\"",
             "\"Measurement failed\": \"Messung fehlgeschlagen\"",
             "\"Measure again\": \"Erneut messen\"",
         ] {
             assert!(ui.contains(s), "{s}");
         }
         assert!(!ui.contains("R('edNPre')"));
+        // the measurement (stats=1) is asked for in one place only, never when the editor opens
+        assert_eq!(ui.matches("&stats=1").count(), 1);
+        assert!(ui.contains("`buckets=400&stats=1`"));
     }
 
     #[test]
