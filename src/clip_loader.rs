@@ -34,7 +34,7 @@ impl ClipLoader {
                     let r = if clips.get(&name).is_some() {
                         Ok(())
                     } else {
-                        clips.load(&name).map(|_| ())
+                        clips.load_checked(&name).map(|_| ())
                     };
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.in_flight.remove(&name);

@@ -219,6 +219,7 @@ Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Uplo
 | --- | --- |
 | Kein Ton im Monitor | UDP-Port `MEDIAMTX_ICE_UDP_PORT` erreichbar, `NMOS_HOST_ADDRESS` richtig; etwa 10 s auf die Meldung warten |
 | Show-Modus startet nicht | Der Dialog nennt den Grund (fehlende Dateien, zu wenig Speicher); **Speicher sparen** versuchen |
+| «Zu wenig Speicher für …» beim Hinzufügen einer Datei | Dateien in Cues und Pads liegen dekodiert im RAM: rund 23 MB pro Minute in Stereo, 92 MB mit 8 Kanälen. Cues entfernen, die Datei kürzen oder das Speicherlimit des Players erhöhen lassen |
 | Ein Cue startet nicht | Player pausiert oder *Live stumm*; Datei fehlt (**Fehlt**); *Nur-Lesen-Ansicht* auf der eigenen Seite |
 | Fader-Start tut nichts | Verbindungszustand im Fader-Start-Dialog; beim Verbinden startet nichts von selbst |
 | «Server nicht erreichbar (503)» | Der Server oder der Proxy davor startet neu oder ist aus (502, 503, 504); einen Moment warten. Der Wellenform-Editor hat **Erneut versuchen**; nichts wird automatisch wiederholt |

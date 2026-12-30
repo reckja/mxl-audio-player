@@ -3,9 +3,9 @@
 //! this. Everything that plays goes to the engine as a command; the engine
 //! reports positions back through `Shared`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -80,7 +80,45 @@ pub struct ClipCache {
     dir: PathBuf,
     clips: Mutex<HashMap<String, Arc<Clip>>>,
     limits: Mutex<crate::preload::Limits>,
+    /// Peak and loudness of files that were measured, so nobody measures them twice.
+    measured: Mutex<HashMap<String, (FileStamp, crate::analysis::Stats)>>,
+    decoding: Mutex<Decoding>,
+    decoded: Condvar,
 }
+
+/// Size and time of a file: another file of the same name has another stamp.
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+/// The files being decoded now: a second request for the same file waits for the first one
+/// instead of decoding it again, and the memory of the running ones counts as used.
+#[derive(Default)]
+struct Decoding {
+    names: HashSet<String>,
+    bytes: u64,
+}
+
+/// Takes a file off the `Decoding` list, also when the decoder panics.
+struct DecodeGuard<'a> {
+    cache: &'a ClipCache,
+    name: &'a str,
+    bytes: u64,
+}
+
+impl Drop for DecodeGuard<'_> {
+    fn drop(&mut self) {
+        let mut d = self
+            .cache
+            .decoding
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        d.names.remove(self.name);
+        d.bytes -= self.bytes;
+        self.cache.decoded.notify_all();
+    }
+}
+
+/// Memory that decoding always leaves free for the rest of the process.
+const HARD_MARGIN: u64 = 64 * 1024 * 1024;
 
 impl ClipCache {
     pub fn new(dir: PathBuf) -> Self {
@@ -88,6 +126,9 @@ impl ClipCache {
             dir,
             clips: Mutex::new(HashMap::new()),
             limits: Mutex::new(crate::preload::Limits::NONE),
+            measured: Mutex::default(),
+            decoding: Mutex::default(),
+            decoded: Condvar::new(),
         }
     }
 
@@ -128,14 +169,71 @@ impl ClipCache {
         }
     }
 
-    /// Decode `name` unless it is cached.
+    /// Decode `name` unless it is cached. A file that does not fit in memory is refused: the
+    /// container would be killed, and with it everything that plays.
     pub fn load(&self, name: &str) -> Result<Arc<Clip>, Error> {
+        // the reserve of the preload check, but in a small container at most a quarter
+        self.load_leaving(name, |l, limit| l.reserve.min(limit / 4))
+    }
+
+    /// Like `load` for files that the preload check has already counted: only what would almost
+    /// surely end in a kill is refused.
+    pub fn load_checked(&self, name: &str) -> Result<Arc<Clip>, Error> {
+        self.load_leaving(name, |_, _| 0)
+    }
+
+    fn load_leaving(
+        &self,
+        name: &str,
+        reserve: impl Fn(crate::preload::Limits, u64) -> u64,
+    ) -> Result<Arc<Clip>, Error> {
+        use crate::preload::decoded_bytes;
         Self::check_name(name)?;
         if let Some(c) = self.get(name) {
             return Ok(c);
         }
-        let clip = Clip::from_file(&self.dir.join(name))
-            .map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
+        let path = self.dir.join(name);
+        let info =
+            crate::decode::info(&path).map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
+        let size = decoded_bytes(info.frames_48k(), info.channels);
+        // the conversion to 48 kHz needs the original samples beside the result
+        let peak = if info.sample_rate == crate::resample::TARGET {
+            size
+        } else {
+            size.saturating_add(decoded_bytes(info.frames, info.channels))
+        };
+        let _guard = {
+            let mut d = self.decoding.lock().unwrap_or_else(|e| e.into_inner());
+            while d.names.contains(name) {
+                d = self.decoded.wait(d).unwrap_or_else(|e| e.into_inner());
+            }
+            if let Some(c) = self.get(name) {
+                return Ok(c);
+            }
+            let limits = self.limits();
+            if let Some(limit) = limits.limit {
+                let used = self.loaded_bytes().saturating_add(d.bytes);
+                let keeps = limit.saturating_sub(reserve(limits, limit));
+                let most = limit.saturating_sub(HARD_MARGIN.min(limit / 8));
+                if used.saturating_add(size) > keeps || used.saturating_add(peak) > most {
+                    let mb = |b: u64| b.div_ceil(1024 * 1024);
+                    return Err(Error::Conflict(format!(
+                        "not enough memory for {name}: it needs {} MB, other files use {} MB, the limit is {} MB",
+                        mb(peak),
+                        mb(used),
+                        mb(limit)
+                    )));
+                }
+            }
+            d.names.insert(name.to_string());
+            d.bytes += peak;
+            DecodeGuard {
+                cache: self,
+                name,
+                bytes: peak,
+            }
+        };
+        let clip = Clip::from_file(&path).map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
         let clip = Arc::new(clip);
         self.clips
             .lock()
@@ -155,6 +253,36 @@ impl ClipCache {
             .unwrap_or_else(|e| e.into_inner())
             .get(name)
             .cloned()
+    }
+
+    fn stamp(&self, name: &str) -> Option<FileStamp> {
+        let m = std::fs::metadata(self.dir.join(name)).ok()?;
+        Some((m.len(), m.modified().ok()))
+    }
+
+    /// Peak and loudness of a file: measured with `f` once, remembered until the file changes.
+    pub fn measure<E>(
+        &self,
+        name: &str,
+        f: impl FnOnce() -> Result<crate::analysis::Stats, E>,
+    ) -> Result<crate::analysis::Stats, E> {
+        let stamp = self.stamp(name);
+        {
+            let m = self.measured.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((s, stats)) = m.get(name) {
+                if Some(*s) == stamp {
+                    return Ok(*stats);
+                }
+            }
+        }
+        let stats = f()?;
+        if let Some(s) = stamp {
+            self.measured
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(name.to_string(), (s, stats));
+        }
+        Ok(stats)
     }
 
     /// Forget one clip (the file changes or goes).

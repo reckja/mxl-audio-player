@@ -221,7 +221,7 @@ pub fn check_and_load(clips: &ClipCache, files: &[String]) -> Report {
         return report;
     }
     for f in report.files.iter().filter(|f| !f.loaded) {
-        if let Err(e) = clips.load(&f.name) {
+        if let Err(e) = clips.load_checked(&f.name) {
             tracing::warn!("preload: {e}");
             report.unsupported.push(f.name.clone());
         }
@@ -360,11 +360,15 @@ mod tests {
 
     #[test]
     fn clips_the_show_does_not_use_count_against_the_budget() {
-        let (c, dir) = cache(Some(500_000), 100_000); // budget 400000
+        let (c, dir) = cache(None, 0);
         wav(dir.path(), "a.wav", 2, 24_000, 0.1); // 192000, used by the show
         wav(dir.path(), "old.wav", 2, 48_000, 0.1); // 384000, loaded but not used
         c.load("a.wav").unwrap();
         c.load("old.wav").unwrap();
+        c.set_limits(Limits {
+            limit: Some(500_000),
+            reserve: 100_000,
+        }); // budget 400000
         let r = Report::estimate(&c, &["a.wav".into()]);
         assert_eq!((r.needed_bytes, r.other_bytes), (192_000, 384_000));
         assert!(!r.enough_memory());
@@ -374,6 +378,39 @@ mod tests {
         );
         c.retain(&["a.wav".into()]);
         assert!(Report::estimate(&c, &["a.wav".into()]).passes());
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_is_not_decoded() {
+        let (c, dir) = cache(Some(1_000_000), 100_000);
+        wav(dir.path(), "a.wav", 2, 48_000, 0.1); // 384000
+        wav(dir.path(), "b.wav", 8, 20_000, 0.1); // 640000
+        c.load("a.wav").unwrap();
+        let e = c.load("b.wav").unwrap_err();
+        assert!(matches!(e, crate::session::Error::Conflict(_)), "{e}");
+        assert!(e.to_string().contains("not enough memory for b.wav"), "{e}");
+        // the refusal takes no memory: with room again it loads
+        c.retain(&[]);
+        c.load("b.wav").unwrap();
+        // the reserve counts at most a quarter, so a small container is not locked out
+        c.retain(&[]);
+        c.set_limits(Limits {
+            limit: Some(1_000_000),
+            reserve: 5_000_000,
+        });
+        c.load("b.wav").unwrap();
+    }
+
+    #[test]
+    fn the_same_file_asked_for_by_many_is_decoded_once() {
+        let (c, dir) = cache(Some(1_000_000), 0);
+        wav(dir.path(), "a.wav", 8, 20_000, 0.1); // 640000: a second copy would not fit
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| c.load("a.wav").unwrap());
+            }
+        });
+        assert_eq!(c.loaded_bytes(), 640_000);
     }
 
     #[test]

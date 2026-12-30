@@ -219,6 +219,7 @@ Show mode locks the structure (no pencils, no editor, no import, upload or expor
 | --- | --- |
 | No sound in the monitor | UDP port `MEDIAMTX_ICE_UDP_PORT` reachable, `NMOS_HOST_ADDRESS` correct; wait about 10 s for the message |
 | Show mode will not start | The dialog says why (missing files, not enough memory); try **Save memory** |
+| «not enough memory for …» when a file is added | Files in cues and pads are held in RAM, decoded: about 23 MB per minute in stereo, 92 MB with 8 channels. Remove cues, shorten the file, or have the memory limit of the player raised |
 | A cue does not start | Player paused or *Live mute*; file missing (**Missing**); *Read-only view* on the own page |
 | Fader Start does nothing | Connection state in the Fader Start dialog; at connect nothing starts by itself |
 | "Server not reachable (503)" | The server or the proxy in front of it is restarting or down (502, 503, 504); wait a moment. The waveform editor has **Try again**; nothing is retried automatically |

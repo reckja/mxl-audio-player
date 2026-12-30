@@ -258,7 +258,7 @@ fn rf64_info(path: &Path) -> Result<Info, String> {
     })
 }
 
-fn rf64_decode(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
+fn rf64_blocks(path: &Path, sink: &mut Sink) -> Result<(usize, u32), String> {
     use std::io::{Read, Seek, SeekFrom};
     let r = rf64_format(path)?;
     let bytes = usize::from(r.bits) / 8;
@@ -273,15 +273,19 @@ fn rf64_decode(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
     let total = (frames as usize)
         .checked_mul(r.channels)
         .ok_or("the file is too large")?;
+    if total == 0 {
+        return Err("the file holds no audio".into());
+    }
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     f.seek(SeekFrom::Start(r.data_offset))
         .map_err(|e| e.to_string())?;
-    let mut data: Vec<f32> = Vec::with_capacity(total);
+    let mut data: Vec<f32> = Vec::new();
     let mut buf = vec![0u8; (1 << 20) - (1 << 20) % (bytes * r.channels).max(1)];
     let mut left = total * bytes;
     while left > 0 {
         let n = left.min(buf.len());
         f.read_exact(&mut buf[..n]).map_err(|e| e.to_string())?;
+        data.clear();
         for c in buf[..n].chunks_exact(bytes) {
             data.push(match (r.format, r.bits) {
                 (1, 16) => f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0,
@@ -292,11 +296,11 @@ fn rf64_decode(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
             });
         }
         left -= n;
+        if !sink(r.channels, &data) {
+            break;
+        }
     }
-    if data.is_empty() {
-        return Err("the file holds no audio".into());
-    }
-    Ok((r.channels, r.rate, data))
+    Ok((r.channels, r.rate))
 }
 
 fn ixml_track_names(xml: &str) -> Vec<String> {
@@ -353,11 +357,16 @@ pub fn info(path: &Path) -> Result<Info, String> {
             return Ok(i.clone());
         }
     }
-    let (channels, sample_rate, data) = decode_native(path)?;
+    // count only, the samples are not kept
+    let mut samples = 0u64;
+    let (channels, sample_rate) = native_blocks(path, &mut |_, s| {
+        samples += s.len() as u64;
+        true
+    })?;
     let i = Info {
         channels,
         sample_rate,
-        frames: (data.len() / channels.max(1)) as u64,
+        frames: samples / channels.max(1) as u64,
     };
     if let Some(k) = key {
         CACHE
@@ -402,16 +411,23 @@ fn open(path: &Path) -> Result<Opened, String> {
     Ok((format, id, params))
 }
 
-/// Decode everything at the file's own rate: (channels, rate, interleaved samples).
-fn decode_native(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
+/// Gets whole frames (channel count, interleaved samples); `false` stops the decoder.
+type Sink<'a> = dyn FnMut(usize, &[f32]) -> bool + 'a;
+
+/// Decode at the file's own rate, block by block: (channels, rate).
+fn native_blocks(path: &Path, sink: &mut Sink) -> Result<(usize, u32), String> {
     if is_wav(path) {
-        return wav(path);
+        return if is_rf64(path) {
+            rf64_blocks(path, sink)
+        } else {
+            wav_blocks(path, sink)
+        };
     }
     let (mut format, track_id, params) = open(path)?;
     let mut decoder = symphonia::default::get_codecs()
         .make(&params, &DecoderOptions::default())
         .map_err(|e| format!("format not supported: {e}"))?;
-    let mut data: Vec<f32> = Vec::new();
+    let mut empty = true;
     let (mut channels, mut rate) = (0usize, 0u32);
     let mut buf: Option<SampleBuffer<f32>> = None;
     loop {
@@ -433,46 +449,125 @@ fn decode_native(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
                     SampleBuffer::<f32>::new(decoded.capacity() as u64, spec)
                 });
                 b.copy_interleaved_ref(decoded);
-                data.extend_from_slice(b.samples());
+                empty &= b.samples().is_empty();
+                if !sink(channels, b.samples()) {
+                    break;
+                }
             }
             Err(SymError::DecodeError(_)) => continue, // a damaged packet: skip it, keep the rest
             Err(e) => return Err(e.to_string()),
         }
     }
-    if channels == 0 || data.is_empty() {
+    if channels == 0 || empty {
         return Err("the file holds no audio".into());
     }
-    Ok((channels, rate, data))
+    Ok((channels, rate))
 }
 
-fn wav(path: &Path) -> Result<(usize, u32, Vec<f32>), String> {
-    if is_rf64(path) {
-        return rf64_decode(path);
+fn wav_blocks(path: &Path, sink: &mut Sink) -> Result<(usize, u32), String> {
+    /// Frames per block.
+    const FRAMES: usize = 4096;
+    fn run<S: hound::Sample>(
+        samples: impl Iterator<Item = hound::Result<S>>,
+        channels: usize,
+        to_f32: impl Fn(S) -> f32,
+        sink: &mut Sink,
+    ) -> Result<(), String> {
+        let size = FRAMES * channels;
+        let mut block = Vec::with_capacity(size);
+        for s in samples {
+            block.push(to_f32(s.map_err(|e| e.to_string())?));
+            if block.len() == size {
+                if !sink(channels, &block) {
+                    return Ok(());
+                }
+                block.clear();
+            }
+        }
+        if !block.is_empty() {
+            sink(channels, &block);
+        }
+        Ok(())
     }
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
-    let data: Vec<f32> = match (spec.sample_format, spec.bits_per_sample) {
-        (hound::SampleFormat::Float, 32) => reader
-            .samples::<f32>()
-            .collect::<Result<_, _>>()
-            .map_err(|e| e.to_string())?,
+    let channels = usize::from(spec.channels);
+    match (spec.sample_format, spec.bits_per_sample) {
+        (hound::SampleFormat::Float, 32) => {
+            run(reader.samples::<f32>(), channels, |v| v, sink)?;
+        }
         (hound::SampleFormat::Int, bits @ (16 | 24 | 32)) => {
             let scale = 1.0 / (1u64 << (bits - 1)) as f32;
-            reader
-                .samples::<i32>()
-                .map(|s| s.map(|v| v as f32 * scale))
-                .collect::<Result<_, _>>()
-                .map_err(|e| e.to_string())?
+            run(
+                reader.samples::<i32>(),
+                channels,
+                |v| v as f32 * scale,
+                sink,
+            )?;
         }
         (f, b) => return Err(format!("WAV format {f:?}/{b} bit not supported")),
-    };
-    Ok((usize::from(spec.channels), spec.sample_rate, data))
+    }
+    Ok((channels, spec.sample_rate))
 }
 
 /// Decode a file to interleaved 48 kHz samples: (channels, samples).
 pub fn decode(path: &Path) -> Result<(usize, Vec<f32>), String> {
-    let (channels, rate, data) = decode_native(path)?;
+    // The exact size at once: a growing vector holds up to twice the file while it is copied.
+    // Never more than the file can hold (2 bytes per sample), whatever its header says.
+    let expected = if is_wav(path) {
+        let i = info(path)?;
+        let on_disk = std::fs::metadata(path).map_or(0, |m| m.len());
+        i.frames.saturating_mul(i.channels as u64).min(on_disk / 2)
+    } else {
+        0
+    };
+    let mut data: Vec<f32> = Vec::with_capacity(expected as usize);
+    let (channels, rate) = native_blocks(path, &mut |_, s| {
+        data.extend_from_slice(s);
+        true
+    })?;
+    if rate == resample::TARGET {
+        return Ok((channels, data)); // no second copy
+    }
     Ok((channels, resample::to_48k(&data, channels, rate)))
+}
+
+/// Decode a file to interleaved 48 kHz samples block by block: the memory needed does not grow with
+/// the length of the file. `sink` gets whole frames, the same ones [`decode`] gives, and returns
+/// `false` when it has enough. `info` is that of the file.
+pub fn stream(
+    path: &Path,
+    info: &Info,
+    mut sink: impl FnMut(&[f32]) -> bool,
+) -> Result<(), String> {
+    let ch = info.channels;
+    let same = |c: usize| c == ch;
+    let Some(mut conv) = resample::StreamResampler::new(info.sample_rate, ch) else {
+        native_blocks(path, &mut |c, s| same(c) && sink(s))?;
+        return Ok(());
+    };
+    // the converter works in blocks, so the end is pushed out with silence and cut to length
+    let mut left = info.frames_48k() as usize * ch;
+    let mut out: Vec<f32> = Vec::new();
+    let mut feed = |s: &[f32]| {
+        out.clear();
+        conv.push(s, &mut out);
+        let n = out.len().min(left);
+        left -= n;
+        (n == 0 || sink(&out[..n])) && left > 0
+    };
+    let mut more = true;
+    native_blocks(path, &mut |c, s| {
+        more = same(c) && feed(s);
+        more
+    })?;
+    let silence = vec![0.0f32; 4096 * ch];
+    for _ in 0..64 {
+        if !more || !feed(&silence) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -552,6 +647,53 @@ mod tests {
         );
         let (_, data) = decode(&p).unwrap();
         assert_eq!(data.len(), 48_000);
+    }
+
+    #[test]
+    fn a_wav_is_decoded_into_exactly_its_own_size() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::session::tests::wav(dir.path(), "x.wav", 8, 10_001, 0.25);
+        let (ch, data) = decode(&dir.path().join("x.wav")).unwrap();
+        assert_eq!((ch, data.len()), (8, 80_008));
+        assert_eq!(data.capacity(), data.len());
+    }
+
+    #[test]
+    fn the_stream_gives_the_same_samples_as_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::session::tests::wav(dir.path(), "x.wav", 8, 10_001, 0.25);
+        let p441 = dir.path().join("y.wav");
+        write_rf64(&p441, b"RF64", 44_100, 8, 60_000, false);
+        for p in [
+            dir.path().join("x.wav"),
+            p441,
+            fixture("sine_44k.mp3"),
+            fixture("sine_44k.flac"),
+            fixture("sine_32k_mono.ogg"),
+        ] {
+            let i = info(&p).unwrap();
+            let (_, whole) = decode(&p).unwrap();
+            let mut got = Vec::new();
+            stream(&p, &i, |s| {
+                got.extend_from_slice(s);
+                true
+            })
+            .unwrap();
+            assert_eq!(got.len(), whole.len(), "{p:?}");
+            let worst = got
+                .iter()
+                .zip(&whole)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(worst < 1e-4, "{p:?}: {worst}");
+            let mut n = 0;
+            stream(&p, &i, |_| {
+                n += 1;
+                false
+            })
+            .unwrap();
+            assert_eq!(n, 1, "{p:?}: stops when told to");
+        }
     }
 
     #[test]
