@@ -4,6 +4,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-30
+
 ### Added
 
 - **Screenshots** of the dialog «Channels» and of a file dropped by its layout in the manual.
