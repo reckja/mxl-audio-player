@@ -180,6 +180,7 @@ Das Web UI ist eine freie Arbeitsfläche. Es gibt genau ein Layout pro Projekt, 
 **Drag and Drop von Dateien (nur Edit-Mode):**
 
 - Datei aus der Mediathek in eine Cue-Liste ziehen: wird als neuer Cue angehängt, oder dort eingefügt, wo sie zwischen zwei Cues fallen gelassen wird
+- Mehrkanal-Datei: Die Kanalbelegung der Datei bestimmt die Layer, ein Layer pro Gruppe auf dem Ausgang der passenden Art, ohne Rückfrage; ein Hinweis sagt es. Fehlt die Belegung, wird sie zuerst im Dialog «Kanäle» festgelegt. Hat der Player keinen passenden Ausgang, kommt eine Warnung und der Layer wird trotzdem angelegt (1:1, so weit es passt). Eine Kachel spielt eine Gruppe
 - Datei auf eine Cartwall-Kachel ziehen: belegt die Kachel; bei einer bereits belegten Kachel fragt das UI vor dem Ersetzen nach
 - Datei auf einen bestehenden Cue ziehen: Auswahl, ob sie ein neuer Layer wird (zum Beispiel Click oder In-Ear) oder den Cue ersetzt
 - Dateien direkt vom Desktop ins Browserfenster ziehen: werden gleichzeitig hochgeladen (in Stücken, siehe V11) und in die Mediathek aufgenommen, auch mehrere auf einmal

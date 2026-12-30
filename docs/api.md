@@ -269,6 +269,8 @@ The state of a cue-list player with follow timecode has `timecode.duplicate_star
 
 **One copy of a cue.** `POST /players/{id}/play`, `go` and every other start of a cue that already runs fade the running copy out (the normal stop fade, without the effects of a stop by hand such as `stop_advance`) and start it anew; there is never a second copy on top.
 
+**Layer name.** A layer can carry `name` (at most 40 characters, only for the display): the UI sets the group of the file's channel layout it was made from. Absent when empty.
+
 **Start delay.** A layer can carry `offset_ms` (0 to 3600000): it starts that long after the start of the cue, with silence in front of it. The cue is longer by that time (fades, the level curve and panning count from the start of the layer).
 
 **Level curve.** A layer can carry `env: [{"frame":<frames in the played range>,"db":<-100..12>}]` (at most 64 points, strictly in time order, none behind the end of the range). The level moves in a straight line in dB between two points and keeps the first and last value outside them; `-100` is silence. It acts on top of `gain` and the fades. Empty or missing: no curve.
