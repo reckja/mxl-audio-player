@@ -146,6 +146,28 @@ pub fn track_names(path: &Path) -> Vec<String> {
     names
 }
 
+/// The speaker mask of a WAVE_FORMAT_EXTENSIBLE file (RIFF, RF64, BW64); `None` when the file does
+/// not tell which channel is which.
+pub fn channel_mask(path: &Path) -> Option<u32> {
+    use std::io::Read;
+    if !is_wav(path) {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut mask = None;
+    scan_chunks(&mut f, |f, id, _, size| {
+        if &id != b"fmt " {
+            return false;
+        }
+        let mut d = [0u8; 24];
+        if size >= 40 && f.read_exact(&mut d).is_ok() && d[..2] == [0xFE, 0xFF] {
+            mask = Some(u32::from_le_bytes([d[20], d[21], d[22], d[23]])).filter(|m| *m != 0);
+        }
+        true
+    });
+    mask
+}
+
 /// The Broadcast WAV `bext` chunk (EBU Tech 3285).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Bext {
@@ -618,6 +640,37 @@ mod tests {
             let peak = data.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(peak > 0.05 && peak < 1.2, "{name}: peak {peak}");
         }
+    }
+
+    #[test]
+    fn the_channel_mask_of_an_extensible_wav_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.wav");
+        let wav = |tag: u16, mask: u32| {
+            let mut b = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+            b.extend(40u32.to_le_bytes());
+            for v in [tag, 8] {
+                b.extend(v.to_le_bytes());
+            }
+            b.extend(48_000u32.to_le_bytes());
+            b.extend((48_000u32 * 16).to_le_bytes());
+            for v in [16u16, 16, 22, 16] {
+                b.extend(v.to_le_bytes());
+            }
+            b.extend(mask.to_le_bytes());
+            b.extend([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]);
+            b.extend(b"data\x10\0\0\0");
+            b.extend([0; 16]);
+            b
+        };
+        std::fs::write(&p, wav(0xFFFE, 0x63F)).unwrap();
+        assert_eq!(channel_mask(&p), Some(0x63F));
+        assert_eq!(info(&p).unwrap().channels, 8);
+        std::fs::write(&p, wav(0xFFFE, 0)).unwrap();
+        assert_eq!(channel_mask(&p), None);
+        std::fs::write(&p, wav(1, 0x63F)).unwrap();
+        assert_eq!(channel_mask(&p), None);
+        assert_eq!(channel_mask(&fixture("sine_44k.flac")), None);
     }
 
     #[test]

@@ -58,6 +58,7 @@ Das System kennt zwei Betriebsarten. Im Edit-Mode wird vorbereitet, im Show-Mode
 - Beim Upload analysiert die Engine jede Datei: Format, Sample-Rate, Länge, Kanalzahl, Hüllkurve für die Wellenform, Peak und LUFS
 - Metadaten und Projektstruktur liegen in einer Datenbank (SQLite genügt), die Audiodateien im Dateisystem
 - Eine Datei kann in mehreren Cues und Kacheln verwendet werden; Löschen einer verwendeten Datei braucht eine Warnung
+- **Kanalbelegung pro Datei:** Was auf den Kanälen einer Mehrkanal-Datei liegt, wird einmal an der Datei festgelegt und gilt für alle Player: ein Name pro Kanal und Gruppen (Name, Kanäle, Art des Ausgangs wie Stereo oder 5.1). Der Server macht einen Vorschlag (Kanalmaske, Spurnamen, stille und gleiche Kanäle, Stereopaare), ein Mensch bestätigt oder ändert ihn. Gespeichert im versteckten Seitenfile neben Markern und Beat-Raster; die Audiodatei bleibt unverändert
 
 **Edit-Mode:**
 

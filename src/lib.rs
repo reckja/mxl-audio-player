@@ -1,10 +1,11 @@
 //! MXL Audio Player: engine core (step 1 of SPECIFICATION.md).
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 pub mod analysis;
 pub mod api;
 pub mod asrun;
 pub mod bpm;
+pub mod channels;
 pub mod clip_loader;
 pub mod config;
 pub mod config_io;

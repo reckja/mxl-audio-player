@@ -82,9 +82,14 @@ pub struct ClipCache {
     limits: Mutex<crate::preload::Limits>,
     /// Peak and loudness of files that were measured, so nobody measures them twice.
     measured: Mutex<HashMap<String, (FileStamp, crate::analysis::Stats)>>,
+    /// The last channel scans (small waveforms and levels), newest at the end.
+    scans: Mutex<Vec<(String, FileStamp, Arc<crate::channels::Report>)>>,
     decoding: Mutex<Decoding>,
     decoded: Condvar,
 }
+
+/// Channel scans that are remembered.
+const SCANS: usize = 16;
 
 /// Size and time of a file: another file of the same name has another stamp.
 type FileStamp = (u64, Option<std::time::SystemTime>);
@@ -127,6 +132,7 @@ impl ClipCache {
             clips: Mutex::new(HashMap::new()),
             limits: Mutex::new(crate::preload::Limits::NONE),
             measured: Mutex::default(),
+            scans: Mutex::default(),
             decoding: Mutex::default(),
             decoded: Condvar::new(),
         }
@@ -283,6 +289,37 @@ impl ClipCache {
                 .insert(name.to_string(), (s, stats));
         }
         Ok(stats)
+    }
+
+    /// The channel scan of a file when it is remembered and the file is still the same.
+    pub fn scan(&self, name: &str) -> Option<Arc<crate::channels::Report>> {
+        let stamp = self.stamp(name)?;
+        let s = self.scans.lock().unwrap_or_else(|e| e.into_inner());
+        s.iter()
+            .find(|(n, at, _)| n == name && *at == stamp)
+            .map(|(_, _, r)| r.clone())
+    }
+
+    /// The channel scan of a file, made with `f` when it is not remembered. The last few are kept.
+    pub fn scan_with<E>(
+        &self,
+        name: &str,
+        f: impl FnOnce() -> Result<crate::channels::Report, E>,
+    ) -> Result<Arc<crate::channels::Report>, E> {
+        if let Some(r) = self.scan(name) {
+            return Ok(r);
+        }
+        let stamp = self.stamp(name);
+        let r = Arc::new(f()?);
+        if let Some(at) = stamp {
+            let mut s = self.scans.lock().unwrap_or_else(|e| e.into_inner());
+            s.retain(|(n, _, _)| n != name);
+            if s.len() >= SCANS {
+                s.remove(0);
+            }
+            s.push((name.to_string(), at, r.clone()));
+        }
+        Ok(r)
     }
 
     /// Forget one clip (the file changes or goes).
