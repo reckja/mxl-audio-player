@@ -221,4 +221,5 @@ Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Uplo
 | Show-Modus startet nicht | Der Dialog nennt den Grund (fehlende Dateien, zu wenig Speicher); **Speicher sparen** versuchen |
 | Ein Cue startet nicht | Player pausiert oder *Live stumm*; Datei fehlt (**Fehlt**); *Nur-Lesen-Ansicht* auf der eigenen Seite |
 | Fader-Start tut nichts | Verbindungszustand im Fader-Start-Dialog; beim Verbinden startet nichts von selbst |
+| «Server nicht erreichbar (503)» | Der Server oder der Proxy davor startet neu oder ist aus (502, 503, 504); einen Moment warten. Der Wellenform-Editor hat **Erneut versuchen**; nichts wird automatisch wiederholt |
 | Verspätete Blöcke | Audio-Balken über 70 %; CPU, RAM und die Zahl der verspäteten Blöcke im Tooltip prüfen |

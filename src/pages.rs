@@ -844,6 +844,30 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_is_down_gives_one_clear_message() {
+        // Behaviour checked in the browser: same toast text merges into a counter, 502/503/504 and a failed fetch say
+        // "not reachable" instead of a bare status, and the waveform editor offers one manual retry (no loop).
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "function httpErrorText(status, data)",
+            "status === 502 || status === 504 || (status === 503 && !(data && data.error))",
+            "Server not reachable (${status}). It may be restarting.",
+            "throw Object.assign(new Error(httpErrorText(res.status, data))",
+            "const dup = [...box.children].find(c => c.dataset.key === key);",
+            "'×' + dup._n",
+            "el.setAttribute('role', kind === 'err' ? 'alert' : 'status');",
+            "b.textContent = 'Try again';",
+            "await loadAll();",
+            "\"Server not reachable. It may be restarting.\": \"Server nicht erreichbar. Er startet vielleicht gerade neu.\"",
+            "Server nicht erreichbar ($1). Er startet vielleicht gerade neu.",
+            "\"Try again\": \"Erneut versuchen\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(ui.contains("id=\"toasts\" aria-live=\"polite\""));
+    }
+
+    #[test]
     fn the_own_page_shows_the_waveform_and_switches_the_loop() {
         // The own port lets no cue changes and no waveform through: the page is told where it is.
         assert!(page_html("a", false).contains(r#"window.MXL_PAGE={"id":"a","own_port":false};"#));
