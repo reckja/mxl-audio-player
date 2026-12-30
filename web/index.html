@@ -630,6 +630,41 @@ body.show .lgrip{visibility:hidden}
 .mxt td button.cell{width:46px;height:32px;min-height:0;padding:0;border:0;border-radius:0;background:none;font:12px var(--mono);color:var(--fg)}
 .mxt td button.cell:hover{background:var(--panel2)}
 .mxt td button.cell.on{background:var(--run);color:#fff;font-weight:600}
+/* dialog «Channels»: the matrix with a waveform per channel */
+.dialog.chdlg p{margin:0}
+.chdlg .mxwrap{flex:none;max-height:min(56dvh,560px)}
+.chbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.chbar button,.chgrp button,.chgrp input,.chgrp select{min-height:40px}
+.chbar .spacer{flex:1}
+#chPlay{min-width:112px}
+.chtime{color:var(--dim);font-variant-numeric:tabular-nums}
+.chtime b{color:var(--text)}
+.chhear{color:var(--dim);font-size:13px}
+.chdlg button[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
+.cht{width:100%}
+.cht .fch{min-width:0;padding:2px 6px}
+.cht .corner{min-width:0}
+.cht .chno{display:inline-block;width:22px;text-align:right;margin-right:8px}
+.cht .chear{min-height:40px;min-width:40px;padding:0 10px;font-size:12px}
+.cht .chname{text-align:left;padding:2px 6px;white-space:nowrap}
+.cht .chname input{width:120px;min-height:40px}
+.cht .chtags{display:inline-block;width:62px;margin-left:6px;font-size:11px}
+.cht .chlvl{color:var(--dim)}
+.cht .chwave{position:relative;width:100%;min-width:180px}
+.cht thead th.chwave{position:sticky}
+.cht .chwave canvas{display:block;width:100%;height:44px;cursor:pointer;touch-action:none}
+.cht .chwave canvas.chruler{height:56px}
+.cht .chwave i{position:absolute;top:0;bottom:0;left:var(--ph,0%);width:2px;margin-left:-1px;background:var(--cv-playhead);pointer-events:none}
+.cht th.grp{max-width:0;padding:2px 4px;color:var(--text);font-size:11px;line-height:12px}
+.cht th.grp span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.cht .g0{border-left:2px solid var(--line2)}
+.cht td button.cell{width:44px;height:44px}
+.cht td.one button.cell{width:68px}
+.cht td button.cell.on{background:var(--edit);color:var(--bg)}
+.chgrp{display:grid;grid-template-columns:auto minmax(90px,1fr) minmax(90px,150px) minmax(50px,auto) 40px;gap:8px;align-items:center;margin:0 0 6px}
+.chsum{color:var(--dim);font-size:13px}
+#chCheck{display:grid;gap:6px}
+#chCheck .lmw{margin:0}
 .mxt .cellin{width:46px;height:32px;min-height:0;padding:0 2px;text-align:center;font-size:12px}
 
 .cuewrap.dragging{opacity:.4}
@@ -2659,7 +2694,7 @@ ${l.routing && f ? rtListHtml(p, l, f) : ''}
 
 
 /* ---- routing: channel list in the popup and the matrix dialog ---- */
-const fcName = (f, k) => `${k + 1} · ${(f.tracks && f.tracks[k]) || (channelNames(f.channels) || [])[k] || ''}`.replace(/ · $/, '');
+const fcName = (f, k) => `${k + 1} · ${(f.layout && f.layout.names[k]) || (f.tracks && f.tracks[k]) || (channelNames(f.channels) || [])[k] || ''}`.replace(/ · $/, '');
 const ocName = (o, c) => (channelNames(o.channels) || [])[c] || String(c + 1);
 const cellKey = c => c.file_ch + '|' + c.output + '|' + c.out_ch;
 const clampDb = v => Math.max(-120, Math.min(24, Math.round(v * 10) / 10));
@@ -5025,6 +5060,10 @@ const PFL = (() => {
     rT = setTimeout(() => { rT = 0; sendRange(); }, 60);
   }
   function setRange(range) { if (active) { rWant = JSON.stringify(range); sendRange(); } }
+  /** Pause, jump (frames into the range) and other channels of the running preview (the dialog «Channels»). */
+  function setPaused(on) { if (active && state.playing) { state.paused = on; state.at = performance.now(); emit(); api('POST', `/preview/${session}/${on ? 'pause' : 'resume'}`).catch(() => {}); } }
+  function seek(position) { if (active) { state.position = state.frame = position; state.at = performance.now(); api('POST', `/preview/${session}/seek`, { position }).catch(() => {}); } }
+  function setChannels(channels) { if (active) api('PUT', `/preview/${session}/channels`, { channels }).catch(() => {}); }
   async function stop(tellServer = true) {
     gSent = gWant = null; clearTimeout(gT); gT = 0; clearTimeout(rT); rT = 0; rSent = rWant = null;
     teardown(); active = false; state.playing = false; emit();
@@ -5037,7 +5076,7 @@ const PFL = (() => {
   /** Estimated delay (ms), also when the compensation is off. */
   const estimate = () => { const o = override(); return o != null ? o : lat; };
   const latency = () => comp() ? estimate() : 0;
-  return { start, stop, setGain, setRange, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
+  return { start, stop, setGain, setRange, setPaused, seek, setChannels, session, latency, estimate, comp, setComp, LKEY, set onstate(f) { onState = f || (() => {}); }, get active() { return active; } };
 })();
 
 const CURVE_NAME = { linear: 'Linear', log: 'Logarithmic', scurve: 'S-curve' };
@@ -6371,7 +6410,8 @@ function renderLibrary() {
   ul.innerHTML = list.length ? list.map(f => `<li class="file${f.playable ? '' : ' bad'}" data-name="${esc(f.name)}" draggable="${f.playable}">
       <div class="fname" translate="no" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
-      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)">Tracks</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
+      ${f.layout && f.layout.groups.length ? `<div class="fmeta" translate="no">${esc(f.layout.groups.map(g => `${g.name} ${chanRange(g.channels)}`).join(' · '))}</div>` : ''}
+      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)">Tracks</button><button class="lock" data-act="fchan" title="What is on the channels of this file: listen, name and group them once for every player">Channels</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
       ${f.playable ? '' : `<div class="reason">Cannot be played: ${(f.sample_rate / 1000).toFixed(1)} kHz, only 48 kHz possible</div>`}</li>`).join('')
     : `<li class="empty">${lib.loaded ? (lib.files.length ? 'No matches' : 'Library empty. Drag WAV files (48 kHz) here or press Upload.') : 'loading …'}</li>`;
 }
@@ -6384,6 +6424,8 @@ $('#files').addEventListener('click', async e => {
   if (btn.dataset.act === 'fadd') {
     const r = await placeDialog({ title: `«${baseName(name)}» as cue`, file: name, okLabel: 'Create cue' });
     if (r) addFile(r.pid, r.file, null, r.output);
+  } else if (btn.dataset.act === 'fchan') {
+    channelsDialog(name);
   } else if (btn.dataset.act === 'fsplit') {
     splitDialog(name);
   } else if (btn.dataset.act === 'fdel') {
@@ -6398,6 +6440,254 @@ $('#files').addEventListener('dragstart', e => {
   e.dataTransfer.setData('application/x-mxl-file', li.dataset.name);
   e.dataTransfer.effectAllowed = 'copy';
 });
+
+/* ---- channel layout of a file: what is on which channel, set once for every player ----
+ * Rows are the channels of the file, columns the groups («Stereo mix» = stereo, «Commentary» = mono). A cell puts a channel
+ * on a place of a group. The layout belongs to the file (sidecar on the server); the suggestion is only a start. */
+const KIND_CH = { mono: 1, stereo: 2, '3.0': 3, '5.1': 6, '7.1': 8, '5.1.4': 10, '7.1.4': 12 };
+const kindChannels = k => KIND_CH[k] || (/^\d+ch$/.test(k) ? parseInt(k, 10) : 0);
+const kindText = k => KIND_NAME[k] || k.replace(/ch$/, ' ch');
+/** Only files with more than two channels need a layout. */
+const needsLayout = f => !!f && f.channels > 2;
+/** Channel numbers of a group for reading: "1-2", "1-4, 7, 8". */
+function chanRange(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    let z = i;
+    while (z + 1 < list.length && list[z + 1] === list[z] + 1) z++;
+    out.push(z > i ? `${list[i]}-${list[z]}` : String(list[i]));
+    i = z;
+  }
+  return out.join(', ');
+}
+/** Why the groups cannot be saved ('' = fine). A channel number of 0 is a place without a channel. */
+function layoutProblem(groups) {
+  for (const g of groups) {
+    if (!g.name.trim()) return 'Every group needs a name.';
+    const open = g.channels.filter(c => !c).length;
+    if (open) return `«${g.name.trim()}»: ${open} place(s) without a channel.`;
+  }
+  return '';
+}
+/** One pass of the server over the file (waveform and level per channel, suggestion): kept until the file changes. */
+function channelScan(file) {
+  const k = libKey(file) + '|channels';
+  if (!wfCache.has(k)) {
+    if (wfCache.size > 120) wfCache.delete(wfCache.keys().next().value);
+    wfCache.set(k, api('GET', '/analysis/channels?file=' + encodeURIComponent(file)).catch(e => { wfCache.delete(k); throw e; }));
+  }
+  return wfCache.get(k);
+}
+
+/** The dialog «Channels». Resolves with the stored layout, or null (cancelled). `create`: it opened on the way to a cue. */
+async function channelsDialog(file, { create = false } = {}) {
+  if (!isEdit()) { toast('Locked in Show mode', 'err'); return null; }
+  const f = lib.map[file];
+  if (!f) return null;
+  const info = await call('GET', '/channels?file=' + encodeURIComponent(file));
+  if (!info) return null;
+  const n = info.channels, frames = info.frames;
+  const copy = l => ({ names: Array.from({ length: n }, (_, k) => l.names[k] || ''), groups: l.groups.map(g => ({ ...g, channels: [...g.channels] })) });
+  let L = copy(info.layout || info.suggestion), touched = !!info.layout, scan = null;
+  const m = modal({ title: `Channels: ${baseName(file)}`, cls: 'mxdlg chdlg',
+    html: `<p class="small">What is on the channels of this file? Listen to single channels and put them into groups. It is stored with the file and holds for every player.</p>
+      <div class="chbar"><button id="chPlay" title="Play or pause in this browser, no output (Space)">▶ Play</button>
+        <span class="mono chtime"><b id="chPos">0:00.000</b> / ${fmtPrecise(frames / SR)}</span>
+        <button id="chMulti" aria-pressed="false" title="Listen to several channels at once (also Shift + click)">Several</button>
+        <span class="chhear" id="chHear" role="status"></span><span class="spacer"></span>
+        <button id="chDetect" title="Suggest names and groups from the audio, the channel mask and the track names of the file">Detect</button></div>
+      <div class="lmw edperr" id="chErr" role="alert" hidden></div>
+      <div class="mxwrap" id="chWrap"></div>
+      <p class="small chmsg" id="chMsg" role="status"></p>
+      <div id="chGroups"></div>
+      <p><button id="chAdd">+ Group</button></p>
+      <div id="chCheck" role="status"></div>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: create ? 'Save and go on' : 'Save', cls: 'primary', onclick: save }] });
+  const R = id => $('#' + id, m.root), wrap = R('chWrap');
+
+  /* ---- listening: mono on both ears, one channel or the sum of several (nothing chosen: all) ---- */
+  let sel = new Set(), several = false, pos = 0, play = null, raf = 0, drag = false;
+  const heard = () => sel.size ? [...sel].sort((a, b) => a - b) : Array.from({ length: n }, (_, k) => k);
+  const start = () => { R('chErr').hidden = true; if (pos >= frames - SR / 10) pos = 0; PFL.start({ file, channels: heard(), offset: Math.round(pos) }); };
+  const toggle = () => { if (!PFL.active) start(); else if (play) PFL.setPaused(!play.paused); };
+  const paintPos = () => {
+    txt(R('chPos'), fmtPrecise(pos / SR));
+    wrap.style.setProperty('--ph', (frames ? pos / frames * 100 : 0).toFixed(3) + '%');
+    const r = $('.chruler', wrap); if (r) { r.setAttribute('aria-valuenow', String(Math.round(pos / SR))); r.setAttribute('aria-valuetext', fmtPrecise(pos / SR)); }
+  };
+  const tick = () => {
+    raf = 0;
+    if (!play || !m.root.isConnected) return;
+    if (!drag) { pos = clamp(play.frame + (play.paused ? 0 : (performance.now() - play.at - PFL.latency()) / 1000 * SR), 0, frames); paintPos(); }
+    raf = requestAnimationFrame(tick);
+  };
+  const seek = to => {
+    pos = clamp(Math.round(to), 0, Math.max(0, frames - 1)); paintPos();
+    if (play) { play = { ...play, frame: pos, at: performance.now() + PFL.latency() }; PFL.seek(pos); }
+  };
+  const paintHear = () => {
+    txt(R('chHear'), sel.size ? `You hear: ${chanRange(heard().map(c => c + 1))}` : 'You hear all channels together');
+    $$('[data-ch=hear]', wrap).forEach(b => b.setAttribute('aria-pressed', String(sel.has(+b.dataset.k))));
+    $$('[data-ch=ghear]', m.root).forEach(b => { const g = L.groups[+b.dataset.g], c = new Set(g.channels.filter(Boolean).map(x => x - 1)); b.setAttribute('aria-pressed', String(c.size > 0 && c.size === sel.size && [...c].every(x => sel.has(x)))); });
+  };
+  const listen = set => { sel = set; paintHear(); if (!PFL.active) start(); else { PFL.setChannels(heard()); if (play && play.paused) PFL.setPaused(false); } };
+  PFL.onstate = st => {
+    if (!m.root.isConnected) return;
+    const on = st.active && st.playing && st.frame != null;
+    play = on ? { frame: st.frame, at: st.at || performance.now(), paused: !!st.paused } : null;
+    txt(R('chPlay'), !st.active ? '▶ Play' : !on ? 'loading …' : st.paused ? '▶ Play' : '❚❚ Pause');
+    const e = R('chErr'); e.hidden = !st.error; e.textContent = st.error ? '⚠ ' + st.error : '';
+    if (play && !raf) raf = requestAnimationFrame(tick);
+  };
+  const closeDlg = m.close;
+  m.close = v => { PFL.onstate = null; PFL.stop(); document.removeEventListener('keydown', onKey, true); ro.disconnect(); closeDlg(v); };
+  const onKey = e => {
+    if (e.code !== 'Space' || m.root.nextElementSibling || /^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(e.target.tagName)) return;
+    e.preventDefault(); e.stopPropagation(); toggle();
+  };
+  document.addEventListener('keydown', onKey, true);
+
+  /* ---- the matrix ---- */
+  const places = g => { const c = channelNames(kindChannels(g.kind)); return g.channels.map((_, i) => KIND_CH[g.kind] && c ? c[i] : String(i + 1)); };
+  const tags = k => {
+    const l = scan && scan.levels[k];
+    if (!l) return '';
+    return l.silent ? '<span class="ltag">silent</span>' : l.same_as ? `<span class="ltag" title="The same audio as channel ${l.same_as}">= ${l.same_as}</span>` : `<span class="chlvl mono" title="Peak">${dbStr(l.peak_db)} dB</span>`;
+  };
+  function drawTable() {
+    const sx = wrap.scrollLeft, sy = wrap.scrollTop;
+    const h1 = L.groups.map((g, i) => `<th class="grp" colspan="${g.channels.length}" translate="no" title="${esc(g.name)}" data-gh="${i}"><span>${esc(g.name)}</span></th>`).join('');
+    const h2 = L.groups.map((g, i) => places(g).map((p, c) => `<th class="chn${c ? '' : ' g0'}" translate="no">${esc(p)}</th>`).join('')).join('');
+    const rows = Array.from({ length: n }, (_, k) => `<tr><th class="fch" scope="row"><span class="chno mono">${k + 1}</span><button class="chear" data-ch="hear" data-k="${k}" aria-pressed="false" title="Listen to this channel (Shift + click: add it)" aria-label="Listen to channel ${k + 1}">Listen</button></th>
+      <td class="chname"><input type="text" data-ch="name" data-k="${k}" maxlength="40" list="chNames" autocomplete="off" value="${esc(L.names[k])}" placeholder="Name" aria-label="Name of channel ${k + 1}"><span class="chtags">${tags(k)}</span></td>
+      <td class="chwave"><canvas data-ch="wave" data-k="${k}" aria-hidden="true"></canvas><i></i></td>` +
+      L.groups.map((g, i) => g.channels.map((c, p) => { const on = c === k + 1; return `<td class="${p ? '' : 'g0'}${g.channels.length === 1 ? ' one' : ''}"><button class="cell${on ? ' on' : ''}" data-ch="cell" data-k="${k}" data-g="${i}" data-p="${p}" aria-pressed="${on}" aria-label="${esc(`${k + 1} → ${g.name} · ${places(g)[p]}`)}">${on ? '●' : ''}</button></td>`; }).join('')).join('') + '</tr>').join('');
+    wrap.innerHTML = `<table class="mxt cht"><thead><tr><th class="corner" rowspan="2">Channel</th><th rowspan="2">Name</th><th rowspan="2" class="chwave"><canvas class="chruler" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="${Math.round(frames / SR)}" title="Click or drag: jump to this place"></canvas><i></i></th>${h1}</tr><tr>${h2}</tr></thead><tbody>${rows}</tbody></table>
+      <datalist id="chNames">${['L', 'R', 'C', 'LFE', 'Ls', 'Rs', 'Lss', 'Rss', 'Lrs', 'Rrs', 'Ltf', 'Rtf', 'Ltr', 'Rtr'].map(x => `<option value="${x}">`).join('')}</datalist>`;
+    drawWaves(); paintPos();
+    ro.observe($('.chruler', wrap));
+    wrap.scrollLeft = sx; wrap.scrollTop = sy;
+  }
+  function drawWaves() {
+    const r = $('.chruler', wrap);
+    if (!r) return;
+    drawRuler(r, 0, frames);
+    $$('[data-ch=wave]', wrap).forEach(cv => drawWave(cv, { from: 0, to: frames, inF: -frames, outF: -frames, curve: 'linear', env: scan ? { from: 0, to: frames, envelope: scan.envelopes[+cv.dataset.k] } : null }));
+  }
+  const ro = new ResizeObserver(() => drawWaves());
+  window.addEventListener('mxl-themechange', function re() { if (!m.root.isConnected) return window.removeEventListener('mxl-themechange', re); drawWaves(); });
+
+  /* ---- the groups ---- */
+  const kinds = [...KIND_LIST.map(k => k[0])];
+  function drawGroups() {
+    R('chGroups').innerHTML = L.groups.length ? L.groups.map((g, i) => `<div class="chgrp"><button data-ch="ghear" data-g="${i}" aria-pressed="false" title="Listen to the channels of this group (mono)">Listen</button>
+      <input type="text" data-ch="gname" data-g="${i}" maxlength="40" value="${esc(g.name)}" placeholder="Name of the group" aria-label="Name of the group">
+      <select data-ch="gkind" data-g="${i}" aria-label="Kind of output">${[...kinds, ...(kinds.includes(g.kind) ? [] : [g.kind])].map(k => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${esc(kindText(k))}</option>`).join('')}</select>
+      <span class="mono chsum">${esc(chanRange(g.channels.filter(Boolean)) || '–')}</span>
+      <button class="icon danger" data-ch="gdel" data-g="${i}" title="Remove this group" aria-label="Remove this group">${ic('x')}</button></div>`).join('') : '';
+  }
+  function check() {
+    const where = Array.from({ length: n }, (_, k) => L.groups.filter(g => g.channels.includes(k + 1)));
+    const free = where.map((w, k) => w.length ? 0 : k + 1).filter(Boolean);
+    const twice = where.map((w, k) => w.length > 1 ? k + 1 : 0).filter(Boolean);
+    const bad = layoutProblem(L.groups);
+    R('chCheck').innerHTML = [bad && `<div class="lmw">${esc(bad)}</div>`, twice.length && `<div class="lmw">${esc(`In several groups: ${chanRange(twice)}`)}</div>`,
+      free.length && `<p class="small">${esc(`Not assigned: ${chanRange(free)}`)}</p>`, !bad && !twice.length && !free.length && '<p class="small">All channels assigned.</p>'].filter(Boolean).join('');
+  }
+  const draw = () => { drawTable(); drawGroups(); paintHear(); check(); };
+  const change = () => { touched = true; m.error(''); };
+  /** The next free channels, after `last` first. */
+  const nextFree = (count, last = 0) => {
+    const used = new Set(L.groups.flatMap(g => g.channels)), all = Array.from({ length: n }, (_, k) => k + 1).filter(c => !used.has(c) && !(scan && scan.levels[c - 1].silent));
+    const list = [...all.filter(c => c > last), ...all.filter(c => c <= last)].slice(0, count);
+    return [...list, ...Array(count - list.length).fill(0)];
+  };
+
+  m.root.addEventListener('click', e => {
+    const b = e.target.closest('[data-ch]');
+    if (!b) return;
+    const a = b.dataset.ch, k = +b.dataset.k, g = +b.dataset.g;
+    if (a === 'hear') {
+      const one = sel.has(k) && sel.size === 1, s = several || e.shiftKey || e.ctrlKey || e.metaKey ? new Set(sel) : new Set();
+      if (s.has(k) || one) s.delete(k); else s.add(k);
+      listen(s);
+    } else if (a === 'ghear') listen(b.getAttribute('aria-pressed') === 'true' ? new Set() : new Set(L.groups[g].channels.filter(Boolean).map(c => c - 1)));
+    else if (a === 'cell') {
+      const p = +b.dataset.p, c = L.groups[g].channels;
+      c[p] = c[p] === k + 1 ? 0 : k + 1;
+      change(); draw();
+      const nb = $(`[data-ch=cell][data-k="${k}"][data-g="${g}"][data-p="${p}"]`, wrap); if (nb) nb.focus();
+    } else if (a === 'gdel') { L.groups.splice(g, 1); change(); draw(); }
+  });
+  m.root.addEventListener('input', e => {
+    const a = e.target.dataset.ch;
+    if (a === 'name') { L.names[+e.target.dataset.k] = e.target.value; change(); }
+    else if (a === 'gname') { const g = +e.target.dataset.g; L.groups[g].name = e.target.value; const h = $(`[data-gh="${g}"]`, wrap); h.title = h.firstElementChild.textContent = e.target.value; change(); check(); }
+  });
+  m.root.addEventListener('change', e => {
+    if (e.target.dataset.ch !== 'gkind') return;
+    const g = L.groups[+e.target.dataset.g], w = kindChannels(e.target.value);
+    g.kind = e.target.value;
+    if (w < g.channels.length) g.channels.length = w; else g.channels.push(...nextFree(w - g.channels.length, Math.max(0, ...g.channels)));
+    change(); draw();
+  });
+  // the time line: the ruler and every waveform
+  wrap.addEventListener('pointerdown', e => {
+    const cv = e.target.closest('.chwave canvas');
+    if (!cv || e.button !== 0) return;
+    const at = ev => { const r = cv.getBoundingClientRect(); return clamp((ev.clientX - r.left) / Math.max(1, r.width), 0, 1) * frames; };
+    drag = true; pos = at(e); paintPos();
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+    const move = ev => { pos = at(ev); paintPos(); };
+    const end = ev => { cv.removeEventListener('pointermove', move); cv.removeEventListener('pointerup', end); cv.removeEventListener('pointercancel', end); drag = false; if (ev.type === 'pointerup') seek(at(ev)); };
+    cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  });
+  wrap.addEventListener('keydown', e => {
+    if (!e.target.classList.contains('chruler')) return;
+    const d = { ArrowLeft: -1, ArrowRight: 1, PageDown: -10, PageUp: 10 }[e.key];
+    if (e.key === 'Home') seek(0); else if (e.key === 'End') seek(frames); else if (d) seek(pos + d * (e.shiftKey ? 10 : 1) * SR); else return;
+    e.preventDefault();
+  });
+  R('chPlay').onclick = toggle;
+  R('chMulti').onclick = () => { several = !several; R('chMulti').setAttribute('aria-pressed', String(several)); };
+  R('chAdd').onclick = () => {
+    const free = nextFree(2), kind = free[1] ? 'stereo' : 'mono', ch = free.slice(0, kindChannels(kind));
+    L.groups.push({ name: `${kind === 'mono' ? 'Mono' : 'Stereo'} ${chanRange(ch.filter(Boolean))}`.trim(), kind, channels: ch });
+    change(); draw();
+    const i = $$('[data-ch=gname]', m.root).pop(); if (i) { i.focus(); i.select(); }
+  };
+
+  /* ---- the look at the audio: waveforms, levels, suggestion ---- */
+  async function look(use) {
+    const d = R('chDetect'), msg = R('chMsg');
+    d.disabled = true; txt(msg, 'Looking at the audio of all channels …');
+    try {
+      scan = await channelScan(file);
+      if (!m.root.isConnected) return;
+      const own = !use && touched;
+      if (!own) { L = copy(scan.suggestion); touched = use; }
+      draw();
+      txt(msg, own ? '' : 'This is a suggestion from the audio and the header of the file. Check it by listening.');
+    } catch (e) { if (m.root.isConnected) txt(msg, `The channels could not be analysed: ${e.message}`); }
+    d.disabled = false;
+  }
+  R('chDetect').onclick = () => look(true);
+  async function save(_m, btn) {
+    const bad = layoutProblem(L.groups) || (create && !L.groups.length ? 'At least one group is needed.' : '');
+    if (bad) { m.error(bad); return; }
+    btn.disabled = true;
+    try {
+      const r = await api('PUT', '/channels?file=' + encodeURIComponent(file), { layout: { names: L.names, groups: L.groups } });
+      if (lib.map[file]) lib.map[file].layout = r.layout;
+      renderLibrary(); renderPlayers();
+      if (!create) toast('Channel layout stored with the file', 'ok');
+      m.close(r.layout);
+    } catch (e) { m.error(e.message); btn.disabled = false; }
+  }
+  draw(); look(false);
+  R('chPlay').focus();
+  return m.done;
+}
 
 /** Distribute the channels of a polyphonic file over layers and outputs of one new cue. */
 async function splitDialog(file) {
@@ -7241,6 +7531,33 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "What is on the channels of this file? Listen to single channels and put them into groups. It is stored with the file and holds for every player.": "Was liegt auf den Kanälen dieser Datei? Einzelne Kanäle anhören und in Gruppen legen. Die Belegung wird bei der Datei gespeichert und gilt für jeden Player.",
+  "What is on the channels of this file: listen, name and group them once for every player": "Was auf den Kanälen dieser Datei liegt: einmal anhören, benennen und gruppieren, für jeden Player",
+  "Play or pause in this browser, no output (Space)": "In diesem Browser abspielen oder pausieren, kein Ausgang (Leertaste)",
+  "▶ Play": "▶ Abspielen",
+  "❚❚ Pause": "❚❚ Pause",
+  "Several": "Mehrere",
+  "Listen to several channels at once (also Shift + click)": "Mehrere Kanäle zugleich anhören (auch Umschalt + Klick)",
+  "Suggest names and groups from the audio, the channel mask and the track names of the file": "Namen und Gruppen aus dem Ton, der Kanalmaske und den Spurnamen der Datei vorschlagen",
+  "+ Group": "+ Gruppe",
+  "Save and go on": "Speichern und weiter",
+  "You hear all channels together": "Zu hören: alle Kanäle zusammen",
+  "Listen": "Hören",
+  "silent": "still",
+  "Channel": "Kanal",
+  "Peak": "Spitze",
+  "Position": "Position",
+  "Listen to this channel (Shift + click: add it)": "Diesen Kanal anhören (Umschalt + Klick: dazunehmen)",
+  "Click or drag: jump to this place": "Klicken oder ziehen: an diese Stelle springen",
+  "Listen to the channels of this group (mono)": "Die Kanäle dieser Gruppe anhören (mono)",
+  "Name of the group": "Name der Gruppe",
+  "Kind of output": "Art des Ausgangs",
+  "Remove this group": "Diese Gruppe entfernen",
+  "Every group needs a name.": "Jede Gruppe braucht einen Namen.",
+  "At least one group is needed.": "Es braucht mindestens eine Gruppe.",
+  "Looking at the audio of all channels …": "Alle Kanäle werden angeschaut …",
+  "This is a suggestion from the audio and the header of the file. Check it by listening.": "Das ist ein Vorschlag aus dem Ton und dem Kopf der Datei. Bitte durch Anhören prüfen.",
+  "Channel layout stored with the file": "Kanalbelegung bei der Datei gespeichert",
   "Manual": "Handbuch",
   "Read-only": "Nur lesen",
   "READ-ONLY": "NUR LESEN",
@@ -8109,6 +8426,13 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^Mapping (.*?): control invalid$", "Zuordnung $1: Steuerelement ungültig", ""],
   ["^Surround pan: (.*?)$", "Surround-Pan: $1", ""],
   ["^Not assigned: (.*?)$", "Nicht zugeordnet: $1", ""],
+  ["^Channels: (.*?)$", "Kanäle: $1", ""],
+  ["^You hear: (.*?)$", "Zu hören: $1", ""],
+  ["^The same audio as channel (\\d+)$", "Derselbe Ton wie Kanal $1", ""],
+  ["^Listen to channel (\\d+)$", "Kanal $1 anhören", ""],
+  ["^Name of channel (\\d+)$", "Name von Kanal $1", ""],
+  ["^«(.*?)»: (\\d+) place\\(s\\) without a channel\\.$", "«$1»: $2 Platz/Plätze ohne Kanal.", ""],
+  ["^In several groups: (.*?)$", "In mehreren Gruppen: $1", ""],
   ["^Assign tracks: (.*?)$", "Spuren zuordnen: $1", ""],
   ["^Mapping (.*?): target invalid$", "Zuordnung $1: Ziel ungültig", ""],
   ["^Which outputs does this player have\\? Each one becomes an NMOS sender named «(.*?) …»\\. The audio mixer mixes them; the player does not\\.$", "Welche Ausgänge hat dieser Player? Jeder wird ein NMOS-Sender mit dem Namen «$1 …». Der Audiomixer mischt sie, der Player nicht.", ""],
@@ -8136,6 +8460,7 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
 const DE_PREFIXES = [   // text that starts with a fixed part and goes on with a message
   ["Access denied:", "Zugriff verweigert:"],
   ["Active:", "Aktiv:"],
+  ["The channels could not be analysed:", "Die Kanäle konnten nicht untersucht werden:"],
   ["Could not load the waveform:", "Wellenform konnte nicht geladen werden:"],
   ["Deleted:", "Gelöscht:"],
   ["File missing:", "Datei fehlt:"],

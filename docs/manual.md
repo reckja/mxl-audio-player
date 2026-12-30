@@ -204,6 +204,12 @@ Show mode locks the structure (no pencils, no editor, no import, upload or expor
 ## Library, import and export
 
 - **Library:** upload by button or drag; files stay as uploaded (no conversion). In Show mode all cue files are decoded into RAM (resampled to 48 kHz if needed); the check uses `PRELOAD_RESERVE_MB`.
+- **Channels** (files with more than two channels, Edit mode): what is on which channel, set once for the file and used by every player.
+  - **Listen** at a channel plays only this one in your browser, mono on both ears (no output). *Several* or Shift + click adds channels: you hear their sum. Nothing chosen: all channels together. **Play / Pause** (Space); click or drag on the time ruler or a waveform to jump. For listening the whole file is loaded into RAM, as in the editor.
+  - The matrix: rows are the channels, columns the places of the groups. Click a cell to put a channel there. Give each channel a **name** (free, or from the list L R C LFE …).
+  - **Groups** (below, **+ Group**): name and kind of output (mono, stereo, 5.1 …). One group is meant for one output, for example «Stereo mix» = 1-2, «Commentary» = 3. Every place needs a channel; channels without a group are listed and are not played.
+  - The dialog opens with a suggestion; **Detect** makes it again. It comes from the channel mask of the WAV file, the track names and the audio: silent channels and copies (`= 3`: the same as channel 3) stay out, neighbours that are alike become a stereo pair. It can be wrong: check it by listening. On a long file it takes a while (the whole file is read once).
+  - **Save** stores it next to the file (`.<name>.markers.json`, together with markers and beat grid). The audio file is not changed. Cues that exist already are not changed.
 - **Export show / Load show:** JSON or ZIP with the audio (Edit mode, nothing playing).
 - **Import from ZIP:** see Players and cues.
 
