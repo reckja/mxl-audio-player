@@ -4,6 +4,15 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
+### Changed
+
+- **Clear message when the server is not reachable.** A 502, 503 (without a message from the server) or 504, or a request that fails on the network, now says «Server not reachable (503). It may be restarting.» («Server nicht erreichbar (503). Er startet vielleicht gerade neu.») instead of «Error 503». This holds for toasts, the monitor and the waveform editor. A message that the server itself sends with a 503 is kept.
+- **Equal toasts are merged.** The same message while its toast is on screen makes no second toast: a counter («×3») grows and the display time starts again.
+
+### Fixed
+
+- **Waveform editor: retry.** When the waveform cannot be loaded, the red message has a button **Try again** (German «Erneut versuchen»). It asks once per press; nothing is retried automatically.
+
 ## [0.9.3] - 2026-12-29
 
 ### Added
