@@ -903,6 +903,8 @@ body.cwfull #lib{z-index:5}
 .toast .tb{flex:1;min-width:0}
 .toast .tt{display:block;font-weight:650;font-size:15px;margin-bottom:2px}
 .toast .tx{display:block;overflow-wrap:anywhere}
+.toast .tn{float:right;margin-left:8px;padding:0 8px;border-radius:999px;background:var(--line2);color:var(--text);font-size:13px;font-weight:650;line-height:20px;font-variant-numeric:tabular-nums}
+.toast .tn[hidden]{display:none}
 .toast .tc{flex:none;color:var(--dim);font-size:18px;line-height:1;padding:2px 2px 0 6px}
 .toast.err{border-left-color:var(--danger);background:var(--toast-err-bg)}
 .toast.ok{border-left-color:var(--run)}
@@ -921,6 +923,7 @@ body.cwfull #lib{z-index:5}
 .dbody ul.pl-l li{display:flex;justify-content:space-between;gap:16px}
 .dbody ul.pl-l li span:first-child{overflow-wrap:anywhere}
 .dbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
+.derr .derr-retry{margin:6px 0 0 8px;min-height:36px;color:var(--text)}
 .derr{flex:none;margin:8px 18px 0;padding:14px 16px 14px 44px;position:relative;font-size:15px;line-height:1.45;font-weight:500;border-left-width:6px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger-soft-text)}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 18px 16px;flex:none}
 .oplist{display:flex;flex-direction:column;gap:6px;margin:8px 0}
@@ -1403,6 +1406,12 @@ function askToken() {
 /** JSON API call. Throws Error(message). Non-GET calls carry the token; a 401 asks for it. */
 /** What triggered the calls made right now: `ui` (a click), or `midi`, `osc`, `key` while a learned control runs. */
 let triggerSrc = 'ui';
+/** Text for a failed HTTP answer. 502 and 504 come from a proxy in front of the server (an HTML body), 503 from the proxy or
+ *  from the server itself: a message in the body of a 503 is kept, an empty one means "not reachable". Never a bare status. */
+function httpErrorText(status, data) {
+  if (status === 502 || status === 504 || (status === 503 && !(data && data.error))) return `Server not reachable (${status}). It may be restarting.`;
+  return (data && data.error) || `Error ${status}`;
+}
 async function api(method, path, body) {
   if (method !== 'GET' && RO.active()) throw Object.assign(new Error('Read-only view'), { status: 0 });
   for (let attempt = 0; ; attempt++) {
@@ -1413,7 +1422,7 @@ async function api(method, path, body) {
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     let res;
     try { res = await fetch('/api/v1' + path, opts); }
-    catch (e) { throw new Error('No connection to the server'); }
+    catch (e) { throw new Error('Server not reachable. It may be restarting.'); }
     if (PAGE && res.status === 401) { location.reload(); throw new Error('Login required'); }
     if (res.status === 401 && method !== 'GET' && attempt < 2) {
       if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
@@ -1424,7 +1433,7 @@ async function api(method, path, body) {
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* empty body */ }
-    if (!res.ok) throw Object.assign(new Error((data && data.error) || `Error ${res.status}`), { status: res.status, data });
+    if (!res.ok) throw Object.assign(new Error(httpErrorText(res.status, data)), { status: res.status, data });
     return data;
   }
 }
@@ -1467,20 +1476,31 @@ async function putMode(mode) {
   }
 }
 
+/** A toast. The same text (and kind) while its toast is still on screen does not make a second one: a counter («×3») grows
+ *  and the time starts again. So a server that is down does not fill the screen with the same message. */
 function toast(msg, kind = 'info') {
   const box = $('#toasts');
+  const key = kind + '\n' + msg;
+  const dup = [...box.children].find(c => c.dataset.key === key);
+  const life = kind === 'err' ? 60000 : 5000;                    // an error stays until it is clicked (60 s at most)
+  if (dup) {
+    dup._n = (dup._n || 1) + 1;
+    $('.tn', dup).textContent = '×' + dup._n; $('.tn', dup).hidden = false;
+    clearTimeout(dup._t); dup._t = setTimeout(() => dup.remove(), life);
+    return;
+  }
   while (box.children.length >= 4) box.firstChild.remove();      // never a wall of messages
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
+  el.dataset.key = key;
   el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
   const icon = kind === 'err' ? '!' : kind === 'ok' ? '✓' : 'i';
   const title = kind === 'err' ? 'Error' : kind === 'ok' ? 'Done' : 'Notice';
-  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tx"></span></span>${kind === 'err' ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
+  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tn" hidden></span><span class="tx"></span></span>${kind === 'err' ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
   $('.tx', el).textContent = msg;
-  const kill = () => el.remove();
-  el.onclick = kill;
+  el.onclick = () => { clearTimeout(el._t); el.remove(); };
   box.appendChild(el);
-  setTimeout(kill, kind === 'err' ? 60000 : 5000);               // an error stays until it is clicked (60 s at most)
+  el._t = setTimeout(() => el.remove(), life);
 }
 
 /** Delete with two presses (like in the audio mixer): the first press turns the button red with «Press again», the
@@ -1893,7 +1913,7 @@ async function rawRequest(method, path, body, contentType) {
     if (token) headers.Authorization = 'Bearer ' + token;
     let res;
     try { res = await fetch('/api/v1' + path, { method, headers, body }); }
-    catch (e) { throw new Error('No connection to the server'); }
+    catch (e) { throw new Error('Server not reachable. It may be restarting.'); }
     if (res.status === 401 && attempt < 2) {
       if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
       const t = await askToken();
@@ -2029,7 +2049,7 @@ async function importZipOptions(p, file) {
   try {
     const q = `?name=${encodeURIComponent(file.name)}&mode=${mode}&append_unlisted=${unl}`;
     const r = await rawRequest('POST', `/players/${p.id}/import-zip${q}`, file, 'application/zip');
-    if (r.status < 200 || r.status >= 300) throw new Error((r.data && r.data.error) || `Error ${r.status}`);
+    if (r.status < 200 || r.status >= 300) throw new Error(httpErrorText(r.status, r.data));
     await refreshState(); refreshLibrary();
     importZipResult(r.data);
   } catch (e) { toast(e.message, 'err'); }
@@ -2082,7 +2102,7 @@ $('#showFile').addEventListener('change', async (ev) => {
         if (r.data && r.data.renamed && Object.keys(r.data.renamed).length) toast('Some files were stored under new names', 'info');
         return;
       }
-      if (r.status !== 409 || !r.data || !(r.data.missing || r.data.mismatch || r.data.conflicts)) throw new Error((r.data && r.data.error) || `Error ${r.status}`);
+      if (r.status !== 409 || !r.data || !(r.data.missing || r.data.mismatch || r.data.conflicts)) throw new Error(httpErrorText(r.status, r.data));
       const d = r.data, again = [];
       if (d.conflicts && d.conflicts.length) again.push({ label: 'Store under new names', value: 'rename', cls: 'primary' });
       else if (!(d.missing && d.missing.length) && d.mismatch && d.mismatch.length && !zip) again.push({ label: 'Load anyway', value: 'ignore', cls: 'primary' });
@@ -6281,12 +6301,20 @@ async function openLayerEditor(t, host) {
      on a very big file it needs a lot of memory and time, so it is never started by itself or repeated by itself. ---- */
   const bk = () => clamp(Math.ceil(W() * (window.devicePixelRatio || 1)), 400, 4000);
   sync();
-  try {
-    const d = await wfFetch(L0.file, `buckets=${bk()}`, 'all');
-    overall = { from: d.from, to: d.to, envelope: d.envelope }; detail = overall;
-  } catch (e) {
-    m.error('Could not load the waveform: ' + e.message);
-  }
+  const loadAll = async () => {
+    try {
+      const d = await wfFetch(L0.file, `buckets=${bk()}`, 'all');
+      overall = { from: d.from, to: d.to, envelope: d.envelope }; detail = overall;
+    } catch (e) {
+      m.error('Could not load the waveform: ' + e.message);
+      // One press, one request: no automatic loop, a server that is failing must not be hit again and again.
+      const err = $('.derr', m.root), b = document.createElement('button');
+      b.type = 'button'; b.className = 'derr-retry'; b.textContent = 'Try again';
+      b.onclick = async () => { b.disabled = true; m.error(''); await loadAll(); };
+      err.append(' ', b);
+    }
+    sync();
+  };
   const measure = async () => {
     if (statState === 'busy') return;
     statState = 'busy'; m.error('');
@@ -6303,7 +6331,7 @@ async function openLayerEditor(t, host) {
     sync();
   };
   R('edNMeasure').onclick = measure;
-  sync();
+  await loadAll();
   if (host) {
     const base = JSON.stringify(collectUpd());
     host.api = { close: m.close, dirty: () => JSON.stringify(collectUpd()) !== base,
@@ -6461,7 +6489,7 @@ function xhrChunk(file, start, end, onProgress) {
     xhr.onload = () => {
       let d = null; try { d = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(d);
-      else fail((d && d.error) || `Error ${xhr.status}`, xhr.status, d && typeof d.received === 'number' ? d.received : null);
+      else fail(httpErrorText(xhr.status, d), xhr.status, d && typeof d.received === 'number' ? d.received : null);
     };
     xhr.send(file.slice(start, end));
   });
@@ -7692,6 +7720,8 @@ const DE = {
   "Next cue": "Nächster Cue",
   "No bank. Use <b class=\"edit-only\">+ Bank</b> to create a page.": "Keine Bank. Mit <b class=\"edit-only\">+ Bank</b> eine Seite anlegen.",
   "No connection to the server": "Keine Verbindung zum Server",
+  "Server not reachable. It may be restarting.": "Server nicht erreichbar. Er startet vielleicht gerade neu.",
+  "Try again": "Erneut versuchen",
   "No cues. Drag a file from the library here or press <b>+ Cue</b>.": "Keine Cues. Datei aus der Mediathek hierher ziehen oder <b>+ Cue</b> drücken.",
   "No mappings yet. Use «Learn» to click a control, then press a key or move a fader.": "Noch keine Zuordnungen. Mit «Learn» ein Bedienelement anklicken und dann eine Taste oder einen Regler drücken.",
   "No matches": "Keine Treffer",
@@ -8100,7 +8130,7 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^● (.*?) listening live$", "● $1 Hörer live", ""],
   ["^(.*?) channels`$", "$1 Kanäle`", ""],
   ["^Error (.*?)$", "Fehler $1", ""],
-  ["^Error (.*?)$", "Fehler $1", ""],
+  ["^Server not reachable \\((\\d+)\\)\\. It may be restarting\\.$", "Server nicht erreichbar ($1). Er startet vielleicht gerade neu.", ""],
   ["^all \\((.*?)\\)$", "alle ($1)", ""],
 ];
 const DE_PREFIXES = [   // text that starts with a fixed part and goes on with a message

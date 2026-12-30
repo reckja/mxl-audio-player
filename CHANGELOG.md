@@ -12,6 +12,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 - **Measuring only on a click.** The waveform editor no longer measures peak and loudness when it opens (on a very big file, for example 35 minutes in 8 channels, this needed so much memory that the server crashed). The waveform still loads at once. «Normalize» has a button «Measure»; until then it shows «Measure first» and «Apply level» is off. While it runs the button says «Measuring …». The result is kept only for this editor.
 - **Waveform, tempo detection and export read files that are not in memory from the disk**, block by block (a fixed few megabytes, whatever the length), and no longer load them.
+- **Clear message when the server is not reachable.** A 502, 503 (without a message from the server) or 504, or a request that fails on the network, now says «Server not reachable (503). It may be restarting.» («Server nicht erreichbar (503). Er startet vielleicht gerade neu.») instead of «Error 503». This holds for toasts, the monitor and the waveform editor. A message that the server itself sends with a 503 is kept.
+- **Equal toasts are merged.** The same message while its toast is on screen makes no second toast: a counter («×3») grows and the display time starts again.
 
 ### Fixed
 
@@ -19,6 +21,7 @@ All notable changes are listed here. The release text is taken from the section 
 - **Less memory while a file is loaded.** Decoding a WAV file needed up to twice its decoded size for a moment (a second copy), now once. A file asked for several times at once is decoded once, and the analysis of whole files runs one at a time; loudness and peak of a file are remembered until it changes.
 - **A file that does not fit in memory is refused.** Putting it into a cue or pad, or previewing it, answers `409` with the numbers («not enough memory for …») instead of running into the memory limit. When a stored show does not fit at the start, the files that do not fit are left out with a warning in the log, so the player no longer restarts in a loop.
 - **Failed measurement in the waveform editor.** When the measurement fails (for example while the server restarts), the editor shows «Measurement failed» and the button «Measure again» instead of «Measuring …» for ever. It is not repeated by itself.
+- **Waveform editor: retry.** When the waveform cannot be loaded, the red message has a button **Try again** (German «Erneut versuchen»). It asks once per press; nothing is retried automatically.
 
 ## [0.9.3] - 2026-12-29
 
