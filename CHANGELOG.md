@@ -24,6 +24,7 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Fixed
 
+- **The page starts where browser storage is blocked.** The session token was read from `sessionStorage` without a guard, so in a sandboxed frame (or with strict privacy settings) the script stopped at the start: «connecting …», an empty library and a row of «Error 404». The token now stays in memory when storage is not available; the slug filter no longer depends on how the file is decoded.
 - **Two edits of a cue list in a row no longer lose the first one.** While the server was loading a long file, a second edit in the same browser started from the old list and overwrote the new cue. Edits of one player now wait for each other, and a notice says that the file is being loaded.
 - **Pad settings of a pad that plays some channels only.** The output list was made for all channels of the file, so the chosen output was missing.
 - **Measuring the loudness of a long file no longer kills the player.** The measurement (up to 0.9.3 it ran whenever the waveform editor opened) kept two 64-bit numbers for every sample in memory, four times the decoded file on top of the file itself: 12.8 GB for an 8-channel file of 35 minutes. The container went over its memory limit and was restarted; the browser saw errors 502 and 503. The loudness is now computed in one pass and needs a few hundred kilobytes, with the same result.

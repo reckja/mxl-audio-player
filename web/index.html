@@ -1406,7 +1406,7 @@ const fmtDb = d => !isFinite(d) || d <= -60 ? '−∞ dB' : (d >= 0 ? '+' : '−
 /** Lower-case slug a-z0-9-, max 32 chars. Umlauts are transliterated. */
 function slug(s) {
   return String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
 }
 function uniqueSlug(base, taken, fallback) {
@@ -1422,7 +1422,13 @@ const moveItem = (arr, from, to) => { const [x] = arr.splice(from, 1); arr.splic
 /* =====================================================================
  * 2. API client (token on 401) and toasts / modals
  * ===================================================================== */
-let token = sessionStorage.getItem('mxl-token') || '';
+/* The token lives in sessionStorage; where storage is blocked (sandboxed frame, strict privacy settings) it stays in memory. */
+const tokenStore = {
+  get() { try { return sessionStorage.getItem('mxl-token') || ''; } catch (e) { return ''; } },
+  set(t) { try { sessionStorage.setItem('mxl-token', t); } catch (e) { /* blocked: memory only */ } },
+  del() { try { sessionStorage.removeItem('mxl-token'); } catch (e) { /* blocked */ } },
+};
+let token = tokenStore.get();
 let tokenAsk = null;                    // shared promise so parallel 401s ask once
 
 function askToken() {
@@ -1463,10 +1469,10 @@ async function api(method, path, body) {
     catch (e) { throw new Error('Server not reachable. It may be restarting.'); }
     if (PAGE && res.status === 401) { location.reload(); throw new Error('Login required'); }
     if (res.status === 401 && method !== 'GET' && attempt < 2) {
-      if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
+      if (attempt > 0) { token = ''; tokenStore.del(); }
       const t = await askToken();
       if (!t) throw new Error('Not possible without an API token');
-      token = t; sessionStorage.setItem('mxl-token', t);
+      token = t; tokenStore.set(t);
       continue;
     }
     let data = null;
@@ -1953,10 +1959,10 @@ async function rawRequest(method, path, body, contentType) {
     try { res = await fetch('/api/v1' + path, { method, headers, body }); }
     catch (e) { throw new Error('Server not reachable. It may be restarting.'); }
     if (res.status === 401 && attempt < 2) {
-      if (attempt > 0) { token = ''; sessionStorage.removeItem('mxl-token'); }
+      if (attempt > 0) { token = ''; tokenStore.del(); }
       const t = await askToken();
       if (!t) throw new Error('Not possible without an API token');
-      token = t; sessionStorage.setItem('mxl-token', t);
+      token = t; tokenStore.set(t);
       continue;
     }
     let data = null;
@@ -6879,7 +6885,7 @@ async function uploadFiles(files) {
         if (e.status !== 401) throw e;
         const t = await askToken();
         if (!t) throw new Error('Not possible without an API token');
-        token = t; sessionStorage.setItem('mxl-token', t);
+        token = t; tokenStore.set(t);
         await xhrUpload(file, f => { bar.style.width = (f * 100).toFixed(0) + '%'; });
       }
       bar.style.width = '100%'; okCount++;

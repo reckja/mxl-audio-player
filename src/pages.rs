@@ -976,4 +976,17 @@ mod tests {
             .replace('<', "\\u003c");
         assert!(!data.contains('<'));
     }
+
+    /// Blocked storage (a sandboxed frame, strict privacy settings) must not stop the page from starting: the token
+    /// goes through a guarded store, and the slug regex does not depend on how the file is decoded.
+    #[test]
+    fn the_page_starts_where_storage_is_blocked() {
+        let html = include_str!("../web/index.html");
+        assert!(html.contains("const tokenStore = {"));
+        assert!(
+            !html.contains("= sessionStorage.getItem("),
+            "unguarded sessionStorage read at start"
+        );
+        assert!(html.contains(r".replace(/[\u0300-\u036f]/g, '')"));
+    }
 }
