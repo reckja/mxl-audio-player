@@ -4,15 +4,21 @@ All notable changes are listed here. The release text is taken from the section 
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **Opening the waveform editor no longer kills the player.** The loudness measurement kept two 64-bit numbers for every sample in memory, four times the decoded file on top of the file itself: 12.8 GB for an 8-channel file of 35 minutes. The container went over its memory limit and was restarted; the browser saw errors 502 and 503. The loudness is now computed in one pass and needs a few hundred kilobytes, with the same result.
-- **Less memory while a file is loaded.** Decoding a WAV file needed up to twice its decoded size for a moment (a second copy), now once. A file asked for several times at once is decoded once, and the analysis of whole files runs one at a time; loudness and peak of a file are remembered until it changes.
-- **A file that does not fit in memory is refused.** Putting it into a cue or pad, or previewing it, answers `409` with the numbers («not enough memory for …») instead of running into the memory limit. When a stored show does not fit at the start, the files that do not fit are left out with a warning in the log, so the player no longer restarts in a loop.
+- **Quick buttons for Normalize in both modes.** Loudness: «R128 −23» (EBU R128), −16 and −14 LUFS. Peak: −1, −6 and −9 dBFS. The buttons follow the chosen target; the one that equals the value is shown pressed (accent). A click only sets the value, «Apply level» still sets the level. Changing the target switches the value to the default of the new mode (−1 dBFS or −23 LUFS) only if it was the default of the other mode; a value you chose stays.
 
 ### Changed
 
+- **Measuring only on a click.** The waveform editor no longer measures peak and loudness when it opens (on a very big file, for example 35 minutes in 8 channels, this needed so much memory that the server crashed). The waveform still loads at once. «Normalize» has a button «Measure»; until then it shows «Measure first» and «Apply level» is off. While it runs the button says «Measuring …». The result is kept only for this editor.
 - **Waveform, tempo detection and export read files that are not in memory from the disk**, block by block (a fixed few megabytes, whatever the length), and no longer load them.
+
+### Fixed
+
+- **Measuring the loudness of a long file no longer kills the player.** The measurement (up to 0.9.3 it ran whenever the waveform editor opened) kept two 64-bit numbers for every sample in memory, four times the decoded file on top of the file itself: 12.8 GB for an 8-channel file of 35 minutes. The container went over its memory limit and was restarted; the browser saw errors 502 and 503. The loudness is now computed in one pass and needs a few hundred kilobytes, with the same result.
+- **Less memory while a file is loaded.** Decoding a WAV file needed up to twice its decoded size for a moment (a second copy), now once. A file asked for several times at once is decoded once, and the analysis of whole files runs one at a time; loudness and peak of a file are remembered until it changes.
+- **A file that does not fit in memory is refused.** Putting it into a cue or pad, or previewing it, answers `409` with the numbers («not enough memory for …») instead of running into the memory limit. When a stored show does not fit at the start, the files that do not fit are left out with a warning in the log, so the player no longer restarts in a loop.
+- **Failed measurement in the waveform editor.** When the measurement fails (for example while the server restarts), the editor shows «Measurement failed» and the button «Measure again» instead of «Measuring …» for ever. It is not repeated by itself.
 
 ## [0.9.3] - 2026-12-29
 

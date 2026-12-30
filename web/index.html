@@ -772,6 +772,9 @@ body.show .pf:has(input.lock) .pf-l,body.show .pf:has(input.lock) .pf-u{cursor:d
 .edbox .num{width:92px}
 .edbox .presets{display:flex;gap:6px}
 .edbox .presets button{min-height:40px;padding:0 10px}
+.edbox .presets button[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
+#edNMeasure{min-height:40px;padding:0 10px}
+.edbox .presets[hidden],#edNMeasure[hidden]{display:none}
 .lvl{position:relative;height:12px;border-radius:3px;overflow:hidden;background:linear-gradient(90deg,var(--mt-green) 0%,var(--mt-green) 68%,var(--mt-yellow) 68%,var(--mt-yellow) 86%,var(--mt-red) 90.9%,var(--mt-red) 100%)}
 .lvl .mask{position:absolute;top:0;bottom:0;right:0;background:var(--mt-mask)}
 .lvl .zero{position:absolute;top:0;bottom:0;width:2px;background:var(--mt-pk);left:90.9%}
@@ -5458,7 +5461,7 @@ async function openLayerEditor(t, host) {
   const pts = () => E.cm === 'pan' ? E.bal : E.cm === 'sp' ? E.sp : E.env;
   if (!isFinite(E.db)) E.db = -60;
   if (E.inF >= E.outF) { E.inF = 0; E.outF = frames; }
-  let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, normMsg = '', seq = 0;
+  let view = { from: 0, to: frames }, overall = null, detail = null, stats = null, statState = 'idle', normMsg = '', seq = 0;
   /** Where the master of the cue ends in this file (null: not a lower layer, or not longer than the master). */
   let mwW = null;
   const mwNow = () => { const c = t.kind === 'cue' ? ((player(t.pid) || {}).cues || [])[t.i] : null; return c ? masterOver(c, t.j, { inF: E.inF, outF: E.outF, off: E.off | 0, frames }) : null; };
@@ -5493,7 +5496,7 @@ async function openLayerEditor(t, host) {
   };
 
   const html = `
-    <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtPrecise(frames / SR)} · 48 kHz</span><span id="edStat">Measuring …</span></div>
+    <div class="edhead"><b class="mono">${esc(L0.file)}</b><span>${fmeta.channels} ch · ${fmtPrecise(frames / SR)} · 48 kHz</span><span id="edStat">Loudness: –  Peak: –</span></div>
     <div class="edinfo">
       <label class="pf pft" data-kind="time" data-step="0.01" data-large="1" data-small="0.001" data-def="0" title="In point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: start of the file"><span class="pf-l">In</span><input type="text" id="edIn" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="In point" min="0" max="${frames / SR}"></label>
       <label class="pf pft" data-kind="time" data-step="0.01" data-large="1" data-small="0.001" data-def="${frames / SR}" title="Out point: drag the marker on the waveform, or type; drag the word to scrub, double-click it: end of the file"><span class="pf-l">Out</span><input type="text" id="edOut" class="mono inl" autocomplete="off" inputmode="decimal" aria-label="Out point" min="0" max="${frames / SR}"></label>
@@ -5543,8 +5546,9 @@ async function openLayerEditor(t, host) {
     <details class="adv edadv" data-adv="ed-norm"><summary>Normalize</summary><div class="edbox">
         <div class="row" style="align-items:flex-end"><label>Target<select id="edNMode"><option value="peak">Peak (dBFS)</option><option value="lufs">Loudness (LUFS)</option></select></label>
           <label class="pf" data-step="0.5" data-large="5" data-small="0.1" data-def="-1"><span class="pf-l">Value</span><input type="text" inputmode="decimal" id="edNVal" class="mono" min="-60" max="6" autocomplete="off" aria-label="Target value" value="-1.0"><span class="pf-u" id="edNUnit">dBFS</span></label>
-          <div class="presets" id="edNPre" hidden><button data-v="-23">−23</button><button data-v="-16">−16</button><button data-v="-14">−14</button></div></div>
-        <div class="small mono" id="edNPrev"></div><div class="small mono" id="edLvlL"></div>
+          <div class="presets" id="edNPreP" hidden><button type="button" data-v="-1" title="−1 dBFS (sample peak)">−1</button><button type="button" data-v="-6" title="−6 dBFS (sample peak)">−6</button><button type="button" data-v="-9" title="−9 dBFS (sample peak)">−9</button></div>
+          <div class="presets" id="edNPreL" hidden><button type="button" data-v="-23" title="EBU R128: −23 LUFS">R128 −23</button><button type="button" data-v="-16" title="−16 LUFS (podcast / streaming)">−16</button><button type="button" data-v="-14" title="−14 LUFS (streaming)">−14</button></div></div>
+        <div class="small mono" id="edNPrev"></div><div class="row"><button type="button" id="edNMeasure" title="Measure the whole file (can take long on a big file)">Measure</button></div><div class="small mono" id="edLvlL"></div>
         <div class="row"><button id="edNApply" class="primary">Apply level</button></div>
         <p class="small">The measurement covers the whole file, not just the selected range. «Apply level» sets the level to target minus measured.</p></div></details>`;
 
@@ -5844,9 +5848,14 @@ async function openLayerEditor(t, host) {
   function normPreview() {
     const c = normCalc(), el = R('edNPrev');
     R('edNApply').disabled = c.delta == null;
-    R('edNPre').hidden = c.mode !== 'lufs';
+    R('edNPreL').hidden = c.mode !== 'lufs'; R('edNPreP').hidden = c.mode !== 'peak';
+    for (const b of m.root.querySelectorAll('#edNPreL button, #edNPreP button')) b.setAttribute('aria-pressed', !isNaN(c.target) && c.target === +b.dataset.v ? 'true' : 'false');
+    const mb = R('edNMeasure');
+    mb.hidden = statState === 'ok'; mb.disabled = statState === 'busy';
+    txt(mb, statState === 'busy' ? 'Measuring …' : statState === 'fail' ? 'Measure again' : 'Measure');
+    R('edNApply').title = stats ? '' : tr('Measure first');
     let s;
-    if (!stats) s = 'Measuring …';
+    if (!stats) s = statState === 'busy' ? 'Measuring …' : statState === 'fail' ? 'Measurement failed' : 'Measure first';
     else if (c.meas == null) s = c.mode === 'peak' ? 'No peak measurable (file is silent).' : 'Loudness not measurable (file too short or silent).';
     else if (c.delta == null) s = 'Please enter a target value.';
     else {
@@ -5858,13 +5867,14 @@ async function openLayerEditor(t, host) {
   }
   const setTarget = v => { pfPut(pfOf(R('edNVal')), v); normPreview(); };
   R('edNMode').onchange = () => {
-    const peak = R('edNMode').value === 'peak', pf = pfOf(R('edNVal'));
+    const peak = R('edNMode').value === 'peak', pf = pfOf(R('edNVal')), old = +pf.dataset.def;
     pf.dataset.def = peak ? '-1' : '-23'; txt(R('edNUnit'), peak ? 'dBFS' : 'LUFS');
-    setTarget(+pf.dataset.def);
+    // only a default of the other mode is replaced; a value the user chose stays
+    setTarget(nTarget() === old ? +pf.dataset.def : nTarget());
   };
   R('edNVal').addEventListener('input', normPreview);
   R('edNVal').addEventListener('change', e => { pfTidy(e.target); normPreview(); });
-  R('edNPre').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.v); });
+  for (const id of ['edNPreL', 'edNPreP']) R(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.v); });
   R('edNApply').onclick = () => {
     const c = normCalc();
     if (c.delta == null) return;
@@ -6267,17 +6277,32 @@ async function openLayerEditor(t, host) {
   });
   mini.addEventListener('pointerup', () => { mdrag = null; }); mini.addEventListener('pointercancel', () => { mdrag = null; });
 
-  /* ---- first load: whole file with stats (once) ---- */
+  /* ---- first load: the waveform only. The measurement (peak, loudness) runs only on a click on «Measure»:
+     on a very big file it needs a lot of memory and time, so it is never started by itself or repeated by itself. ---- */
+  const bk = () => clamp(Math.ceil(W() * (window.devicePixelRatio || 1)), 400, 4000);
   sync();
   try {
-    const d = await wfFetch(L0.file, `buckets=${clamp(Math.ceil(W() * (window.devicePixelRatio || 1)), 400, 4000)}&stats=1`, 'all');
+    const d = await wfFetch(L0.file, `buckets=${bk()}`, 'all');
     overall = { from: d.from, to: d.to, envelope: d.envelope }; detail = overall;
-    stats = { peak: d.peak, peak_db: d.peak_db, lufs: d.lufs };
-    txt(R('edStat'), `Peak ${d.peak_db == null ? '–' : dbStr(d.peak_db) + ' dBFS'} · Loudness ${d.lufs == null ? '–' : dbStr(d.lufs) + ' LUFS'} (whole file)`);
   } catch (e) {
-    txt(R('edStat'), 'No measurement');
     m.error('Could not load the waveform: ' + e.message);
   }
+  const measure = async () => {
+    if (statState === 'busy') return;
+    statState = 'busy'; m.error('');
+    txt(R('edStat'), 'Measuring …'); sync();
+    try {
+      const d = await wfFetch(L0.file, `buckets=400&stats=1`, 'stats');
+      stats = { peak: d.peak, peak_db: d.peak_db, lufs: d.lufs };
+      statState = 'ok';
+      txt(R('edStat'), `Peak ${d.peak_db == null ? '–' : dbStr(d.peak_db) + ' dBFS'} · Loudness ${d.lufs == null ? '–' : dbStr(d.lufs) + ' LUFS'} (whole file)`);
+    } catch (e) {
+      statState = 'fail';
+      txt(R('edStat'), 'Measurement failed');
+    }
+    sync();
+  };
+  R('edNMeasure').onclick = measure;
   sync();
   if (host) {
     const base = JSON.stringify(collectUpd());
@@ -7643,6 +7668,18 @@ const DE = {
   "Mappings could not be saved in the browser": "Zuordnungen konnten im Browser nicht gespeichert werden",
   "Mark for removal": "Vormerken",
   "Measuring …": "Messung läuft …",
+  "Measurement failed": "Messung fehlgeschlagen",
+  "Measure again": "Erneut messen",
+  "Measure": "Messen",
+  "Measure first": "Erst messen",
+  "Loudness: –  Peak: –": "Lautheit: –  Spitze: –",
+  "Measure the whole file (can take long on a big file)": "Ganze Datei messen (bei einer grossen Datei kann das lange dauern)",
+  "−1 dBFS (sample peak)": "−1 dBFS (Sample-Spitze)",
+  "−6 dBFS (sample peak)": "−6 dBFS (Sample-Spitze)",
+  "−9 dBFS (sample peak)": "−9 dBFS (Sample-Spitze)",
+  "EBU R128: −23 LUFS": "EBU R128: −23 LUFS",
+  "−16 LUFS (podcast / streaming)": "−16 LUFS (Podcast / Streaming)",
+  "−14 LUFS (streaming)": "−14 LUFS (Streaming)",
   "MediaMTX is not running": "MediaMTX läuft nicht",
   "Mode": "Modus",
   "Monitor downmix": "Downmix des Monitors",
