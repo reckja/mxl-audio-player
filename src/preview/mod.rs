@@ -47,8 +47,8 @@ pub struct PreviewSpec {
     pub curve: Curve,
     /// Gain envelope of the layer (frame in the range, dB), like `LayerSpec::env`.
     pub env: Vec<(u32, f32)>,
-    /// Listen to one channel on both ears instead of the downmix.
-    pub channel: Option<usize>,
+    /// Listen to the sum of some channels (bit 0: the first one) on both ears instead of the downmix.
+    pub only: Option<u64>,
     /// Start this many frames after `in_frame`.
     pub offset: usize,
     /// Play this part of the range in a circle (see `PreviewSpec::set_loop`).
@@ -133,8 +133,17 @@ impl PreviewSpec {
         const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
         let ch = self.clip.channels;
         let s = &self.clip.data[frame * ch..(frame + 1) * ch];
-        if let Some(c) = self.channel.filter(|c| *c < ch) {
-            return (s[c], s[c]);
+        if let Some(only) = self.only {
+            let (mut sum, mut n) = (0.0, 0.0f32);
+            for (c, x) in s.iter().enumerate() {
+                if only >> c & 1 == 1 {
+                    sum += x;
+                    n += 1.0;
+                }
+            }
+            // several channels add up as power, so that the sum is about as loud as each of them
+            let x = sum / n.max(1.0).sqrt();
+            return (x, x);
         }
         // Downmix to stereo: ITU-style, the LFE channel is left out.
         match ch {
@@ -520,6 +529,28 @@ impl Previews {
         Ok(())
     }
 
+    /// Listen to other channels of the file (`None`: the downmix); it plays on from the same place.
+    pub fn set_channels(&self, id: &str, only: Option<u64>) -> Result<(), Error> {
+        let c = self.get(id)?;
+        let mut held = c.spec.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(spec) = held.as_mut() else {
+            return Err(Error::Conflict("this is not a file preview".into()));
+        };
+        c.touch();
+        spec.only = only;
+        c.changed.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    /// Channels of the file a preview plays.
+    pub fn file_channels(&self, id: &str) -> Result<usize, Error> {
+        let c = self.get(id)?;
+        let spec = c.spec.lock().unwrap_or_else(|e| e.into_inner());
+        spec.as_ref()
+            .map(|s| s.clip.channels)
+            .ok_or_else(|| Error::Conflict("this is not a file preview".into()))
+    }
+
     pub fn seek(&self, id: &str, position: u64) -> Result<(), Error> {
         let c = self.get(id)?;
         c.touch();
@@ -720,7 +751,7 @@ mod tests {
             fade_out: 0,
             curve: Curve::Linear,
             env: Vec::new(),
-            channel: None,
+            only: None,
             offset: 0,
             lp: None,
         }
@@ -749,8 +780,12 @@ mod tests {
         let k = std::f32::consts::FRAC_1_SQRT_2;
         assert!((f[0] - (0.1 + k * 0.4 + k * 0.2)).abs() < 1e-6);
         assert!((f[1] - (0.2 + k * 0.4 + k * 0.3)).abs() < 1e-6);
-        s.channel = Some(3);
+        s.only = Some(1 << 3);
         assert_eq!(&frame(&s, 0)[..2], &[0.9, 0.9]);
+        // the sum of several channels, mono on both ears
+        s.only = Some(0b11);
+        let f = frame(&s, 0);
+        assert!((f[0] - 0.3 / 2f32.sqrt()).abs() < 1e-6 && f[0] == f[1]);
     }
 
     #[test]

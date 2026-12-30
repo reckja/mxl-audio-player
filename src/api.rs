@@ -53,6 +53,8 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/analysis", get(get_analysis))
         .route("/markers", get(get_markers).put(put_markers))
         .route("/grid", axum::routing::put(put_grid))
+        .route("/channels", get(get_channels).put(put_channels))
+        .route("/analysis/channels", get(get_channel_scan))
         .route("/analysis/bpm", axum::routing::post(post_bpm))
         .route("/export", post(post_export))
         .route("/preview", get(preview_info).post(preview_start))
@@ -66,6 +68,7 @@ pub fn router(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/preview/{session}/seek", post(preview_seek))
         .route("/preview/{session}/gain", put(preview_gain))
         .route("/preview/{session}/range", put(preview_range))
+        .route("/preview/{session}/channels", put(preview_channels))
         .route("/monitor", get(monitor_info))
         .route("/monitor/{session}", put(monitor_put).delete(preview_stop))
         .route("/players/{id}/live-mute", put(put_live_mute))
@@ -1399,6 +1402,8 @@ struct PreviewBody {
     range: PreviewRange,
     /// Listen to one channel (0-based) on both ears instead of the downmix.
     channel: Option<usize>,
+    /// Listen to the sum of these channels (0-based) on both ears instead of the downmix.
+    channels: Option<Vec<usize>>,
     /// Start this many frames into the range.
     #[serde(default)]
     offset: usize,
@@ -1457,6 +1462,17 @@ impl PreviewRange {
     }
 }
 
+/// The channels to listen to as a set of bits.
+fn listen_to(list: &[usize], channels: usize) -> Result<u64, Error> {
+    if list.is_empty() || list.iter().any(|c| *c >= channels) {
+        return Err(Error::Invalid(format!(
+            "channels: 0 to {}, at least one",
+            channels.saturating_sub(1)
+        )));
+    }
+    Ok(list.iter().fold(0, |m, c| m | 1 << c))
+}
+
 /// Start (or restart) the preview of a browser session. Allowed in show mode: the
 /// preview never reaches an output.
 async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply {
@@ -1473,6 +1489,12 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
         return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()).into());
     }
     let r = b.range.check(clip.frames)?;
+    let only = match (&b.channels, b.channel) {
+        (Some(list), _) => Some(listen_to(list, clip.channels)?),
+        // a channel that the file does not have: the downmix, as before
+        (None, Some(c)) if c < clip.channels => Some(1 << c),
+        _ => None,
+    };
     let mut spec = crate::preview::PreviewSpec {
         clip,
         in_frame: r.in_frame,
@@ -1482,7 +1504,7 @@ async fn preview_start(State(app): Shared, Json(b): Json<PreviewBody>) -> Reply 
         fade_out: r.fade_out,
         curve: r.curve,
         env: r.env,
-        channel: b.channel,
+        only,
         offset: b.offset,
         lp: None,
     };
@@ -1880,6 +1902,24 @@ async fn preview_range(
 ) -> Reply {
     let frames = app.previews.file_frames(&session)?;
     app.previews.set_range(&session, b.check(frames)?)?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct PreviewChannels {
+    /// 0-based; `null`: the downmix of the whole file.
+    channels: Option<Vec<usize>>,
+}
+
+/// Listen to other channels of the file without a new stream.
+async fn preview_channels(
+    State(app): Shared,
+    Path(session): Path<String>,
+    Json(b): Json<PreviewChannels>,
+) -> Reply {
+    let n = app.previews.file_channels(&session)?;
+    let only = b.channels.map(|l| listen_to(&l, n)).transpose()?;
+    app.previews.set_channels(&session, only)?;
     ok()
 }
 
@@ -2332,6 +2372,112 @@ async fn put_grid(
     Ok(Json(out))
 }
 
+#[derive(Deserialize)]
+struct ChannelsBody {
+    /// `null` removes the layout.
+    layout: Option<crate::channels::Layout>,
+}
+
+/// What the header of a file says about its channels: the layout stored for it, and a suggestion that
+/// needs no look at the audio (quick, whatever the size of the file).
+fn channels_of_file(dir: &std::path::Path, name: &str) -> Result<Value, Error> {
+    file_frames(dir, name)?; // 404 for a file that is not there
+    let path = dir.join(name);
+    let info = stream_info(&path, name)?;
+    let (n, frames) = (info.channels, info.frames_48k());
+    let mask = crate::decode::channel_mask(&path);
+    let tracks = crate::decode::track_names(&path);
+    Ok(json!({
+        "file": name, "channels": n, "frames": frames, "mask": mask,
+        "layout": crate::markers::load_layout(dir, name, frames, n),
+        "suggestion": crate::channels::suggest(n, mask, &tracks, None),
+    }))
+}
+
+/// The channel layout of a file: names and groups, or `null` with a suggestion.
+async fn get_channels(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || channels_of_file(&dir, &q.file))
+        .await
+        .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
+/// Set or remove the channel layout of a file (edit mode); markers and beat grid stay.
+async fn put_channels(
+    State(app): Shared,
+    Query(q): Query<MarkersQuery>,
+    Json(b): Json<ChannelsBody>,
+) -> Reply {
+    need_edit(&app)?;
+    let dir = library_dir(&app);
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let frames = file_frames(&dir, &q.file)?;
+        let info = stream_info(&dir.join(&q.file), &q.file)?;
+        let layout = b
+            .layout
+            .map(|l| crate::channels::check(l, info.channels))
+            .transpose()
+            .map_err(Error::Invalid)?;
+        crate::markers::save_layout(&dir, &q.file, frames, layout)
+            .map_err(|e| Error::Engine(e.to_string()))?;
+        channels_of_file(&dir, &q.file)
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
+/// One pass over the file for all channels at once: a small waveform, the level and the likeness of
+/// neighbours per channel, and the suggestion made from them. Remembered for the last few files.
+async fn get_channel_scan(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
+    let clips = {
+        let s = app.session.lock().unwrap_or_else(|e| e.into_inner());
+        s.clips().clone()
+    };
+    crate::session::ClipCache::check_name(&q.file)?;
+    let turn = if clips.scan(&q.file).is_none() {
+        Some(analysis_turn().await)
+    } else {
+        None
+    };
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, Error> {
+        let _turn = turn; // kept until the work is done, also when the browser is gone
+        let mut v = channels_of_file(clips.dir(), &q.file)?;
+        let path = clips.dir().join(&q.file);
+        let r = clips.scan_with(&q.file, || {
+            if let Some(clip) = clips.get(&q.file) {
+                let mut s = crate::channels::Scan::new(clip.channels, clip.frames);
+                s.feed(&clip.data);
+                return Ok(s.finish());
+            }
+            let info = stream_info(&path, &q.file)?;
+            let mut s = crate::channels::Scan::new(info.channels, info.frames_48k() as usize);
+            crate::decode::stream(&path, &info, |x| {
+                s.feed(x);
+                true
+            })
+            .map_err(|e| Error::Invalid(format!("{}: {e}", q.file)))?;
+            Ok::<_, Error>(s.finish())
+        })?;
+        let mask = crate::decode::channel_mask(&path);
+        let tracks = crate::decode::track_names(&path);
+        v["suggestion"] = json!(crate::channels::suggest(
+            r.channels,
+            mask,
+            &tracks,
+            Some(&r)
+        ));
+        v["envelopes"] = json!(r.envelopes);
+        v["levels"] = json!(r.levels);
+        v["correlation"] = json!(r.correlation);
+        Ok(v)
+    })
+    .await
+    .map_err(|e| Error::Engine(e.to_string()))??;
+    Ok(Json(out))
+}
+
 /// An estimate of the tempo and of a beat place of a file (the first 150 s are analysed). Only an
 /// estimate, for steady recorded music; nothing is saved.
 async fn post_bpm(State(app): Shared, Query(q): Query<MarkersQuery>) -> Reply {
@@ -2410,6 +2556,8 @@ fn scan_library(dir: &std::path::Path) -> Vec<Value> {
                     "bext": bext,
                     // iXML track names (index = file channel), only for files with more than 2 channels
                     "tracks": tracks,
+                    // the channel layout of the file (`PUT /channels`), or null
+                    "layout": crate::markers::load_layout(root, &name, frames, info.channels),
                     // the file's own rate; frames and duration are those of the 48 kHz clip
                     "sample_rate": info.sample_rate,
                     "frames": frames,
@@ -2824,7 +2972,7 @@ async fn openapi() -> Json<Value> {
         "paths": {
             "/api/v1/state": { "get": op("Everything: mode, outputs, players", false) },
             "/api/v1/show": { "get": op("Export the show (outputs, players, cues, mode)", false), "put": op("Load a show: the JSON of GET (edit mode, nothing playing)", true) },
-            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,loop?,channel,offset}; loop {from,to} (frames of the file, inside the range) is played in a circle; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
+            "/api/v1/preview": { "get": op("Preview (PFL) availability", false), "post": op("Start the preview of a browser session {session,file,in_frame,out_frame,gain,fade_in_ms,fade_out_ms,curve,env?,loop?,channel?,channels?,offset?}; channel or channels (0-based): only these, summed, mono on both ears; loop {from,to} (frames of the file, inside the range) is played in a circle; env is the gain envelope of the layer ({frame,db} points, frames into the range) and is followed; the answer says where to WHEP-connect", true) },
             "/api/v1/monitor": { "get": op("Browsers that listen to the live playback now, and per player and per output how many", false) },
             "/api/v1/monitor/{session}": { "put": op("Start or change the monitor of a browser session {all?: bool, players?: [id], outputs?: [key]}; players follow the voices of a player, outputs the stereo downmix of an output as it goes out (several add up, a soft limiter keeps the sum below full scale); nothing selected ends it. Answer: WHEP endpoint like the preview; use a session id different from the preview's, keepalive with /preview/{session}/keepalive", true), "delete": op("Stop the monitor", false) },
             "/api/v1/players/{id}/live-mute": { "put": op("«Live stumm» {on}: the player stays off the outputs and is still monitored (works in show mode, always off after a restart)", true), "parameters": id },
@@ -2847,10 +2995,13 @@ async fn openapi() -> Json<Value> {
             "/api/v1/preview/{session}/resume": { "post": op("Resume", false) },
             "/api/v1/preview/{session}/seek": { "post": op("Seek {position} frames into the range", true) },
             "/api/v1/preview/{session}/range": { "put": op("Change a running preview {in_frame,out_frame,fade_in_ms,fade_out_ms,curve,env?,loop?}: it plays on from the same place of the file, with loop {from,to} in a circle, without loop to the end", true) },
+            "/api/v1/preview/{session}/channels": { "put": op("Listen to the sum of these channels {channels: [0-based] | null}, mono on both ears; null: the downmix. It plays on from the same place", true) },
             "/api/v1/preview/{session}/gain": { "put": op("Change the level of a running preview {gain} (linear 0 to 16, ramped)", true) },
             "/api/v1/markers": { "get": op("Markers of a library file: ?file= -> {file, frames, markers:[{position (frames at 48 kHz), name}]}", false), "put": op("Replace the markers of a file {markers:[{position, name?}]} (edit mode; at most 64, name at most 40 characters, positions inside the file); they sit in a hidden sidecar next to the file and only mark places to look at and jump to", true) },
             "/api/v1/export": { "post": op("Render one layer to a WAV file (24-bit or 32-bit float, 48 kHz): {file, in_frame?, out_frame?, fade_in_ms?, fade_out_ms?, curve?, channels?, env?, gain?, format: pcm24|f32, target: download|library, name?, overwrite?}. download answers with the file; library stores it (edit mode; not over a file that cues use). No routing or pan; the original is not changed", true) },
             "/api/v1/grid": { "put": op("Set or remove the beat grid of a library file ?file= {grid:{bpm (20-400), first_beat (frames at 48 kHz), beats_per_bar (1-16)} | null} (edit mode; the markers stay); shown and snapped to in the waveform editor, and used by the cue option start_quant", true) },
+            "/api/v1/channels": { "get": op("Channel layout of a library file: ?file= -> {file, channels, frames, mask (WAV speaker mask or null), layout: {names:[…], groups:[{name, channels (from 1, in the order of the output), kind}]} | null, suggestion (from the header only)}", false), "put": op("Set or remove the channel layout of a file {layout: {names, groups} | null} (edit mode; kind: mono | stereo | 3.0 | 5.1 | 7.1 | 5.1.4 | 7.1.4 | <n>ch, a group has as many channels as its kind; at most 32 groups); kept in the sidecar of the file, markers and beat grid stay", true) },
+            "/api/v1/analysis/channels": { "get": op("Look at all channels of a library file in one pass (read from the disk block by block, remembered): ?file= -> what GET /channels says plus envelopes (min and max per bucket, per channel), levels [{peak_db, rms_db, silent, same_as (channel from 1 with the same audio) | null}], correlation (channel n with n+1) and a suggestion made from the audio; saves nothing", false) },
             "/api/v1/analysis/bpm": { "post": op("Estimate the tempo of a library file: ?file= -> {candidates:[{bpm, score}] (best first, at most 3), first_beat (frames) or null}; only an estimate, for steady recorded music; saves nothing", false) },
             "/api/v1/analysis": { "get": op("Waveform envelope of a library file: ?file=&from=&to=&buckets=&stats=1 (peak, peak_db, lufs)", false) },
             "/api/v1/routing": { "get": op("Receivers connected to our senders, read from the registry's Query API: {available, ok, error?, outputs:{outputKey:[{id,label}]}}", false) },
@@ -3321,6 +3472,159 @@ pub(crate) mod tests {
         let (st, b) = call(&app, "GET", url, Value::Null, None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(b["markers"].as_array().unwrap().len(), 2);
+    }
+
+    /// Eight channels: 1-2 the same noise with a little of their own, 3 = 4, 6 silent.
+    fn eight(dir: &std::path::Path) {
+        let spec = hound::WavSpec {
+            channels: 8,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(dir.join("eight.wav"), spec).unwrap();
+        let mut x = 1u32;
+        let mut noise = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 11) as i32 - (1 << 20)
+        };
+        for _ in 0..24_000 {
+            let (m, c) = (noise(), noise());
+            for v in [
+                m + noise() / 4,
+                m + noise() / 4,
+                c,
+                c,
+                noise(),
+                0,
+                noise(),
+                noise(),
+            ] {
+                w.write_sample(v).unwrap();
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_channel_layout_is_suggested_stored_checked_and_follows_the_mode() {
+        let (app, d) = app(None);
+        eight(d.path());
+        let url = "/api/v1/channels?file=eight.wav";
+        let (st, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(
+            (b["channels"].as_u64(), b["frames"].as_u64()),
+            (Some(8), Some(24_000))
+        );
+        assert!(b["layout"].is_null());
+        assert_eq!(b["suggestion"]["groups"][0]["kind"], "7.1");
+        // the audio tells more than the header, and the file is not loaded for it
+        let scan = "/api/v1/analysis/channels?file=eight.wav";
+        for _ in 0..2 {
+            let (st, b) = call(&app, "GET", scan, Value::Null, None).await;
+            assert_eq!(st, StatusCode::OK, "{b}");
+            assert_eq!(b["envelopes"].as_array().unwrap().len(), 8);
+            assert_eq!(b["envelopes"][0].as_array().unwrap().len(), 600);
+            assert_eq!(b["levels"][5]["silent"], true);
+            assert_eq!(b["levels"][3]["same_as"], 3);
+            let g = &b["suggestion"]["groups"];
+            assert_eq!(
+                g[0],
+                json!({"name":"Stereo 1-2","channels":[1,2],"kind":"stereo"})
+            );
+            assert_eq!(g[1], json!({"name":"Mono 3","channels":[3],"kind":"mono"}));
+            assert_eq!(g.as_array().unwrap().len(), 5);
+        }
+        {
+            let s = app.session.lock().unwrap();
+            assert!(s.clips().get("eight.wav").is_none());
+            assert!(s.clips().scan("eight.wav").is_some());
+        }
+        let layout = json!({"names":["L","R","Kommentar"],"groups":[
+            {"name":"Mix","channels":[1,2],"kind":"stereo"},{"name":"Kommentar","channels":[3],"kind":"mono"}]});
+        let (st, b) = call(&app, "PUT", url, json!({ "layout": layout }), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["layout"]["groups"], layout["groups"]);
+        assert_eq!(b["layout"]["names"].as_array().unwrap().len(), 8);
+        assert!(d.path().join(".eight.wav.markers.json").exists());
+        // the library lists it; markers stay beside it
+        let (_, b) = call(&app, "GET", "/api/v1/library", Value::Null, None).await;
+        let of = |n: &str| {
+            b["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["name"] == n)
+                .unwrap()["layout"]
+                .clone()
+        };
+        assert_eq!(of("eight.wav")["groups"], layout["groups"]);
+        assert!(of("long.wav").is_null());
+        let marks = json!({"markers":[{"position":5}]});
+        call(&app, "PUT", "/api/v1/markers?file=eight.wav", marks, None).await;
+        let (_, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(b["layout"]["groups"], layout["groups"]);
+        for bad in [
+            json!({"layout":{"groups":[{"name":"x","channels":[1],"kind":"stereo"}]}}),
+            json!({"layout":{"groups":[{"name":"x","channels":[9],"kind":"mono"}]}}),
+            json!({"layout":{"groups":[{"name":"","channels":[1],"kind":"mono"}]}}),
+        ] {
+            let (st, _) = call(&app, "PUT", url, bad, None).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST);
+        }
+        for (u, want) in [
+            ("/api/v1/channels?file=nope.wav", StatusCode::NOT_FOUND),
+            (
+                "/api/v1/analysis/channels?file=nope.wav",
+                StatusCode::NOT_FOUND,
+            ),
+            ("/api/v1/channels?file=../x.wav", StatusCode::BAD_REQUEST),
+        ] {
+            let (st, _) = call(&app, "GET", u, Value::Null, None).await;
+            assert_eq!(st, want, "{u}");
+        }
+        // changing needs the edit mode, reading does not
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"show"}), None).await;
+        let (st, _) = call(&app, "PUT", url, json!({"layout":null}), None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let (st, _) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK);
+        call(&app, "PUT", "/api/v1/mode", json!({"mode":"edit"}), None).await;
+        let (st, b) = call(&app, "PUT", url, json!({"layout":null}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(b["layout"].is_null());
+    }
+
+    #[tokio::test]
+    async fn the_preview_plays_a_choice_of_channels() {
+        let (app, d) = app(None);
+        eight(d.path());
+        let start = |c: Value| json!({"session":"abc","file":"eight.wav","channels":c});
+        let url = "/api/v1/preview";
+        for (c, want) in [
+            (json!([]), StatusCode::BAD_REQUEST),
+            (json!([8]), StatusCode::BAD_REQUEST),
+            (json!([0, 7]), StatusCode::OK),
+        ] {
+            let (st, b) = call(&app, "POST", url, start(c), None).await;
+            assert_eq!(st, want, "{b}");
+        }
+        let url = "/api/v1/preview/abc/channels";
+        for (c, want) in [
+            (json!([2]), StatusCode::OK),
+            (Value::Null, StatusCode::OK),
+            (json!([]), StatusCode::BAD_REQUEST),
+            (json!([64]), StatusCode::BAD_REQUEST),
+        ] {
+            let (st, b) = call(&app, "PUT", url, json!({ "channels": c }), None).await;
+            assert_eq!(st, want, "{b}");
+        }
+        app.previews.stop_all();
+        let (st, _) = call(&app, "PUT", url, json!({"channels":[1]}), None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

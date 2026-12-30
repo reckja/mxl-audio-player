@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::channels::Layout;
+
 /// Most markers on one file.
 pub const MAX_MARKERS: usize = 64;
 /// Longest marker name in characters.
@@ -70,6 +72,9 @@ struct Sidecar {
     /// Added later: old sidecars have none (version stays 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     grid: Option<Grid>,
+    /// What is on the channels. Added later, too: older sidecars have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<Layout>,
 }
 
 fn read_sidecar(library: &Path, name: &str, frames: u64) -> Option<Sidecar> {
@@ -80,30 +85,54 @@ fn read_sidecar(library: &Path, name: &str, frames: u64) -> Option<Sidecar> {
     }
 }
 
-fn write_sidecar(
+/// Change one part of the sidecar, the other parts stay. Written to a temporary file first; a
+/// sidecar with nothing in it is removed.
+fn change_sidecar(
     library: &Path,
     name: &str,
     frames: u64,
-    markers: &[Marker],
-    grid: Option<Grid>,
+    change: impl FnOnce(&mut Sidecar),
 ) -> std::io::Result<()> {
+    // two parts saved at the same moment must not lose one of them
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let path = sidecar_path(library, name);
-    if markers.is_empty() && grid.is_none() {
+    let mut s = read_sidecar(library, name, frames).unwrap_or(Sidecar {
+        version: 1,
+        frames,
+        markers: Vec::new(),
+        grid: None,
+        layout: None,
+    });
+    change(&mut s);
+    if s.markers.is_empty() && s.grid.is_none() && s.layout.is_none() {
         return match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
-    let text = serde_json::to_string_pretty(&Sidecar {
-        version: 1,
-        frames,
-        markers: markers.to_vec(),
-        grid,
-    })
-    .map_err(std::io::Error::other)?;
+    let text = serde_json::to_string_pretty(&s).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.part");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &path)
+}
+
+/// The channel layout of a file with `frames` frames and `channels` channels.
+pub fn load_layout(library: &Path, name: &str, frames: u64, channels: usize) -> Option<Layout> {
+    read_sidecar(library, name, frames)
+        .and_then(|s| s.layout)
+        .filter(|l| l.names.len() == channels)
+        .and_then(|l| crate::channels::check(l, channels).ok())
+}
+
+/// Set (or with `None` remove) the channel layout; markers and beat grid stay.
+pub fn save_layout(
+    library: &Path,
+    name: &str,
+    frames: u64,
+    layout: Option<Layout>,
+) -> std::io::Result<()> {
+    change_sidecar(library, name, frames, |s| s.layout = layout)
 }
 
 /// The beat grid of a file made for a file of `frames` frames.
@@ -120,8 +149,7 @@ pub fn save_grid(
     frames: u64,
     grid: Option<Grid>,
 ) -> std::io::Result<()> {
-    let markers = load(library, name, frames);
-    write_sidecar(library, name, frames, &markers, grid)
+    change_sidecar(library, name, frames, |s| s.grid = grid)
 }
 
 /// `<dir of the file>/.<file name>.markers.json`
@@ -169,11 +197,9 @@ pub fn load(library: &Path, name: &str, frames: u64) -> Vec<Marker> {
         .unwrap_or_default()
 }
 
-/// Replace the markers of a file (an empty list removes the sidecar, unless there is a beat grid).
-/// Written to a temporary file first.
+/// Replace the markers of a file (an empty list removes the sidecar, unless it holds something else).
 pub fn save(library: &Path, name: &str, frames: u64, list: &[Marker]) -> std::io::Result<()> {
-    let grid = load_grid(library, name, frames);
-    write_sidecar(library, name, frames, list, grid)
+    change_sidecar(library, name, frames, |s| s.markers = list.to_vec())
 }
 
 /// Remove the sidecar of a deleted file.
@@ -261,6 +287,32 @@ mod tests {
         // another length: nothing is offered
         save_grid(d.path(), name, 1000, Some(g)).unwrap();
         assert!(load_grid(d.path(), name, 2000).is_none());
+    }
+
+    #[test]
+    fn the_channel_layout_lives_in_the_same_sidecar() {
+        let d = tempfile::tempdir().unwrap();
+        let name = "eight.wav";
+        // a sidecar of the old kind has none
+        std::fs::write(
+            sidecar_path(d.path(), name),
+            r#"{"version":1,"frames":1000,"markers":[{"position":5,"name":"x"}]}"#,
+        )
+        .unwrap();
+        assert!(load_layout(d.path(), name, 1000, 8).is_none());
+        let l = crate::channels::suggest(8, None, &[], None);
+        save_layout(d.path(), name, 1000, Some(l.clone())).unwrap();
+        assert_eq!(load_layout(d.path(), name, 1000, 8), Some(l.clone()));
+        assert_eq!(load(d.path(), name, 1000), vec![m(5, "x")]);
+        // saving markers and grid keeps it
+        save(d.path(), name, 1000, &[]).unwrap();
+        save_grid(d.path(), name, 1000, None).unwrap();
+        assert_eq!(load_layout(d.path(), name, 1000, 8), Some(l));
+        // another file under the same name: other length or other channels
+        assert!(load_layout(d.path(), name, 2000, 8).is_none());
+        assert!(load_layout(d.path(), name, 1000, 6).is_none());
+        save_layout(d.path(), name, 1000, None).unwrap();
+        assert!(!sidecar_path(d.path(), name).exists());
     }
 
     #[test]

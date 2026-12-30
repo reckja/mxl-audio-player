@@ -6,7 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use mxl_audio_player::{analysis, bpm, decode, export, model::Clip};
+use mxl_audio_player::{analysis, bpm, channels, decode, export, model::Clip};
 
 struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -86,6 +86,18 @@ fn a_long_eight_channel_file_costs_its_own_size_once_and_its_analysis_next_to_no
         bpm::estimate_onsets(o)
     });
     assert!(used < 4 * MB, "tempo from the disk: {used}");
+    let (r, used) = peak_of(|| {
+        let mut s = channels::Scan::new(8, frames as usize);
+        decode::stream(&path, &info, |x| {
+            s.feed(x);
+            true
+        })
+        .unwrap();
+        s.finish()
+    });
+    println!("channel scan from the disk: {used} bytes");
+    assert!(used < MB, "channel scan from the disk: {used}");
+    assert_eq!(r.levels.len(), 8);
 
     // into memory: the samples once
     let (clip, used) = peak_of(|| Clip::from_file(&path).unwrap());

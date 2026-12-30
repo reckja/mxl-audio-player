@@ -6,6 +6,8 @@ All notable changes are listed here. The release text is taken from the section 
 
 ### Added
 
+- **Channel layout of a file (server).** What is on the channels of a multichannel file is set once, at the file: a name per channel and groups («Stereo mix» = channels 1-2, stereo; «Commentary» = channel 3, mono). New `GET`/`PUT /api/v1/channels?file=`, kept in the hidden sidecar next to the markers (older sidecars load unchanged; the audio file is not touched). `GET /api/v1/analysis/channels?file=` looks at the whole file in one pass (small waveform and level per channel, silent and equal channels, stereo pairs) and makes a suggestion, together with the channel mask of the WAV file and its track names. It reads block by block and needs a few hundred kilobytes, whatever the length.
+- **Preview of single channels.** `channels` of `POST /api/v1/preview` and the new `PUT /api/v1/preview/{session}/channels` play the sum of the chosen channels, mono on both ears, and switch without a gap.
 - **Quick buttons for Normalize in both modes.** Loudness: «R128 −23» (EBU R128), −16 and −14 LUFS. Peak: −1, −6 and −9 dBFS. The buttons follow the chosen target; the one that equals the value is shown pressed (accent). A click only sets the value, «Apply level» still sets the level. Changing the target switches the value to the default of the new mode (−1 dBFS or −23 LUFS) only if it was the default of the other mode; a value you chose stays.
 
 ### Changed
