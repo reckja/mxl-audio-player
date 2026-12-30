@@ -930,6 +930,25 @@ mod tests {
     }
 
     #[test]
+    fn a_multichannel_file_is_assigned_by_its_channel_layout() {
+        // Behaviour checked in the browser: a layer per group, a warning instead of a refusal, one group on a pad.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "if (needsLayout(f)) { if (!(made = await fileLayers(pid, file))) return; }",
+            "outs.filter(o => o.kind === g.kind), fit = same.length ? same : outs.filter(o => o.channels === n)",
+            "`No ${kindText(g.kind)} output in this player for «${g.name}». It plays on ${ownLabel(o)}${how}; set the channels in the editor.`",
+            "\"Assigned from the channel layout of the file\": \"Zugeordnet nach Kanalbelegung der Datei\"",
+            "...(l.name ? { name: l.name } : {})",
+            "!(one = await oneLayer(pid, file))",
+            ".toast.warn{",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        // the old dialog, which asked again for every cue, is gone
+        assert!(!ui.contains("splitDialog") && !ui.contains("Assign tracks"));
+    }
+
+    #[test]
     fn no_colours_of_the_old_look_are_left() {
         // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
         let ui = include_str!("../web/index.html");

@@ -459,6 +459,7 @@ body.show .lgrip{visibility:hidden}
 .lpl.big .lnum{background:var(--edit);border-color:var(--edit);color:#fff}
 .lpl .lfile{flex:1 1 200px;min-width:0;width:auto}
 .lpl .lout{flex:1 1 170px;min-width:0;width:auto}
+.ltag.lname{color:var(--text);font-weight:600;max-width:140px;overflow:hidden;text-overflow:ellipsis}
 .ltag{font-size:12px;color:var(--dim);white-space:nowrap}
 .lpop .lpl .mtag{display:inline-block;min-width:3.6em}
 .lstrip{flex:3 1 220px;min-width:0}
@@ -641,6 +642,7 @@ body.show .lgrip{visibility:hidden}
 .chtime b{color:var(--text)}
 .chhear{color:var(--dim);font-size:13px}
 .chdlg button[aria-pressed=true]{background:var(--edit);border-color:var(--edit);color:var(--bg)}
+#pdOutL[hidden],#pdLay[hidden]{display:none}
 .cht{width:100%}
 .cht .fch{min-width:0;padding:2px 6px}
 .cht .corner{min-width:0}
@@ -943,6 +945,7 @@ body.cwfull #lib{z-index:5}
 .toast .tc{flex:none;color:var(--dim);font-size:18px;line-height:1;padding:2px 2px 0 6px}
 .toast.err{border-left-color:var(--danger);background:var(--toast-err-bg)}
 .toast.ok{border-left-color:var(--run)}
+.toast.warn{border-left-color:var(--warn)}.toast.warn .ti{background:var(--warn);color:var(--bg)}
 .overlay{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;z-index:40;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 .dialog{background:var(--panel);border:1px solid var(--line2);border-radius:10px;width:min(520px,100%);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-shadow:0 20px 60px var(--shadow)}
 .dialog.wide{width:min(760px,100%)}
@@ -1517,7 +1520,7 @@ function toast(msg, kind = 'info') {
   const box = $('#toasts');
   const key = kind + '\n' + msg;
   const dup = [...box.children].find(c => c.dataset.key === key);
-  const life = kind === 'err' ? 60000 : 5000;                    // an error stays until it is clicked (60 s at most)
+  const stay = kind === 'err' || kind === 'warn', life = stay ? 60000 : 5000;   // an error or a warning stays until it is clicked (60 s at most)
   if (dup) {
     dup._n = (dup._n || 1) + 1;
     $('.tn', dup).textContent = '×' + dup._n; $('.tn', dup).hidden = false;
@@ -1529,9 +1532,9 @@ function toast(msg, kind = 'info') {
   el.className = 'toast ' + kind;
   el.dataset.key = key;
   el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
-  const icon = kind === 'err' ? '!' : kind === 'ok' ? '✓' : 'i';
-  const title = kind === 'err' ? 'Error' : kind === 'ok' ? 'Done' : 'Notice';
-  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tn" hidden></span><span class="tx"></span></span>${kind === 'err' ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
+  const icon = stay ? '!' : kind === 'ok' ? '✓' : 'i';
+  const title = kind === 'err' ? 'Error' : kind === 'warn' ? 'Warning' : kind === 'ok' ? 'Done' : 'Notice';
+  el.innerHTML = `<span class="ti" aria-hidden="true">${icon}</span><span class="tb"><span class="tt">${title}</span><span class="tn" hidden></span><span class="tx"></span></span>${stay ? '<span class="tc" aria-hidden="true">×</span>' : ''}`;
   $('.tx', el).textContent = msg;
   el.onclick = () => { clearTimeout(el._t); el.remove(); };
   box.appendChild(el);
@@ -2674,7 +2677,7 @@ function lpLayerHtml(p, l, j, big, inl) {
       <button class="lnum" data-act="lpsel" title="${big ? 'Layer being edited' : 'Edit this layer'}">${j + 1}</button>${j === 0 && ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? `<span class="ltag mtag" title="The top layer is the master of the cue: its beat grid and markers are used by «Start on the next beat/bar/marker» of the next cue. Drag the layers to change which one is on top. The other layers start together with it; a start delay lets one begin later.">Master</span>` : ui.pop && p.cues[ui.pop.i] && p.cues[ui.pop.i].layers.length > 1 ? '<span class="ltag mtag" aria-hidden="true"></span>' : ''}
       <select class="lock lfile" data-f="file" title="File">${files.map(n => `<option value="${esc(n)}"${n === l.file ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <label class="ldly pf" data-step="10" data-large="100" data-small="1" data-def="0" title="Start delay: this layer starts this long after the start of the cue (silence in front of it)"><span class="pf-l">Delay</span><input type="text" inputmode="numeric" class="lock num mono" data-f="offset" min="0" max="3600000" value="${l.offset_ms | 0}" aria-label="Start delay in ms"><span class="pf-u">ms</span></label>
-      <span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
+      ${l.name ? `<span class="ltag lname" translate="no" title="${esc(l.name)}">${esc(l.name)}</span>` : ''}<span class="ltag mono" title="Channels of the file that this layer plays">${esc(tag)}</span>
       ${big ? '' : `<div class="wfrow lstrip"><canvas class="wfthumb" data-act="lpsel" data-file="${esc(l.file)}" role="img" aria-label="Waveform of ${esc(l.file)}"></canvas></div>`}
       ${l.routing ? `<span class="ltag lout lroute" title="This layer is routed with cells (file channel to output channel). Open the channel list below or the matrix.">${esc('Routing → ' + [...new Set(l.routing.map(c => ownLabel(outputOf(c.output) || { label: c.output, player: '' })))].join(', '))}</span>`
         : `<select class="lock lout" data-f="output" title="Output">${outputOptions(l.output, nch, p.id)}</select>`}
@@ -3252,7 +3255,7 @@ function onFieldChange(e) {
     if (!isFinite(g)) { invalidate(p.id); return; }
     editCues(p.id, cues => { const c = cues[i].layers[j].routing.find(x => x.file_ch === fc && x.output === chip.dataset.o && x.out_ch === +chip.dataset.c); if (c) c.gain_db = clampDb(g); });
   }
-  else if (f === 'file') editCues(p.id, cues => { cues[i].layers[j].file = v; cues[i].layers[j].in_frame = null; cues[i].layers[j].out_frame = null; delete cues[i].layers[j].channels; delete cues[i].layers[j].routing; });
+  else if (f === 'file') changeLayerFile(p.id, i, j, v);
   else if (f === 'output') editCues(p.id, cues => { cues[i].layers[j].output = v; });
   else if (f === 'chans') {
     const ch = parseChans(v), fl = lib.map[p.cues[i].layers[j].file];
@@ -3318,7 +3321,7 @@ async function putLayer(p, i, j, gain, mute, quiet) {
  * 6. Cue list editing (always: build the full list, PUT it)
  * ===================================================================== */
 const cueBody = c => ({ name: c.name, layers: c.layers.map(normLayer), after: c.after === 'stop' ? 'player' : (c.after || 'player'), after_wait_ms: c.after_wait_ms || 0, looping: !!c.looping, solo: !!c.solo, ...(c.stop_advance ? { stop_advance: true } : {}), ...(c.start_quant && c.start_quant !== 'immediate' ? { start_quant: c.start_quant } : {}), ...(c.start_quant && c.start_quant !== 'immediate' && c.handover === 'keeps' ? { handover: 'keeps' } : {}), ...(c.start_quant && c.start_quant !== 'immediate' && c.handover !== 'keeps' && c.handover_fade && c.handover_fade !== 'micro' ? { handover_fade: c.handover_fade } : {}), ...(c.tc_start ? { tc_start: c.tc_start } : {}) });
-const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
+const normLayer = l => ({ file: l.file, ...(l.name ? { name: l.name } : {}), output: l.output, gain: l.gain, mute: !!l.mute, in_frame: l.in_frame ?? null, out_frame: l.out_frame ?? null,
   fade_in_ms: l.fade_in_ms | 0, fade_out_ms: l.fade_out_ms | 0, curve: l.curve || 'linear',
   ...(l.routing && l.routing.length
     ? { routing: l.routing.map(c => ({ file_ch: c.file_ch, output: c.output, out_ch: c.out_ch, gain_db: c.gain_db ?? 0 })) }   // routing replaces channels, pan and balance
@@ -3326,16 +3329,25 @@ const normLayer = l => ({ file: l.file, output: l.output, gain: l.gain, mute: !!
   ...(l.env && l.env.length ? { env: l.env } : {}), ...(l.offset_ms > 0 ? { offset_ms: l.offset_ms | 0 } : {}) });
 
 /** fn(cues) mutates a copy of the cue list; returning false aborts. Reverts the UI on failure. */
+const cueEdits = new Map();                       // player id -> the edit that is running
 async function editCues(pid, fn, may = isEdit()) {
-  const p = player(pid);
-  if (!p) return false;
+  if (!player(pid)) return false;
   if (!may) { toast('Locked in Show mode', 'err'); return false; }
-  const cues = JSON.parse(JSON.stringify(p.cues));
-  if (fn(cues) === false) return false;
-  const body = { cues: cues.map(cueBody) };
-  const ok = await call('PUT', `/players/${pid}/cues`, body);
-  if (ok) await refreshState(); else invalidate(pid);
-  return !!ok;
+  // one after the other: the server answers when the files are in memory, which takes a while for a long one. An edit made
+  // from the list before that answer would throw the first one away.
+  const run = (cueEdits.get(pid) || Promise.resolve()).then(async () => {
+    const p = player(pid);
+    if (!p) return false;
+    const cues = JSON.parse(JSON.stringify(p.cues));
+    if (fn(cues) === false) return false;
+    const slow = setTimeout(() => toast('The file is being loaded into memory. The cue appears when it is done.'), 1500);
+    const ok = await call('PUT', `/players/${pid}/cues`, { cues: cues.map(cueBody) });
+    clearTimeout(slow);
+    if (ok) await refreshState(); else invalidate(pid);
+    return !!ok;
+  });
+  cueEdits.set(pid, run.catch(() => false));
+  return run;
 }
 
 /** Keep the open/closed state of cue panels when indexes move: fn(oldIndex) -> newIndex or -1. */
@@ -3370,24 +3382,106 @@ async function monoOnStereo(file, outKey) {
   return r === 'both' ? [0, 0] : r;
 }
 
+/** Layers for the groups of a channel layout: each group goes to the output of its kind (the first one that no other group
+ *  has yet), else to one with as many channels. A group without such an output still gets its layer, as well as it goes, and
+ *  a warning: on the smallest output that holds it, else on the biggest one, in order (mono on stereo: on both sides). */
+function layoutLayers(groups, pid, file) {
+  const outs = outsOf(pid), used = new Set(), layers = [], warn = [];
+  for (const g of groups) {
+    const n = g.channels.length, same = outs.filter(o => o.kind === g.kind), fit = same.length ? same : outs.filter(o => o.channels === n);
+    let o = fit.find(x => !used.has(x.key)) || fit[0], ch = g.channels;
+    if (o) used.add(o.key);
+    else {
+      const up = [...outs].sort((a, b) => a.channels - b.channels);
+      o = up.find(x => x.channels >= n) || up[up.length - 1];
+      if (!o) continue;
+      let how = ' 1:1';
+      if (n === 1 && o.channels === 2) { ch = [ch[0], ch[0]]; how = ', left and right'; }
+      else if (o.channels < n) { ch = ch.slice(0, o.channels); how = ` 1:1, only channels ${chanRange(ch)} are heard`; }
+      warn.push(`No ${kindText(g.kind)} output in this player for «${g.name}». It plays on ${ownLabel(o)}${how}; set the channels in the editor.`);
+    }
+    layers.push({ file, name: g.name, output: o.key, gain: 1, mute: false, channels: ch.map(c => c - 1) });
+  }
+  return { layers, warn };
+}
+/** The groups of a file: from its channel layout, or from the dialog when nobody has set one yet (null: cancelled). */
+async function groupsOf(file) {
+  const r = await call('GET', '/channels?file=' + encodeURIComponent(file));
+  if (!r) return null;
+  if (r.layout && r.layout.groups.length) return { groups: r.layout.groups, stored: true };
+  const l = await channelsDialog(file, { create: true });
+  return l && { groups: l.groups, stored: false };
+}
+const noOutput = pid => { if (outsOf(pid).length) return false; toast('This player has no output yet. Add one with «Outputs» on the player.', 'err'); return true; };
+/** All layers for a multichannel file. `say()` shows the notes once the cue is made. */
+async function fileLayers(pid, file) {
+  if (noOutput(pid)) return null;
+  const g = await groupsOf(file);
+  if (!g) return null;
+  const r = layoutLayers(g.groups, pid, file);
+  return { layers: r.layers, say: () => {
+    if (g.stored) toast('Assigned from the channel layout of the file');
+    if (r.warn.length) toast(r.warn.map(tr).join(' '), 'warn');
+  } };
+}
+/** One layer for a multichannel file (a pad, or the file of an existing layer): the biggest group that has its output here. */
+async function oneLayer(pid, file) {
+  if (noOutput(pid)) return null;
+  const g = await groupsOf(file);
+  if (!g) return null;
+  const big = [...g.groups].sort((a, b) => b.channels.length - a.channels.length);
+  const pick = big.find(x => !layoutLayers([x], pid, file).warn.length) || g.groups[0], r = layoutLayers([pick], pid, file);
+  const rest = g.groups.filter(x => x !== pick).map(x => `«${x.name}»`).join(', ');
+  return { layer: r.layers[0], say: () => {
+    if (rest) toast(`Only the group «${pick.name}» plays here. Not used: ${rest}`);
+    else if (g.stored) toast('Assigned from the channel layout of the file');
+    if (r.warn.length) toast(r.warn.map(tr).join(' '), 'warn');
+  } };
+}
+/** Another file for an existing layer: the range, the channels and the routing were made for the old one. */
+async function changeLayerFile(pid, i, j, file) {
+  const one = needsLayout(lib.map[file]) ? await oneLayer(pid, file) : { layer: {}, say() {} };
+  if (!one) { invalidate(pid); return; }
+  const ok = await editCues(pid, cues => {
+    const l = cues[i].layers[j];
+    l.in_frame = l.out_frame = null;
+    for (const k of ['name', 'channels', 'routing', 'pan', 'balance']) delete l[k];
+    Object.assign(l, { file, ...(one.layer.output ? { name: one.layer.name, output: one.layer.output, channels: one.layer.channels } : {}) });
+  });
+  if (ok) one.say();
+}
+
 /** Append (at == null) or insert a file as a new cue. */
 async function addFile(pid, file, at, output) {
   const f = lib.map[file];
   if (!f) { toast('File not in the library: ' + file, 'err'); return; }
   if (!f.playable) { toast(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`, 'err'); return; }
-  const out = output || pickOutput(f.channels, pid);
-  if (!out) { toast(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`, 'err'); return; }
-  const dup = await monoOnStereo(file, out);
-  if (dup === null) return;
-  const p = player(pid), idx = at == null ? p.cues.length : at;
-  remapExpanded(pid, k => k >= idx ? k + 1 : k);
+  let made = null;
+  if (needsLayout(f)) { if (!(made = await fileLayers(pid, file))) return; }
+  else {
+    const out = output || pickOutput(f.channels, pid);
+    if (!out) { toast(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`, 'err'); return; }
+    const dup = await monoOnStereo(file, out);
+    if (dup === null) return;
+    made = { layers: [{ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) }], say() {} };
+  }
+  let idx = 0;
   const ok = await editCues(pid, cues => {
-    cues.splice(idx, 0, { name: baseName(file), layers: [{ file, output: out, gain: 1, mute: false, ...(Array.isArray(dup) ? { channels: dup } : {}) }] });
+    idx = at == null ? cues.length : Math.min(at, cues.length);
+    remapExpanded(pid, k => k >= idx ? k + 1 : k);
+    cues.splice(idx, 0, { name: baseName(file), layers: made.layers });
   });
-  if (ok) toast(`«${baseName(file)}» inserted as cue ${idx + 1}`, 'ok');
+  if (ok) { toast(`«${baseName(file)}» inserted as cue ${idx + 1}`, 'ok'); made.say(); }
 }
 async function addLayer(pid, i, file, output) {
-  const f = lib.map[file], out = output || (f && pickOutput(f.channels, pid));
+  const f = lib.map[file];
+  if (needsLayout(f)) {
+    const made = await fileLayers(pid, file);
+    if (made && await editCues(pid, cues => { cues[i].layers.push(...made.layers);
+      if (ui.pop && ui.pop.pid === pid && ui.pop.i === i) ui.pop.j = cues[i].layers.length - made.layers.length; })) made.say();
+    return;
+  }
+  const out = output || (f && pickOutput(f.channels, pid));
   if (!f || !out) { toast('No suitable output for this file', 'err'); return; }
   const dup = await monoOnStereo(file, out);
   if (dup === null) return;
@@ -3395,9 +3489,11 @@ async function addLayer(pid, i, file, output) {
     if (ui.pop && ui.pop.pid === pid && ui.pop.i === i) ui.pop.j = cues[i].layers.length - 1; });
 }
 
+const LAYOUT_NOTE = 'Each group of the channel layout of the file becomes a layer on its output.';
+const LAYOUT_NEXT = 'This file has no channel layout yet. You set it in the next step; it is stored with the file.';
 /**
  * Dialog: choose player (when pid is null), file (when file is null) and output.
- * Resolves {pid, file, output} or null.
+ * Resolves {pid, file, output} or null. A multichannel file has no output here: its channel layout says where it goes.
  */
 async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
   if (!isEdit()) { toast('Locked in Show mode', 'err'); return null; }
@@ -3408,18 +3504,21 @@ async function placeDialog({ title, pid = null, file = null, okLabel = 'OK' }) {
   if (!pid) html += `<label>Player<select id="pdPlayer">${lists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`;
   if (!file) html += `<label>File<select id="pdFile">${files.map(f => `<option value="${esc(f.name)}">${esc(f.name)} (${f.channels} ch)</option>`).join('')}</select></label>`;
   else html += `<p>${esc(file)}</p>`;
-  html += `<label>Output<select id="pdOut"></select></label>`;
+  html += `<label id="pdOutL">Output<select id="pdOut"></select></label><p class="small" id="pdLay" hidden></p>`;
   if (!pid && !lists.length) { toast('First create a cue-list player', 'err'); return null; }
   if (!file && !files.length) { toast('No playable files in the library', 'err'); return null; }
   const m = modal({ title, html, buttons: [{ label: 'Cancel', value: null },
     { label: okLabel, cls: 'primary', onclick: m => {
       const f = file || $('#pdFile', m.root).value, o = $('#pdOut', m.root).value;
-      if (!o) { m.error('No output with enough channels for this file.'); return; }
+      if (!o && !needsLayout(lib.map[f])) { m.error('No output with enough channels for this file.'); return; }
       m.close({ pid: pid || $('#pdPlayer', m.root).value, file: f, output: o });
     } }] });
   const fill = () => {
     const f = lib.map[file || $('#pdFile', m.root).value], ch = f ? f.channels : 0, sel = $('#pdOut', m.root);
     const who = pid || $('#pdPlayer', m.root).value;
+    const lay = needsLayout(f), note = $('#pdLay', m.root);
+    $('#pdOutL', m.root).hidden = lay; note.hidden = !lay;
+    if (lay) { txt(note, f.layout && f.layout.groups.length ? LAYOUT_NOTE : LAYOUT_NEXT); sel.innerHTML = ''; m.error(''); return; }
     sel.innerHTML = outputOptions('', ch, who).replace(/ selected/, '');
     const pick = pickOutput(ch, who);
     sel.value = pick || '';
@@ -3633,14 +3732,17 @@ host.addEventListener('drop', async e => {
   if (t.zone === 'before') return addFile(pid, name, t.i);
   if (t.zone === 'after') return addFile(pid, name, t.i + 1);
   // dropped onto an existing cue: new layer or replace
-  const out = pickOutput(f.channels, pid);
+  const out = pickOutput(f.channels, pid), lay = needsLayout(f);
   const m = modal({ title: `«${baseName(name)}» on cue ${t.i + 1} «${p.cues[t.i].name}»`,
-    html: `<p>Should the file become another layer of this cue or replace the cue?</p><label>Output for the new layer<select id="dpOut"></select></label>`,
+    html: `<p>Should the file become another layer of this cue or replace the cue?</p>${lay ? `<p class="small">${f.layout && f.layout.groups.length ? LAYOUT_NOTE : LAYOUT_NEXT}</p>` : '<label>Output for the new layer<select id="dpOut"></select></label>'}`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Replace cue', value: 'replace' }, { label: 'New layer', value: 'layer', cls: 'primary' }] });
-  $('#dpOut', m.root).innerHTML = outputOptions(out || '', f.channels, pid);
-  const choice = await m.done, sel = $('#dpOut', m.root).value;
+  if (!lay) $('#dpOut', m.root).innerHTML = outputOptions(out || '', f.channels, pid);
+  const choice = await m.done, sel = lay ? null : $('#dpOut', m.root).value;
   if (choice === 'layer') addLayer(pid, t.i, name, sel);
-  else if (choice === 'replace') {
+  else if (choice === 'replace' && lay) {
+    const made = await fileLayers(pid, name);
+    if (made && await editCues(pid, cues => { cues[t.i].layers = made.layers; })) made.say();
+  } else if (choice === 'replace') {
     const o = p.cues[t.i].layers[0] && outputOf(p.cues[t.i].layers[0].output);
     const keep = o && o.channels >= f.channels ? o.key : out;
     if (!keep) { toast(`No output with at least ${f.channels} channels`, 'err'); return; }
@@ -3971,20 +4073,21 @@ async function tryBanks(pid, fn) {
   catch (e) { toast(e.message, 'err'); const c = cards.get(pid); if (c) { c.tsig = null; invalidate(pid); } return false; }
 }
 
-function newPad(pid, idx, file) {
+function newPad(pid, idx, file, layer) {
   const f = lib.map[file];
   if (!f) throw new Error('File not in the library: ' + file);
   if (!f.playable) throw new Error(`${file} cannot be played (${f.sample_rate} Hz, only 48 kHz)`);
-  const out = pickOutput(f.channels, pid);
+  const out = layer ? layer.output : pickOutput(f.channels, pid);
   if (!out) throw new Error(`This player has no output with at least ${f.channels} channels. Add one with «Outputs» on the player.`);
   const label = baseName(file);
-  return { index: idx, label, color: '', cue: { name: label, layers: [{ file, output: out, gain: 1, mute: false, in_frame: null, out_frame: null }] },
+  return { index: idx, label, color: '', cue: { name: label, layers: [{ file, output: out, gain: 1, mute: false, ...layer, in_frame: null, out_frame: null }] },
     mode: 'oneshot', retrigger: 'restart', group: null, fade_in_ms: 0, fade_out_ms: 10 };
 }
 /** Put a file on a tile (new pad with defaults, replaces an existing pad). */
 async function assignPad(pid, bi, idx, file) {
-  let pad;
-  try { pad = newPad(pid, idx, file); } catch (e) { toast(e.message, 'err'); return false; }
+  let pad, one = null;
+  if (needsLayout(lib.map[file]) && lib.map[file].playable && !(one = await oneLayer(pid, file))) return false;
+  try { pad = newPad(pid, idx, file, one && one.layer); } catch (e) { toast(e.message, 'err'); return false; }
   const dup = await monoOnStereo(file, pad.cue.layers[0].output);
   if (dup === null) return false;
   if (Array.isArray(dup)) pad.cue.layers[0].channels = dup;
@@ -3992,7 +4095,7 @@ async function assignPad(pid, bi, idx, file) {
     const b = banks[bi]; if (!b) return false;
     b.pads = b.pads.filter(x => x.index !== idx); b.pads.push(pad);
   });
-  if (ok) toast(`«${pad.label}» is on pad ${idx + 1}`, 'ok');
+  if (ok) { toast(`«${pad.label}» is on pad ${idx + 1}`, 'ok'); if (one) one.say(); }
   return ok;
 }
 
@@ -4069,18 +4172,24 @@ async function padDialog(pid, bi, idx) {
           const saved = await editBanks(pid, banks => {
             const t = banks[bi].pads.find(x => x.index === idx); if (!t) return false;
             const l = t.cue.layers[0];
-            if (l.file !== upd.file) { l.file = upd.file; l.in_frame = null; l.out_frame = null; }
+            if (l.file !== upd.file) {
+              l.file = upd.file; l.in_frame = null; l.out_frame = null;
+              for (const k of ['name', 'channels', 'routing', 'pan', 'balance']) delete l[k];
+              if (one) { l.name = one.layer.name; l.channels = one.layer.channels; }
+            }
             l.output = upd.out; l.gain = upd.gain;
             if (tcs) t.cue.tc_start = tcs; else delete t.cue.tc_start;
             if (t.cue.name === t.label || t.cue.name === baseName(pad.cue.layers[0].file)) t.cue.name = upd.label;
             Object.assign(t, { label: upd.label, color: upd.color, mode: upd.mode, retrigger: upd.retrigger, group: upd.group, fade_in_ms: upd.fade_in_ms, fade_out_ms: upd.fade_out_ms });
           });
-          if (saved) m.close(true); else btn.disabled = false;
+          if (saved) { m.close(true); if (one) one.say(); } else btn.disabled = false;
         } catch (e) { m.error(e.message); btn.disabled = false; }
       } }] });
   const R = id => $('#' + id, m.root);
+  let one = null, was = layer.file;       // a multichannel file chosen here: the group that plays on this pad
   const fillOut = keep => {
-    const f = lib.map[R('pdFile').value], ch = f ? f.channels : 0;
+    const f = lib.map[R('pdFile').value], own = R('pdFile').value === layer.file;
+    const ch = one ? one.layer.channels.length : own && layer.routing ? 0 : own && layer.channels ? layer.channels.length : f ? f.channels : 0;
     R('pdOut').innerHTML = outputOptions('', ch, pid).replace(/ selected/, '');
     const cur = keep && outputOf(keep) && outputOf(keep).channels >= ch ? keep : (f ? pickOutput(ch, pid) : keep);
     R('pdOut').value = cur || '';
@@ -4088,7 +4197,13 @@ async function padDialog(pid, bi, idx) {
     m.error(R('pdOut').value ? '' : `No output with at least ${ch} channels available.`);
   };
   fillOut(layer.output);
-  R('pdFile').addEventListener('change', () => fillOut(R('pdOut').value));
+  R('pdFile').addEventListener('change', async () => {
+    const v = R('pdFile').value;
+    let next = null;
+    if (v !== layer.file && needsLayout(lib.map[v]) && !(next = await oneLayer(pid, v))) { R('pdFile').value = was; return; }
+    one = next; was = v;
+    fillOut(one ? one.layer.output : R('pdOut').value);
+  });
   const showDb = () => txt(R('pdDb'), fmtDb(+R('pdGain').value));
   R('pdFader').addEventListener('click', () => faderDialog(p, { bi, idx, def: padAt(bankOf(player(pid), bi), idx) || pad }));
   R('pdWave').addEventListener('click', async () => {
@@ -6411,7 +6526,7 @@ function renderLibrary() {
       <div class="fname" translate="no" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
       ${f.layout && f.layout.groups.length ? `<div class="fmeta" translate="no">${esc(f.layout.groups.map(g => `${g.name} ${chanRange(g.channels)}`).join(' · '))}</div>` : ''}
-      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fsplit" title="Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)">Tracks</button><button class="lock" data-act="fchan" title="What is on the channels of this file: listen, name and group them once for every player">Channels</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
+      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fchan" title="What is on the channels of this file: listen, name and group them once for every player">Channels</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
       ${f.playable ? '' : `<div class="reason">Cannot be played: ${(f.sample_rate / 1000).toFixed(1)} kHz, only 48 kHz possible</div>`}</li>`).join('')
     : `<li class="empty">${lib.loaded ? (lib.files.length ? 'No matches' : 'Library empty. Drag WAV files (48 kHz) here or press Upload.') : 'loading …'}</li>`;
 }
@@ -6426,8 +6541,6 @@ $('#files').addEventListener('click', async e => {
     if (r) addFile(r.pid, r.file, null, r.output);
   } else if (btn.dataset.act === 'fchan') {
     channelsDialog(name);
-  } else if (btn.dataset.act === 'fsplit') {
-    splitDialog(name);
   } else if (btn.dataset.act === 'fdel') {
     if (!isEdit()) return;
     if (!await ask('Delete file?', `«${name}» will be deleted from the library.`, 'Delete', 'danger')) return;
@@ -6687,76 +6800,6 @@ async function channelsDialog(file, { create = false } = {}) {
   draw(); look(false);
   R('chPlay').focus();
   return m.done;
-}
-
-/** Distribute the channels of a polyphonic file over layers and outputs of one new cue. */
-async function splitDialog(file) {
-  if (!isEdit()) { toast('Locked in Show mode', 'err'); return; }
-  const f = lib.map[file], players = S.players.filter(p => (p.kind || 'cuelist') === 'cuelist');
-  if (!f) return;
-  if (!players.length) { toast('There is no cue-list player.', 'err'); return; }
-  let outs = [];
-  // the first cue-list player that has outputs is the default
-  const first = players.find(p => outsOf(p.id).length) || players[0];
-  if (!outsOf(first.id).length) { toast('No player has an output yet. Add one with «Outputs» on the player.', 'err'); return; }
-  const suggest = pid => {
-  outs = outsOf(pid);
-  const rows = [];
-  // suggestion: the channels in order, each time to the largest unused output that still fits
-  let pos = 0; const used = new Set();
-  while (pos < f.channels) {
-    const left = f.channels - pos;
-    const o = outs.filter(x => !used.has(x.key) && x.channels <= left).sort((a, b) => b.channels - a.channels)[0];
-    if (!o) break;
-    used.add(o.key);
-    rows.push({ ch: pos === 0 && o.channels === f.channels ? '' : (o.channels === 1 ? String(pos + 1) : `${pos + 1}-${pos + o.channels}`), out: o.key });
-    pos += o.channels;
-  }
-  if (!rows.length && outs.length) rows.push({ ch: '', out: outs[0].key });
-  return rows;
-  };
-  let rows = suggest(first.id);
-  const names = f.tracks && f.tracks.length ? f.tracks : [];
-  const m = modal({ title: `Assign tracks: ${baseName(file)}`, cls: 'wide',
-    html: `<p class="small"><span>${f.channels} channels${names.length ? ': ' + esc(names.map((n, k) => (k + 1) + ' ' + (n || '–')).join(' · ')) : ''}.</span> <span>Each row becomes a layer of the new cue: which channels (e.g. <code>1-6</code>, <code>7,8</code>, <code>9</code>) to which output.</span></p>
-      <div class="form"><label>Player<select id="spP">${players.map(p => `<option value="${esc(p.id)}"${p.id === first.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-        <label>Cue name<input type="text" id="spN" maxlength="80" value="${esc(baseName(file))}"></label></div>
-      <div id="spRows"></div><p><button id="spAdd">+ Row</button> <span class="small" id="spInfo"></span></p>`,
-    buttons: [{ label: 'Cancel', value: null }, { label: 'Create cue', cls: 'primary', onclick: create }] });
-  const draw = () => {
-    $('#spRows', m.root).innerHTML = rows.map((r, n) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 40px;gap:8px;margin:6px 0;align-items:center">
-      <input type="text" data-n="${n}" data-w="ch" value="${esc(r.ch)}" placeholder="all channels" aria-label="Channels">
-      <select data-n="${n}" data-w="out">${outs.map(o => `<option value="${esc(o.key)}"${o.key === r.out ? ' selected' : ''}>${esc(ownLabel(o))} (${o.channels} ch)</option>`).join('')}</select>
-      <button class="icon danger" data-n="${n}" data-w="x" title="Remove row">${ic('x')}</button></div>`).join('');
-    const taken = new Set(); let bad = false;
-    for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); }
-    const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1);
-    txt($('#spInfo', m.root), bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.');
-  };
-  $('#spP', m.root).addEventListener('change', e => { rows = suggest(e.target.value); draw(); });
-  m.root.addEventListener('input', e => { const n = +e.target.dataset.n, w = e.target.dataset.w; if (w === 'ch') { rows[n].ch = e.target.value; draw_info(); } else if (w === 'out') rows[n].out = e.target.value; });
-  function draw_info() { const t = $('#spInfo', m.root); const taken = new Set(); let bad = false; for (const r of rows) { const c = parseChans(r.ch); if (c === false) bad = true; else (c || [...Array(f.channels).keys()]).forEach(k => taken.add(k)); } const miss = [...Array(f.channels).keys()].filter(k => !taken.has(k)).map(k => k + 1); txt(t, bad ? 'Invalid channel specification.' : miss.length ? `Not assigned: ${miss.join(', ')}` : 'All channels assigned.'); }
-  m.root.addEventListener('click', e => {
-    const x = e.target.closest('[data-w=x]');
-    if (x && rows.length > 1) { rows.splice(+x.dataset.n, 1); draw(); }
-    if (e.target.closest('#spAdd') && outs.length) { rows.push({ ch: '', out: outs[0].key }); draw(); }
-  });
-  async function create(_m, btn) {
-    const layers = [];
-    for (const r of rows) {
-      const c = parseChans(r.ch), o = outputOf(r.out);
-      if (!o) { m.error('This player has no output for the layer.'); return; }
-      if (c === false || (c && c.some(k => k >= f.channels))) { m.error(`Channels «${r.ch}» do not fit the file (${f.channels} channels).`); return; }
-      const width = c ? c.length : f.channels;
-      if (width > o.channels) { m.error(`${width} channels do not fit on «${o.label}» (${o.channels} channels).`); return; }
-      layers.push({ file, output: r.out, gain: 1, mute: false, ...(c ? { channels: c } : {}) });
-    }
-    const pid = $('#spP', m.root).value, name = $('#spN', m.root).value.trim() || baseName(file);
-    btn.disabled = true;
-    const ok = await editCues(pid, cues => { cues.push({ name, layers }); });
-    if (ok) { m.close(true); toast(`Cue «${name}» created with ${layers.length} layer(s)`, 'ok'); } else btn.disabled = false;
-  }
-  draw();
 }
 
 /* ---- upload: 8 MiB chunks with Content-Range, resumable (XHR: fetch has no upload progress) ---- */
@@ -7531,6 +7574,12 @@ window.mxlControls = Controls;      // for tests and the console
  * ===================================================================== */
 const LANG_KEY = 'mxl-lang';
 const DE = {
+  "The file is being loaded into memory. The cue appears when it is done.": "Die Datei wird in den Speicher geladen. Der Cue erscheint, sobald sie geladen ist.",
+  "Warning": "Warnung",
+  "Assigned from the channel layout of the file": "Zugeordnet nach Kanalbelegung der Datei",
+  "Each group of the channel layout of the file becomes a layer on its output.": "Jede Gruppe der Kanalbelegung der Datei wird ein Layer auf ihrem Ausgang.",
+  "This file has no channel layout yet. You set it in the next step; it is stored with the file.": "Diese Datei hat noch keine Kanalbelegung. Du legst sie im nächsten Schritt fest; sie wird bei der Datei gespeichert.",
+  "This player has no output yet. Add one with «Outputs» on the player.": "Dieser Player hat noch keinen Ausgang. Mit «Ausgänge» am Player einen anlegen.",
   "What is on the channels of this file? Listen to single channels and put them into groups. It is stored with the file and holds for every player.": "Was liegt auf den Kanälen dieser Datei? Einzelne Kanäle anhören und in Gruppen legen. Die Belegung wird bei der Datei gespeichert und gilt für jeden Player.",
   "What is on the channels of this file: listen, name and group them once for every player": "Was auf den Kanälen dieser Datei liegt: einmal anhören, benennen und gruppieren, für jeden Player",
   "Play or pause in this browser, no output (Space)": "In diesem Browser abspielen oder pausieren, kein Ausgang (Leertaste)",
@@ -7651,7 +7700,6 @@ const DE = {
   "(new)": "(neu)",
   "Typical: one 5.1 and three stereo backing tracks. You can change them later with «Outputs» on the player.": "Typisch: ein 5.1 und drei Stereo-Backing-Tracks. Du kannst sie später mit «Ausgänge» am Player ändern.",
   "No player has an output yet. Add one with «Outputs» on the player.": "Noch kein Player hat einen Ausgang. Mit «Ausgänge» am Player einen anlegen.",
-  "This player has no output for the layer.": "Dieser Player hat keinen Ausgang für den Layer.",
   "No player yet. Use <b>+ Player</b> to create a cue-list player, a cartwall or a stream player. Its outputs are created with it.": "Noch kein Player. Mit <b>+ Player</b> einen Cue-Listen-Player, eine Cartwall oder einen Stream-Player anlegen. Die Ausgänge entstehen gleich mit.",
   "Pin": "Anheften",
   "Keep the library docked next to the players": "Bibliothek neben den Playern angedockt lassen",
@@ -7688,7 +7736,6 @@ const DE = {
   "+ File": "+ Datei",
   ". The server passes them to this page, so they work while a page is open. Learn picks them up like a key.": ". Der Server gibt sie an diese Seite weiter, sie wirken also, solange eine Seite offen ist. Learn übernimmt sie wie eine Taste.",
   "+ Point": "+ Punkt",
-  "+ Row": "+ Zeile",
   ". The mappings belong to this browser, not to the show. They work in Show mode, only learning and changing are locked.": ". Die Zuordnungen gehören zu diesem Browser, nicht zur Show. Im Show-Modus funktionieren sie, nur Lernen und Ändern sind gesperrt.",
   "29.97": "29,97",
   "29.97 DF": "29,97 DF",
@@ -7852,7 +7899,6 @@ const DE = {
   "Delete player?": "Player löschen?",
   "Outputs of this player may be connected on the platform. Renaming changes their labels, deleting removes the senders; planned connections will not find them.": "Ausgänge dieses Players können auf der Plattform verbunden sein. Beim Umbenennen ändern sich ihre Labels, beim Löschen verschwinden die Sender; geplante Verbindungen finden sie dann nicht mehr.",
   "Delete point": "Punkt löschen",
-  "Distribute the tracks of this file over layers and outputs (multitrack and broadcast WAV)": "Spuren dieser Datei auf Layer und Ausgänge verteilen (Mehrspur- und Broadcast-WAV)",
   "Done (Esc)": "Beenden (Esc)",
   "Downmix: reference (ITU-R BS.775)": "Downmix: Referenz (ITU-R BS.775)",
   "Mark the cursor position (key M). Markers belong to the file and only mark places to look at and jump to.": "Cursor-Position markieren (Taste M). Marker gehören zur Datei und markieren nur Stellen zum Ansehen und Anspringen.",
@@ -7869,7 +7915,6 @@ const DE = {
   "Drop files here to upload": "Dateien zum Hochladen hier ablegen",
   "Duplicate assignments are reported": "Doppelbelegungen werden gemeldet",
   "Each output becomes an MXL flow and an NMOS sender. The key is derived from the name and is <b>permanent</b>; the <b>channel count of an existing output cannot be changed</b>. Create a new output for that. Changes only take effect with <b>Apply</b>; nothing may be playing meanwhile.": "Jeder Ausgang wird ein MXL-Flow und ein NMOS-Sender. Der Schlüssel entsteht aus dem Namen und ist <b>dauerhaft</b>; die <b>Kanalzahl eines bestehenden Ausgangs lässt sich nicht ändern</b>. Dafür einen neuen Ausgang anlegen. Änderungen gelten erst mit <b>Apply</b>; dabei darf nichts laufen.",
-  "Each row becomes a layer of the new cue: which channels (e.g. <code>1-6</code>, <code>7,8</code>, <code>9</code>) to which output.": "Jede Zeile wird ein Layer des neuen Cues: welche Kanäle (z. B. <code>1-6</code>, <code>7,8</code>, <code>9</code>) auf welchen Ausgang.",
   "Edit layer": "Layer bearbeiten",
   "Edit mode": "Edit-Mode",
   "Empty pad": "Leere Kachel",
@@ -7936,7 +7981,6 @@ const DE = {
   "Import …": "Importieren …",
   "In Edit mode, cues, outputs and players can be changed. This should not happen during a show.": "Im Edit-Mode lassen sich Cues, Ausgänge und Player verändern. Während einer Show sollte das nicht passieren.",
   "In point": "In-Punkt",
-  "Invalid channel specification.": "Ungültige Kanalangabe.",
   "LFE only": "Nur LFE",
   "Label": "Beschriftung",
   "Layers of the player can be positioned in the speaker ring of their output (3, 6, 8, 10 or 12 channels; mono and stereo files): azimuth, height, spread, divergence and LFE, fixed or over time.": "Layer des Players lassen sich im Lautsprecherring ihres Ausgangs positionieren (3, 6, 8, 10 oder 12 Kanäle; Mono- und Stereo-Dateien): Azimut, Höhe, Spread, Divergence und LFE, fest oder über die Zeit.",
@@ -8087,7 +8131,6 @@ const DE = {
   "Range, fades, level and normalize": "Bereich, Fades, Pegel und Normalisieren",
   "Remove": "Entfernen",
   "Remove layer": "Layer entfernen",
-  "Remove row": "Zeile entfernen",
   "Rename": "Umbenennen",
   "Rename bank": "Bank umbenennen",
   "Rename player": "Player umbenennen",
@@ -8160,7 +8203,6 @@ const DE = {
   "The server requires a token for changes. It is only stored for this browser session.": "Der Server verlangt einen Token für Änderungen. Er wird nur in dieser Browser-Sitzung gespeichert.",
   "The times of the points must be different and increasing.": "Die Zeiten der Punkte müssen verschieden sein und steigen.",
   "There are no outputs yet.": "Es gibt noch keine Ausgänge.",
-  "There is no cue-list player.": "Es gibt keinen Cue-List-Player.",
   "These fades apply when the pad starts and stops. Fades at the start and end of the played range and the curve are in the waveform editor.": "Diese Fades gelten beim Starten und Stoppen der Kachel. Fades am Anfang und Ende des gespielten Bereichs und die Kurve stehen im Wellenform-Editor.",
   "This element cannot be assigned. Choose Go, Play, pad, Panic, level, Mute or Mode.": "Dieses Element lässt sich nicht zuordnen. Go, Play, Kachel, Panic, Pegel, Mute oder Mode wählen.",
   "This file cannot be played": "Diese Datei ist nicht abspielbar",
@@ -8302,7 +8344,6 @@ const DE = {
   "To change the pads, playback of this cartwall will be stopped.": "Zum Ändern der Kacheln wird die Wiedergabe dieser Cartwall gestoppt.",
   "Toggle mode": "Mode umschalten",
   "Toggle: press to start, press again to stop": "Toggle: Druck startet, nochmal Druck stoppt",
-  "Tracks": "Spuren",
   "UI text is English by default; German is a second language (dictionary DE, see \"i18n\").": "UI text is German (Swiss spelling, \"ss\" instead of \"ß\").",
   "Upload files (WAV, 48 kHz)": "Dateien hochladen (WAV, 48 kHz)",
   "Upload is locked in Show mode": "Upload ist im Show-Modus gesperrt",
@@ -8433,7 +8474,10 @@ const DE_PATTERNS = [   // [regex source, German template ($1 = first captured v
   ["^Name of channel (\\d+)$", "Name von Kanal $1", ""],
   ["^«(.*?)»: (\\d+) place\\(s\\) without a channel\\.$", "«$1»: $2 Platz/Plätze ohne Kanal.", ""],
   ["^In several groups: (.*?)$", "In mehreren Gruppen: $1", ""],
-  ["^Assign tracks: (.*?)$", "Spuren zuordnen: $1", ""],
+  ["^No (.*?) output in this player for «(.*?)»\\. It plays on (.*?), left and right; set the channels in the editor\\.$", "Kein $1-Ausgang in diesem Player für «$2». Der Layer spielt auf $3, links und rechts; die Kanäle im Editor setzen.", ""],
+  ["^No (.*?) output in this player for «(.*?)»\\. It plays on (.*?) 1:1, only channels (.*?) are heard; set the channels in the editor\\.$", "Kein $1-Ausgang in diesem Player für «$2». Der Layer spielt auf $3 1:1, nur die Kanäle $4 sind zu hören; die Kanäle im Editor setzen.", ""],
+  ["^No (.*?) output in this player for «(.*?)»\\. It plays on (.*?) 1:1; set the channels in the editor\\.$", "Kein $1-Ausgang in diesem Player für «$2». Der Layer spielt auf $3 1:1; die Kanäle im Editor setzen.", ""],
+  ["^Only the group «(.*?)» plays here\\. Not used: (.*?)$", "Hier spielt nur die Gruppe «$1». Nicht verwendet: $2", ""],
   ["^Mapping (.*?): target invalid$", "Zuordnung $1: Ziel ungültig", ""],
   ["^Which outputs does this player have\\? Each one becomes an NMOS sender named «(.*?) …»\\. The audio mixer mixes them; the player does not\\.$", "Welche Ausgänge hat dieser Player? Jeder wird ein NMOS-Sender mit dem Namen «$1 …». Der Audiomixer mischt sie, der Player nicht.", ""],
   ["^This player has no output with at least (.*?) channels\\. Add one with «Outputs» on the player\\.$", "Dieser Player hat keinen Ausgang mit mindestens $1 Kanälen. Mit «Ausgänge» am Player einen anlegen.", ""],

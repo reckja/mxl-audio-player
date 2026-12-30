@@ -412,6 +412,9 @@ pub struct EnvKey {
 pub struct LayerDef {
     /// File in the library.
     pub file: String,
+    /// Name of the layer, only for the display (the group of the file's channel layout it was made from).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Key of the output.
     pub output: String,
     #[serde(default = "one")]
@@ -2012,6 +2015,14 @@ impl Session {
             }
             for l in &cue.layers {
                 ClipCache::check_name(&l.file)?;
+                if l.name.chars().count() > crate::markers::MAX_NAME
+                    || l.name.chars().any(char::is_control)
+                {
+                    return Err(Error::Invalid(format!(
+                        "the name of a layer has at most {} characters",
+                        crate::markers::MAX_NAME
+                    )));
+                }
                 if !l.gain.is_finite() || !(0.0..=16.0).contains(&l.gain) {
                     return Err(Error::Invalid("gain must be 0 to 16 (linear)".into()));
                 }
@@ -4537,6 +4548,7 @@ pub(crate) mod tests {
         CueDef {
             name: name.into(),
             layers: vec![LayerDef {
+                name: String::new(),
                 file: file.into(),
                 output: output.into(),
                 gain: 1.0,
@@ -6553,6 +6565,33 @@ mod channel_tests {
         LayerDef {
             channels: ch,
             ..cue("x", "poly.wav", output).layers[0].clone()
+        }
+    }
+
+    #[test]
+    fn a_layer_keeps_the_name_of_its_group() {
+        let (mut s, d, _rec) = session();
+        poly(d.path());
+        s.clips().load("poly.wav").unwrap();
+        s.create_player("p1", "P").unwrap();
+        let mut c = CueDef {
+            name: "a".into(),
+            layers: vec![layer(Some(vec![0, 1]), "main"), layer(Some(vec![2]), "aux")],
+            ..Default::default()
+        };
+        c.layers[1].name = "Kommentar".into();
+        s.set_cues("p1", vec![c.clone()]).unwrap();
+        // in the show only when there is one, and a show without the field loads
+        let show = serde_json::to_value(s.export_show()).unwrap();
+        let layers = &show["players"][0]["cues"][0]["layers"];
+        assert!(layers[0].get("name").is_none());
+        assert_eq!(layers[1]["name"], "Kommentar");
+        for bad in ["x".repeat(41), "a\nb".into()] {
+            c.layers[1].name = bad;
+            assert!(matches!(
+                s.set_cues("p1", vec![c.clone()]),
+                Err(Error::Invalid(_))
+            ));
         }
     }
 

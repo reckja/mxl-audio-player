@@ -161,7 +161,7 @@ Besides Web MIDI and the keyboard, the Learn mappings (gear button, «Learn») c
 
 ## Routing matrix
 
-What is on the channels of a multichannel file is set once, at the file: `GET`/`PUT /api/v1/channels?file=` (names and groups such as «Stereo mix» = channels 1-2, stereo), kept in a hidden sidecar next to it. `GET /api/v1/analysis/channels?file=` suggests it from the channel mask, the track names and the audio. In the web UI: library, **Channels** at the file (listen to single channels, name them, group them in a matrix). See `docs/api.md`.
+What is on the channels of a multichannel file is set once, at the file: `GET`/`PUT /api/v1/channels?file=` (names and groups such as «Stereo mix» = channels 1-2, stereo), kept in a hidden sidecar next to it. `GET /api/v1/analysis/channels?file=` suggests it from the channel mask, the track names and the audio. In the web UI: library, **Channels** at the file (listen to single channels, name them, group them in a matrix); a file dragged into a player then gets one layer per group on the output of its kind. See `docs/api.md`.
 
 A layer can route the channels of its file freely: `routing` lists cells «file channel → channel of an output» with a level in dB, across **all outputs of the player** (a 5.1 mix, a stereo backing and a mono output from one layer; a mono file on both sides; L C R put into L R C). It replaces `channels`, `pan` and `balance` of that layer and plays sample-aligned on every output. `POST /api/v1/routing/preset` returns cells for common cases. In the web UI, open the cue popup and use «Routing …» on a layer: a channel list (one row per file channel, several targets, level in dB) and a matrix view with presets. The API is described in `docs/api.md`.
 
