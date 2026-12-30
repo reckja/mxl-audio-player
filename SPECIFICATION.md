@@ -58,7 +58,7 @@ Das System kennt zwei Betriebsarten. Im Edit-Mode wird vorbereitet, im Show-Mode
 - Beim Upload analysiert die Engine jede Datei: Format, Sample-Rate, Länge, Kanalzahl, Hüllkurve für die Wellenform, Peak und LUFS
 - Metadaten und Projektstruktur liegen in einer Datenbank (SQLite genügt), die Audiodateien im Dateisystem
 - Eine Datei kann in mehreren Cues und Kacheln verwendet werden; Löschen einer verwendeten Datei braucht eine Warnung
-- **Kanalbelegung pro Datei:** Was auf den Kanälen einer Mehrkanal-Datei liegt, wird einmal an der Datei festgelegt und gilt für alle Player: ein Name pro Kanal und Gruppen (Name, Kanäle, Art des Ausgangs wie Stereo oder 5.1). Der Server macht einen Vorschlag (Kanalmaske, Spurnamen, stille und gleiche Kanäle, Stereopaare), ein Mensch bestätigt oder ändert ihn. Gespeichert im versteckten Seitenfile neben Markern und Beat-Raster; die Audiodatei bleibt unverändert
+- **Kanalbelegung pro Datei:** Was auf den Kanälen einer Datei mit zwei oder mehr Kanälen liegt, wird einmal an der Datei festgelegt und gilt für alle Player: ein Name pro Kanal und Gruppen (Name, Kanäle, Art des Ausgangs wie Stereo oder 5.1). Der Server macht einen Vorschlag (Kanalmaske, Spurnamen, stille und gleiche Kanäle, Stereopaare), ein Mensch bestätigt oder ändert ihn. Gespeichert im versteckten Seitenfile neben Markern und Beat-Raster; die Audiodatei bleibt unverändert
 
 **Edit-Mode:**
 
@@ -180,6 +180,7 @@ Das Web UI ist eine freie Arbeitsfläche. Es gibt genau ein Layout pro Projekt, 
 **Drag and Drop von Dateien (nur Edit-Mode):**
 
 - Datei aus der Mediathek in eine Cue-Liste ziehen: wird als neuer Cue angehängt, oder dort eingefügt, wo sie zwischen zwei Cues fallen gelassen wird
+- Stereo-Datei (2 Kanäle): Ohne gespeicherte Belegung, oder mit «1-2 Stereo», bleibt es ein Stereo-Layer; eine andere gespeicherte Belegung (zum Beispiel zwei Mono-Gruppen, Kommentar links und Atmo rechts) wird wie bei Mehrkanal angewendet. Der Vorschlag bei zwei Kanälen ist «Stereo», ausser ein Kanal ist still, beide sind gleich oder sie sind unabhängig und im Pegel deutlich verschieden.
 - Mehrkanal-Datei: Die Kanalbelegung der Datei bestimmt die Layer, ein Layer pro Gruppe auf dem Ausgang der passenden Art, ohne Rückfrage; ein Hinweis sagt es. Fehlt die Belegung, wird sie zuerst im Dialog «Kanäle» festgelegt. Hat der Player keinen passenden Ausgang, kommt eine Warnung und der Layer wird trotzdem angelegt (1:1, so weit es passt). Eine Kachel spielt eine Gruppe
 - Datei auf eine Cartwall-Kachel ziehen: belegt die Kachel; bei einer bereits belegten Kachel fragt das UI vor dem Ersetzen nach
 - Datei auf einen bestehenden Cue ziehen: Auswahl, ob sie ein neuer Layer wird (zum Beispiel Click oder In-Ear) oder den Cue ersetzt

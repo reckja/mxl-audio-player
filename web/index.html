@@ -6526,7 +6526,7 @@ function renderLibrary() {
       <div class="fname" translate="no" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fmeta">${f.channels} ch · ${(f.sample_rate / 1000).toFixed(1).replace(/\.0$/, '')} kHz${f.converted ? ' → 48' : ''} · ${fmtTime(f.duration)} · ${fmtSize(f.size)}</div>
       ${f.layout && f.layout.groups.length ? `<div class="fmeta" translate="no">${esc(f.layout.groups.map(g => `${g.name} ${chanRange(g.channels)}`).join(' · '))}</div>` : ''}
-      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels > 2 ? '<button class="lock" data-act="fchan" title="What is on the channels of this file: listen, name and group them once for every player">Channels</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
+      <div class="facts">${f.playable ? '<button data-act="fadd" title="Add as a cue to a player">+ Cue</button>' : ''}${f.playable && f.channels >= 2 ? '<button class="lock" data-act="fchan" title="What is on the channels of this file: listen, name and group them once for every player">Channels</button>' : ''}<button class="icon lock danger edit-only" data-act="fdel" title="Delete file">${ic('x')}</button></div>
       ${f.playable ? '' : `<div class="reason">Cannot be played: ${(f.sample_rate / 1000).toFixed(1)} kHz, only 48 kHz possible</div>`}</li>`).join('')
     : `<li class="empty">${lib.loaded ? (lib.files.length ? 'No matches' : 'Library empty. Drag WAV files (48 kHz) here or press Upload.') : 'loading …'}</li>`;
 }
@@ -6560,8 +6560,10 @@ $('#files').addEventListener('dragstart', e => {
 const KIND_CH = { mono: 1, stereo: 2, '3.0': 3, '5.1': 6, '7.1': 8, '5.1.4': 10, '7.1.4': 12 };
 const kindChannels = k => KIND_CH[k] || (/^\d+ch$/.test(k) ? parseInt(k, 10) : 0);
 const kindText = k => KIND_NAME[k] || k.replace(/ch$/, ' ch');
-/** Only files with more than two channels need a layout. */
-const needsLayout = f => !!f && f.channels > 2;
+/** Files with more than two channels need a layout. A stereo file plays as one stereo layer, unless somebody has stored
+ *  another layout for it (for example two mono groups: commentary left, atmosphere right). */
+const plainStereo = l => l.groups.length === 1 && l.groups[0].kind === 'stereo' && l.groups[0].channels.join() === '1,2';
+const needsLayout = f => !!f && (f.channels > 2 || (f.channels === 2 && !!f.layout && f.layout.groups.length > 0 && !plainStereo(f.layout)));
 /** Channel numbers of a group for reading: "1-2", "1-4, 7, 8". */
 function chanRange(list) {
   const out = [];

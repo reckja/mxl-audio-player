@@ -3598,6 +3598,81 @@ pub(crate) mod tests {
         assert!(b["layout"].is_null());
     }
 
+    /// Two channels of different noise: 1 loud («commentary»), 2 quiet («atmosphere»).
+    fn two(dir: &std::path::Path) {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(dir.join("two.wav"), spec).unwrap();
+        let mut x = 7u32;
+        let mut noise = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 11) as i32 - (1 << 20)
+        };
+        for _ in 0..24_000 {
+            let (a, b) = (noise(), noise() / 8);
+            w.write_sample(a).unwrap();
+            w.write_sample(b).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_stereo_file_has_a_channel_layout_too() {
+        let (app, d) = app(None);
+        two(d.path());
+        let url = "/api/v1/channels?file=two.wav";
+        let (st, b) = call(&app, "GET", url, Value::Null, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        // without a stored layout: a stereo pair, as before
+        assert!(b["layout"].is_null());
+        assert_eq!(b["suggestion"]["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(b["suggestion"]["groups"][0]["kind"], "stereo");
+        // the audio says: two different signals
+        let (st, b) = call(
+            &app,
+            "GET",
+            "/api/v1/analysis/channels?file=two.wav",
+            Value::Null,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["envelopes"].as_array().unwrap().len(), 2);
+        let g = b["suggestion"]["groups"].as_array().unwrap();
+        assert_eq!(
+            g.iter().map(|x| x["kind"].clone()).collect::<Vec<_>>(),
+            [json!("mono"), json!("mono")]
+        );
+        // two mono groups are stored with the file and listed
+        let layout = json!({"names":["Kommentar","Atmo"],"groups":[
+            {"name":"Kommentar","channels":[1],"kind":"mono"},{"name":"Atmo","channels":[2],"kind":"mono"}]});
+        let (st, b) = call(&app, "PUT", url, json!({ "layout": layout }), None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        assert_eq!(b["layout"]["groups"], layout["groups"]);
+        let (_, b) = call(&app, "GET", "/api/v1/library", Value::Null, None).await;
+        let f = b["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "two.wav")
+            .unwrap();
+        assert_eq!(f["layout"]["groups"], layout["groups"]);
+        // a channel the file does not have
+        let bad = json!({"layout":{"groups":[{"name":"x","channels":[3],"kind":"mono"}]}});
+        let (st, _) = call(&app, "PUT", url, bad, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // listen to one channel
+        let start = json!({"session":"two","file":"two.wav","channels":[1]});
+        let (st, b) = call(&app, "POST", "/api/v1/preview", start, None).await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+
     #[tokio::test]
     async fn the_preview_plays_a_choice_of_channels() {
         let (app, d) = app(None);

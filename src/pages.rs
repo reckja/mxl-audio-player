@@ -915,7 +915,8 @@ mod tests {
             "api('PUT', '/channels?file=' + encodeURIComponent(file), { layout: { names: L.names, groups: L.groups } })",
             "m.close = v => { PFL.onstate = null; PFL.stop();",
             "fmtPrecise(pos / SR)",
-            "const needsLayout = f => !!f && f.channels > 2;",
+            "const needsLayout = f => !!f && (f.channels > 2 || (f.channels === 2 && !!f.layout",
+            "f.playable && f.channels >= 2 ? '<button class=\"lock\" data-act=\"fchan\"",
             "\"Detect\": \"Erkennen\"",
             "[\"^Channels: (.*?)$\", \"Kanäle: $1\", \"\"]",
         ] {
@@ -946,6 +947,22 @@ mod tests {
         }
         // the old dialog, which asked again for every cue, is gone
         assert!(!ui.contains("splitDialog") && !ui.contains("Assign tracks"));
+    }
+
+    #[test]
+    fn a_stereo_file_gets_its_layout_only_when_somebody_stored_one() {
+        // Behaviour checked in the browser: the button «Channels» is also there for two channels; a stereo file keeps
+        // the old behaviour (one stereo layer) until a layout other than «1-2 stereo» is stored for it.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "const plainStereo = l => l.groups.length === 1 && l.groups[0].kind === 'stereo' && l.groups[0].channels.join() === '1,2';",
+            "f.channels === 2 && !!f.layout && f.layout.groups.length > 0 && !plainStereo(f.layout)",
+            "f.playable && f.channels >= 2 ? '<button class=\"lock\" data-act=\"fchan\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(!ui
+            .contains("f.playable && f.channels > 2 ? '<button class=\"lock\" data-act=\"fchan\""));
     }
 
     #[test]
