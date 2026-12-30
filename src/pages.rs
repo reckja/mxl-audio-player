@@ -693,6 +693,36 @@ mod tests {
     }
 
     #[test]
+    fn normalize_has_quick_buttons_per_mode_and_measures_only_on_a_click() {
+        let ui = include_str!("../web/index.html");
+        for s in [
+            // peak presets and loudness presets, one set per mode
+            r#"id="edNPreP""#,
+            r#"id="edNPreL""#,
+            r#"data-v="-6""#,
+            r#"data-v="-9""#,
+            "R128 −23",
+            "EBU R128: −23 LUFS",
+            // the one that equals the value is shown pressed (accent)
+            ".edbox .presets button[aria-pressed=true]",
+            // a failed measurement says so and is repeated only by a click
+            "statState",
+            "const measure = async () =>",
+            r#"id="edNMeasure""#,
+            "\"Measure first\": \"Erst messen\"",
+            "\"Measure\": \"Messen\"",
+            "\"Measurement failed\": \"Messung fehlgeschlagen\"",
+            "\"Measure again\": \"Erneut messen\"",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        assert!(!ui.contains("R('edNPre')"));
+        // the measurement (stats=1) is asked for in one place only, never when the editor opens
+        assert_eq!(ui.matches("&stats=1").count(), 1);
+        assert!(ui.contains("`buckets=400&stats=1`"));
+    }
+
+    #[test]
     fn waveform_draws_the_range_as_an_accent_area() {
         // audio/ui waveform: selection bg-primary/15, playhead in the accent, inverted marker chips, no extra hues.
         let ui = include_str!("../web/index.html");
