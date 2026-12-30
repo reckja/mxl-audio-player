@@ -204,6 +204,12 @@ Der Show-Modus sperrt die Struktur (keine Stifte, kein Editor, kein Import, Uplo
 ## Mediathek, Import und Export
 
 - **Mediathek:** per Knopf oder Ziehen hochladen; Dateien bleiben, wie sie sind (keine Umwandlung). Im Show-Modus werden alle Cue-Dateien in den RAM dekodiert (bei Bedarf auf 48 kHz umgerechnet); die Prüfung nutzt `PRELOAD_RESERVE_MB`.
+- **Kanäle** (Dateien mit mehr als zwei Kanälen, Edit-Mode): was auf welchem Kanal liegt, einmal an der Datei festgelegt und für jeden Player gültig.
+  - **Hören** bei einem Kanal spielt nur diesen im Browser, mono auf beiden Ohren (kein Ausgang). *Mehrere* oder Umschalt + Klick nimmt Kanäle dazu: Du hörst deren Summe. Nichts gewählt: alle Kanäle zusammen. **Abspielen / Pause** (Leertaste); zum Springen auf die Zeitleiste oder eine Wellenform klicken oder ziehen. Zum Hören wird die ganze Datei in den RAM geladen, wie im Editor.
+  - Die Matrix: Zeilen sind die Kanäle, Spalten die Plätze der Gruppen. Ein Klick in eine Zelle legt den Kanal dorthin. Jeder Kanal bekommt einen **Namen** (frei oder aus der Liste L R C LFE …).
+  - **Gruppen** (unten, **+ Gruppe**): Name und Art des Ausgangs (Mono, Stereo, 5.1 …). Eine Gruppe ist für einen Ausgang gedacht, zum Beispiel «Stereo-Mix» = 1-2, «Kommentar» = 3. Jeder Platz braucht einen Kanal; Kanäle ohne Gruppe werden aufgelistet und nicht gespielt.
+  - Der Dialog öffnet mit einem Vorschlag; **Erkennen** macht ihn neu. Er kommt aus der Kanalmaske der WAV-Datei, den Spurnamen und dem Ton: Stille Kanäle und Kopien (`= 3`: gleich wie Kanal 3) bleiben draussen, ähnliche Nachbarn werden ein Stereopaar. Er kann falsch sein: bitte durch Anhören prüfen. Bei einer langen Datei dauert es eine Weile (die ganze Datei wird einmal gelesen).
+  - **Speichern** legt die Belegung neben die Datei (`.<name>.markers.json`, zusammen mit Markern und Beat-Raster). Die Audiodatei wird nicht verändert. Bestehende Cues bleiben, wie sie sind.
 - **Show exportieren / Show laden:** JSON oder ZIP mit Audio (Edit-Mode, nichts darf spielen).
 - **Aus ZIP importieren:** siehe Player und Cues.
 

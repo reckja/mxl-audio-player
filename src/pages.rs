@@ -903,6 +903,33 @@ mod tests {
     }
 
     #[test]
+    fn the_channels_dialog_listens_groups_and_stores_with_the_file() {
+        // Behaviour checked in the browser: matrix of channels and groups, one scan per file, preview of the
+        // chosen channels, never in Show mode.
+        let ui = include_str!("../web/index.html");
+        for s in [
+            "async function channelsDialog(file, { create = false } = {}) {\n  if (!isEdit())",
+            "api('GET', '/analysis/channels?file=' + encodeURIComponent(file))",
+            "PFL.start({ file, channels: heard(), offset: Math.round(pos) })",
+            "`/preview/${session}/channels`",
+            "api('PUT', '/channels?file=' + encodeURIComponent(file), { layout: { names: L.names, groups: L.groups } })",
+            "m.close = v => { PFL.onstate = null; PFL.stop();",
+            "fmtPrecise(pos / SR)",
+            "const needsLayout = f => !!f && f.channels > 2;",
+            "\"Detect\": \"Erkennen\"",
+            "[\"^Channels: (.*?)$\", \"Kanäle: $1\", \"\"]",
+        ] {
+            assert!(ui.contains(s), "{s}");
+        }
+        // typing a name does not leave the dialog's own copy before Save
+        let from = ui.find("async function channelsDialog(").unwrap();
+        let body = &ui[from..from + ui[from..].find("\n}\n").unwrap()];
+        assert_eq!(body.matches("api('PUT'").count(), 1);
+        // touch targets of at least 40 px
+        assert!(ui.contains(".cht td button.cell{width:44px;height:44px}"));
+    }
+
+    #[test]
     fn no_colours_of_the_old_look_are_left() {
         // Zinc palette, one accent, the danger tokens for errors (docs/DESIGN.md).
         let ui = include_str!("../web/index.html");
