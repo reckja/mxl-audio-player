@@ -538,10 +538,10 @@ mod tests {
         let mut s = Scan::new(3, clip.frames);
         clip.data.chunks(3 * 777).for_each(|p| s.feed(p));
         let r = s.finish();
-        for c in 0..3 {
+        for (c, got) in r.envelopes.iter().enumerate() {
             let want = crate::analysis::envelope_of(&clip, Some(c), 0, clip.frames, BUCKETS);
-            assert_eq!(r.envelopes[c].len(), BUCKETS);
-            for (a, b) in r.envelopes[c].iter().zip(&want) {
+            assert_eq!(got.len(), BUCKETS);
+            for (a, b) in got.iter().zip(&want) {
                 assert!((a[0] - b[0]).abs() < 0.001 && (a[1] - b[1]).abs() < 0.001);
             }
         }
